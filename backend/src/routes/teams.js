@@ -123,16 +123,91 @@ const playerOut = (p) => ({
 
 router.get('/', wrap(async (req, res) => {
   const { page, limit, skip } = pageParams(req.query);
-  let filter = { isGuest: { $ne: true } };
-  if (req.query.isGuest === 'true') {
-    filter = { isGuest: true, createdBy: req.user._id };
+
+  const isSuper = req.user.role === 'superadmin';
+  const isAdmin = isSuper || req.user.role === 'admin';
+
+  // Strict privacy rule: Any guest/opponent team is ONLY visible to the user who created it.
+  // Other users' guest teams must NEVER be returned under any circumstances.
+  const guestPrivacyCondition = {
+    $or: [
+      { isGuest: { $ne: true }, isOpponent: { $ne: true } }, // Registered official team
+      { createdBy: req.user._id }, // OR guest team created by the current user
+    ],
+  };
+
+  let filter;
+
+  if (isViewer(req.user)) {
+    filter = { _id: req.user.viewTeam };
+  } else if (!isAdmin) {
+    // Normal user / teamadmin view:
+    // Only their own registered team + their own guest teams + accepted connected registered opponents
+    const ownTeam = await Team.findOne({
+      createdBy: req.user._id,
+      isGuest: { $ne: true },
+      isOpponent: { $ne: true },
+    }).select('_id');
+
+    const visibleTeamIds = [];
+
+    if (ownTeam) {
+      visibleTeamIds.push(ownTeam._id);
+
+      // Fetch connected opponent team IDs (accepted connections)
+      const acceptedConns = await TeamConnection.find({
+        $or: [{ fromTeam: ownTeam._id }, { toTeam: ownTeam._id }],
+        status: 'accepted',
+      }).select('fromTeam toTeam');
+
+      const connectedIds = acceptedConns.map((c) =>
+        String(c.fromTeam) === String(ownTeam._id) ? c.toTeam : c.fromTeam
+      );
+
+      // Only include connected opponents that are either registered teams or created by this user
+      if (connectedIds.length) {
+        const allowedOpponents = await Team.find({
+          _id: { $in: connectedIds },
+          $or: [
+            { isGuest: { $ne: true }, isOpponent: { $ne: true } },
+            { createdBy: req.user._id },
+          ],
+        }).select('_id').then((ts) => ts.map((t) => t._id));
+        visibleTeamIds.push(...allowedOpponents);
+      }
+    }
+
+    // Include all guest teams created by this user
+    const myGuestTeamIds = await Team.find({
+      createdBy: req.user._id,
+      $or: [{ isGuest: true }, { isOpponent: true }],
+    }).select('_id').then((ts) => ts.map((t) => t._id));
+    visibleTeamIds.push(...myGuestTeamIds);
+
+    filter = {
+      _id: { $in: visibleTeamIds },
+      ...guestPrivacyCondition,
+    };
+  } else {
+    // Admin / Superadmin:
+    if (req.query.isGuest === 'true') {
+      filter = { $or: [{ isGuest: true }, { isOpponent: true }], createdBy: req.user._id };
+    } else {
+      // Hide guest teams by default for admins to avoid cluttering official teams
+      filter = { isGuest: { $ne: true }, isOpponent: { $ne: true } };
+    }
   }
-  if (isViewer(req.user)) filter._id = req.user.viewTeam; // viewers see only their own team
+
   if (req.query.search) {
     const rx = new RegExp(escapeRegex(String(req.query.search)), 'i');
-    filter.$or = [{ name: rx }, { location: rx }];
+    const searchCond = { $or: [{ name: rx }, { location: rx }] };
+    filter = { $and: [filter, searchCond] };
   }
-  if (req.query.ballType && BALL_TYPES.includes(req.query.ballType)) filter.ballType = req.query.ballType;
+
+  if (req.query.ballType && BALL_TYPES.includes(req.query.ballType)) {
+    filter = { $and: [filter, { ballType: req.query.ballType }] };
+  }
+
   const [teams, total] = await Promise.all([
     Team.find(filter).collation({ locale: 'en', strength: 2 }).sort({ name: 1 }).skip(skip).limit(limit),
     Team.countDocuments(filter),
@@ -238,6 +313,12 @@ router.get('/:id', wrap(async (req, res) => {
   const team = await Team.findById(req.params.id);
   if (!team) throw new HttpError(404, 'Team not found');
   if (!viewerMayViewTeam(req.user, team)) throw new HttpError(403, 'You can only view your own team');
+
+  // Privacy protection: other users' guest teams cannot be viewed
+  if ((team.isGuest || team.isOpponent) && String(team.createdBy) !== String(req.user._id) && req.user.role !== 'superadmin' && req.user.role !== 'admin') {
+    throw new HttpError(404, 'Team not found');
+  }
+
   await ensureTeamCode(team);
   const players = await Player.find({ team: team._id }).sort({ createdAt: 1, _id: 1 });
   const done = await Match.find({ status: 'completed', $or: [{ homeTeam: team._id }, { awayTeam: team._id }] }).select('result');
@@ -470,7 +551,9 @@ router.post('/:id/connect', wrap(async (req, res) => {
 
   const { code } = parse(z.object({ code: z.string().trim().min(3).max(20) }), req.body);
   const target = await Team.findOne({ code: code.toUpperCase() });
-  if (!target) throw new HttpError(404, 'Invalid team code. No team found with this code');
+  if (!target || target.isGuest || target.isOpponent) {
+    throw new HttpError(404, 'Invalid team code. Only registered teams with official codes can be connected as opponents');
+  }
   if (String(target._id) === String(team._id)) throw new HttpError(400, 'You cannot send an opponent request to your own team');
 
   const existing = await TeamConnection.findOne({
@@ -545,7 +628,7 @@ router.post('/:id/manual-opponent', wrap(async (req, res) => {
 
   let code;
   while (!code || (await Team.exists({ code }))) {
-    code = generateTeamCode(false);
+    code = generateTeamCode(true);
   }
 
   const oppTeam = await Team.create({
@@ -554,7 +637,7 @@ router.post('/:id/manual-opponent', wrap(async (req, res) => {
     location: data.location || '',
     ballType: myTeam.ballType || 'Tennis Ball',
     createdBy: req.user._id,
-    isGuest: false,
+    isGuest: true,
     isOpponent: true,
   });
 
@@ -606,11 +689,15 @@ router.get('/:id/connections', wrap(async (req, res) => {
     if (c.status === 'accepted') {
       const opp = String(c.fromTeam?._id) === String(team._id) ? c.toTeam : c.fromTeam;
       if (opp) {
+        // Privacy rule: Guest teams belonging to other users must NEVER be shown
+        if ((opp.isGuest || opp.isOpponent) && String(opp.createdBy) !== String(req.user._id)) {
+          continue;
+        }
         await ensureTeamCode(opp);
         const playerCount = await Player.countDocuments({ team: opp._id });
         connected.push({
           connectionId: String(c._id),
-          team: teamOut(opp, { playerCount, isGuest: Boolean(opp.isGuest) }, req.user),
+          team: teamOut(opp, { playerCount, isGuest: Boolean(opp.isGuest || opp.isOpponent) }, req.user),
           connectedAt: c.updatedAt,
         });
       }

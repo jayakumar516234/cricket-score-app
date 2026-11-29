@@ -346,7 +346,7 @@ export default function Teams() {
                 <Handshake className="h-3.5 w-3.5" /> Add Opponent
               </button>
               <Link to={`/teams/${data.myTeam.id}/edit`} className="btn btn-outline text-xs !py-1.5 !px-2.5">
-                <Pencil className="h-3.5 w-3.5" /> Edit Squad
+                <Pencil className="h-3.5 w-3.5" /> Edit My Squad
               </Link>
             </>
           ) : data?.canCreate ? (
@@ -549,7 +549,7 @@ export default function Teams() {
           <>
             <ul className="space-y-2">
               {sortedItems.map((t) => {
-                const canEditOrDelete = isAdmin; // Only admin can edit server teams
+                const canEditOrDelete = isAdmin || t.isOwn || t.canManage; // Admin or own team owner can edit
                 const showCode = canSeeCode && t.code && (t.isOwn || isSuper || t.canManage);
 
               // Distinct Styling:

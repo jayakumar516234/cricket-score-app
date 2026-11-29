@@ -68,7 +68,7 @@ export default function TeamDetail() {
   if (!data?.team) return <ErrorBox message={error || 'Team not found'} onRetry={reload} />;
   const { team, players = [], record = { played: 0, won: 0, lost: 0, tied: 0 } } = data;
   const canSeeCode = user?.role !== 'viewer' && (user?.role === 'superadmin' || user?.role === 'admin' || team.canManage);
-  const canEditTeam = isAdmin || isLocal;
+  const canEditTeam = isAdmin || isLocal || team.canManage;
 
   return (
     <div className="space-y-3 sm:space-y-4">
@@ -98,7 +98,7 @@ export default function TeamDetail() {
         {canEditTeam && (
           <div className="flex items-center gap-1.5">
             <Link to={`/teams/${team.id}/edit`} className="btn btn-outline text-xs sm:text-sm !py-1.5 !px-3">
-              <Pencil className="h-3.5 w-3.5 mr-1" /> Update Team
+              <Pencil className="h-3.5 w-3.5 mr-1" /> Edit My Squad
             </Link>
             {(user?.role === 'superadmin' || team.isGuest || team.isOpponent) && (
               <button

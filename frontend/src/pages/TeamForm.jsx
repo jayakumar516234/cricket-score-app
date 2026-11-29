@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, ChevronDown, Loader2, Plus, Trash2, Globe, WifiOff } from 'lucide-react';
+import { ArrowLeft, Loader2, Plus, Trash2, Globe, WifiOff, X, Pencil } from 'lucide-react';
 import { api } from '../api.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import { getOfflineTeams, saveOfflineTeam } from '../utils/offlineStorage.js';
@@ -9,9 +9,144 @@ import { ErrorBox, Field, ImagePicker, Spinner, SkeletonForm, DropdownSelect } f
 const ROLES = ['Batsman', 'Bowler', 'All-rounder', 'Wicket Keeper'];
 const MIN_SQUAD = 11;
 const MAX_SQUAD = 25;
+const DEFAULT_PLAYER_COUNT = 15;
 
 let keySeed = 0;
-const blankPlayer = () => ({ _key: `new-${keySeed++}`, name: '', photo: '', jerseyNumber: '', age: '', role: 'Batsman', battingStyle: '', bowlingStyle: '' });
+const blankPlayer = (num = null) => ({
+  _key: `new-${keySeed++}`,
+  name: num ? `Player ${num}` : '',
+  photo: '',
+  age: '',
+  role: num
+    ? num <= 4 ? 'Batsman'
+      : num === 5 ? 'Wicket Keeper'
+      : num <= 8 ? 'All-rounder'
+      : 'Bowler'
+    : 'Batsman',
+  battingStyle: '',
+  bowlingStyle: '',
+});
+
+// Create default 15 pre-named players
+const createDefaultPlayers = () =>
+  Array.from({ length: DEFAULT_PLAYER_COUNT }, (_, i) => blankPlayer(i + 1));
+
+// ---- Player Edit Popup Modal ----
+function PlayerEditModal({ player, index, onSave, onClose, onRemove, canRemove, errors }) {
+  const [form, setForm] = useState({ ...player });
+
+  const setF = (field, val) => setForm((prev) => ({ ...prev, [field]: val }));
+
+  const handleSave = () => {
+    onSave(index, form);
+    onClose();
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-3 sm:p-4 backdrop-blur-sm">
+      <div className="card w-full max-w-md p-4 sm:p-5 shadow-xl space-y-3.5 max-h-[92vh] flex flex-col">
+        {/* Header */}
+        <div className="flex items-center justify-between shrink-0">
+          <div className="flex items-center gap-2">
+            <span className="flex h-7 w-7 items-center justify-center rounded-full bg-navy-800 text-xs font-bold text-white">
+              {index + 1}
+            </span>
+            <h2 className="text-base font-bold text-slate-900">Edit Player</h2>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="btn btn-ghost !p-1 text-slate-400 hover:text-slate-600"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        {/* Form */}
+        <div className="space-y-3 overflow-y-auto flex-1">
+          <div className="flex justify-center">
+            <ImagePicker round size={64} value={form.photo} onChange={(photo) => setF('photo', photo)} label="Add photo" />
+          </div>
+
+          <Field label="Player Name" required error={errors?.[`p${index}.name`]} htmlFor={`popup-pn${index}`}>
+            <input
+              id={`popup-pn${index}`}
+              className={`input ${errors?.[`p${index}.name`] ? 'input-error' : ''}`}
+              value={form.name}
+              onChange={(e) => setF('name', e.target.value)}
+              maxLength={60}
+              autoFocus
+            />
+          </Field>
+
+          <Field label="Role" htmlFor={`popup-pr${index}`}>
+            <DropdownSelect id={`popup-pr${index}`} value={form.role} onChange={(val) => setF('role', val)} options={ROLES} />
+          </Field>
+
+          <Field label="Age (optional)" error={errors?.[`p${index}.age`]} htmlFor={`popup-pa${index}`}>
+            <input
+              id={`popup-pa${index}`}
+              inputMode="numeric"
+              className={`input ${errors?.[`p${index}.age`] ? 'input-error' : ''}`}
+              value={form.age}
+              onChange={(e) => setF('age', e.target.value.replace(/\D/g, ''))}
+            />
+          </Field>
+
+          <Field label="Batting Style (optional)" htmlFor={`popup-pb${index}`}>
+            <input
+              id={`popup-pb${index}`}
+              className="input"
+              placeholder="e.g. Right-hand bat"
+              value={form.battingStyle}
+              onChange={(e) => setF('battingStyle', e.target.value)}
+              maxLength={40}
+            />
+          </Field>
+
+          <Field label="Bowling Style (optional)" htmlFor={`popup-pw${index}`}>
+            <input
+              id={`popup-pw${index}`}
+              className="input"
+              placeholder="e.g. Right-arm medium"
+              value={form.bowlingStyle}
+              onChange={(e) => setF('bowlingStyle', e.target.value)}
+              maxLength={40}
+            />
+          </Field>
+        </div>
+
+        {/* Footer */}
+        <div className="flex items-center gap-2 pt-2 border-t border-slate-100 shrink-0">
+          {canRemove && (
+            <button
+              type="button"
+              className="btn btn-ghost text-red-600 hover:bg-red-50 text-xs !py-1.5 !px-3"
+              onClick={() => { onRemove(index); onClose(); }}
+            >
+              <Trash2 className="h-3.5 w-3.5 mr-1" /> Remove
+            </button>
+          )}
+          <div className="flex-1" />
+          <button
+            type="button"
+            onClick={onClose}
+            className="btn btn-outline text-xs !py-1.5 !px-3"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            onClick={handleSave}
+            className="btn btn-primary text-xs !py-1.5 !px-4 font-bold"
+          >
+            Save
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 export default function TeamForm() {
   const { id } = useParams();
@@ -25,11 +160,13 @@ export default function TeamForm() {
   const [loading, setLoading] = useState(editing);
   const [loadError, setLoadError] = useState('');
   const [team, setTeam] = useState({ name: '', logo: '', location: '', description: '', allowOnlineScoring: false });
-  const [players, setPlayers] = useState(Array.from({ length: MIN_SQUAD }, blankPlayer));
-  const [open, setOpen] = useState(0);
+  const [players, setPlayers] = useState(() => editing ? Array.from({ length: MIN_SQUAD }, () => blankPlayer()) : createDefaultPlayers());
   const [errors, setErrors] = useState({});
   const [formError, setFormError] = useState('');
   const [busy, setBusy] = useState(false);
+
+  // Popup state
+  const [editingPlayerIdx, setEditingPlayerIdx] = useState(null);
 
   useEffect(() => {
     if (!editing) return;
@@ -60,7 +197,7 @@ export default function TeamForm() {
           description: d.team.description || '',
           allowOnlineScoring: Boolean(d.team.allowOnlineScoring),
         });
-        setPlayers(d.players.map((p) => ({ _key: p.id, _id: p.id, name: p.name, photo: p.photo || '', jerseyNumber: p.jerseyNumber ?? '', age: p.age ?? '', role: p.role, battingStyle: p.battingStyle || '', bowlingStyle: p.bowlingStyle || '' })));
+        setPlayers(d.players.map((p) => ({ _key: p.id, _id: p.id, name: p.name, photo: p.photo || '', age: p.age ?? '', role: p.role, battingStyle: p.battingStyle || '', bowlingStyle: p.bowlingStyle || '' })));
       })
       .catch((e) => {
         const local = getOfflineTeams().find((t) => t.id === id);
@@ -83,18 +220,11 @@ export default function TeamForm() {
     if (team.name.trim().length < 2) er.name = 'Team name is required (at least 2 characters)';
     if (players.length < MIN_SQUAD) er.count = `A team needs at least ${MIN_SQUAD} players`;
     const names = new Map();
-    const jerseys = new Map();
     players.forEach((p, i) => {
       const key = p.name.trim().toLowerCase();
       if (!key) er[`p${i}.name`] = 'Player name is required';
       else if (names.has(key)) { er[`p${i}.name`] = 'Duplicate player name'; er[`p${names.get(key)}.name`] = 'Duplicate player name'; }
       else names.set(key, i);
-      if (p.jerseyNumber !== '') {
-        const n = Number(p.jerseyNumber);
-        if (!Number.isInteger(n) || n < 0 || n > 999) er[`p${i}.jersey`] = 'Jersey must be 0-999';
-        else if (jerseys.has(n)) { er[`p${i}.jersey`] = 'Duplicate jersey number'; er[`p${jerseys.get(n)}.jersey`] = 'Duplicate jersey number'; }
-        else jerseys.set(n, i);
-      }
       if (p.age !== '') {
         const a = Number(p.age);
         if (!Number.isInteger(a) || a < 5 || a > 100) er[`p${i}.age`] = 'Age must be 5-100';
@@ -109,8 +239,6 @@ export default function TeamForm() {
     setErrors(er);
     setFormError('');
     if (Object.keys(er).length) {
-      const firstBad = players.findIndex((_, i) => er[`p${i}.name`] || er[`p${i}.jersey`] || er[`p${i}.age`]);
-      if (firstBad >= 0) setOpen(firstBad);
       setFormError(er.count || 'Please fix the highlighted fields.');
       return;
     }
@@ -125,7 +253,7 @@ export default function TeamForm() {
           description: team.description,
           players: players.map(({ _key, ...p }) => ({
             ...p,
-            jerseyNumber: p.jerseyNumber === '' ? null : Number(p.jerseyNumber),
+            jerseyNumber: null,
             age: p.age === '' ? null : Number(p.age),
           })),
         });
@@ -133,7 +261,14 @@ export default function TeamForm() {
         return;
       }
 
-      const body = { ...team, players: players.map(({ _key, ...p }) => ({ ...p, jerseyNumber: p.jerseyNumber === '' ? null : Number(p.jerseyNumber), age: p.age === '' ? null : Number(p.age) })) };
+      const body = {
+        ...team,
+        players: players.map(({ _key, ...p }) => ({
+          ...p,
+          jerseyNumber: null,
+          age: p.age === '' ? null : Number(p.age),
+        })),
+      };
       const res = await api(editing ? `/teams/${id}` : '/teams', { method: editing ? 'PUT' : 'POST', body });
       nav(`/teams/${res.team.id}`);
     } catch (err) {
@@ -145,7 +280,7 @@ export default function TeamForm() {
           description: team.description,
           players: players.map(({ _key, ...p }) => ({
             ...p,
-            jerseyNumber: p.jerseyNumber === '' ? null : Number(p.jerseyNumber),
+            jerseyNumber: null,
             age: p.age === '' ? null : Number(p.age),
           })),
         });
@@ -162,109 +297,149 @@ export default function TeamForm() {
   if (loadError) return <ErrorBox message={loadError} />;
 
   return (
-    <form onSubmit={submit} noValidate className="space-y-5">
-      <div className="flex items-center gap-2">
-        <button type="button" onClick={() => nav(-1)} className="btn btn-ghost !p-2" aria-label="Go back"><ArrowLeft className="h-5 w-5" /></button>
-        <h1 className="text-xl font-bold text-slate-900">{editing ? 'Update Team' : 'Create Team'}</h1>
-      </div>
-      <ErrorBox message={formError} />
-
-      <section className="card space-y-4 p-4">
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-start">
-          <ImagePicker value={team.logo} onChange={(logo) => setTeam({ ...team, logo })} label="Add team logo" size={88} />
-          <div className="flex-1 space-y-4">
-            <Field label="Team Name" required error={errors.name} htmlFor="tname">
-              <input id="tname" className={`input ${errors.name ? 'input-error' : ''}`} value={team.name} onChange={(e) => setTeam({ ...team, name: e.target.value })} maxLength={60} />
-            </Field>
-            <Field label="Location" htmlFor="tloc">
-              <input id="tloc" className="input" value={team.location} onChange={(e) => setTeam({ ...team, location: e.target.value })} maxLength={80} />
-            </Field>
-          </div>
+    <>
+      <form onSubmit={submit} noValidate className="space-y-5">
+        <div className="flex items-center gap-2">
+          <button type="button" onClick={() => nav(-1)} className="btn btn-ghost !p-2" aria-label="Go back"><ArrowLeft className="h-5 w-5" /></button>
+          <h1 className="text-xl font-bold text-slate-900">{editing ? 'Edit My Squad' : 'Create Team'}</h1>
         </div>
-        <Field label="Team Description (optional)" htmlFor="tdesc">
-          <textarea id="tdesc" rows={2} className="input" value={team.description} onChange={(e) => setTeam({ ...team, description: e.target.value })} maxLength={500} />
-        </Field>
+        <ErrorBox message={formError} />
 
-        {isAdmin && !isLocalTeam && (
-          <div className="flex items-center justify-between p-3 rounded-xl bg-sky-50 border border-sky-200">
-            <div>
-              <div className="flex items-center gap-1.5 font-bold text-sky-900 text-xs">
-                <Globe className="h-4 w-4 text-sky-600" />
-                <span>Enable Online Live Scoring & Cloud Broadcast</span>
-              </div>
-              <p className="text-[10px] text-sky-700 mt-0.5">
-                Admin privilege: When enabled, this team can score online and broadcast live scores to spectators.
-              </p>
+        <section className="card space-y-4 p-4">
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-start">
+            <ImagePicker value={team.logo} onChange={(logo) => setTeam({ ...team, logo })} label="Add team logo" size={88} />
+            <div className="flex-1 space-y-4">
+              <Field label="Team Name" required error={errors.name} htmlFor="tname">
+                <input id="tname" className={`input ${errors.name ? 'input-error' : ''}`} value={team.name} onChange={(e) => setTeam({ ...team, name: e.target.value })} maxLength={60} />
+              </Field>
+              <Field label="Location" htmlFor="tloc">
+                <input id="tloc" className="input" value={team.location} onChange={(e) => setTeam({ ...team, location: e.target.value })} maxLength={80} />
+              </Field>
             </div>
-            <input
-              type="checkbox"
-              checked={Boolean(team.allowOnlineScoring)}
-              onChange={(e) => setTeam({ ...team, allowOnlineScoring: e.target.checked })}
-              className="h-4 w-4 rounded text-sky-600 focus:ring-sky-500 cursor-pointer"
-            />
           </div>
-        )}
-      </section>
+          <Field label="Team Description (optional)" htmlFor="tdesc">
+            <textarea id="tdesc" rows={2} className="input" value={team.description} onChange={(e) => setTeam({ ...team, description: e.target.value })} maxLength={500} />
+          </Field>
 
-      <section>
-        <div className="mb-1 flex items-center justify-between">
-          <h2 className="font-bold text-slate-900">Players ({players.length})</h2>
-          <button type="button" className="btn btn-primary !py-1.5" disabled={players.length >= MAX_SQUAD} onClick={() => { setPlayers((ps) => [...ps, blankPlayer()]); setOpen(players.length); }}>
-            <Plus className="h-4 w-4" /> Add player
-          </button>
-        </div>
-        <p className="mb-3 text-sm text-slate-500">Add {MIN_SQUAD} to {MAX_SQUAD} players. You pick the playing {MIN_SQUAD} for each match when it starts. Name is required; the rest is optional.</p>
-        <ul className="space-y-2">
-          {players.map((p, i) => {
-            const bad = errors[`p${i}.name`] || errors[`p${i}.jersey`] || errors[`p${i}.age`];
-            return (
-              <li key={p._key} className={`card overflow-hidden ${bad ? 'ring-red-300' : ''}`}>
-                <button type="button" onClick={() => setOpen(open === i ? -1 : i)} className="flex w-full items-center gap-3 p-3 text-left" aria-expanded={open === i}>
-                  <span className="flex h-7 w-7 items-center justify-center rounded-full bg-navy-800 text-xs font-bold text-white">{i + 1}</span>
-                  <span className="flex-1">
-                    <span className={`block text-sm font-semibold ${p.name ? 'text-slate-900' : 'text-slate-400'}`}>{p.name || 'Player name'}</span>
-                    <span className="text-xs text-slate-500">{p.role}{p.jerseyNumber !== '' ? ` · #${p.jerseyNumber}` : ''}</span>
-                  </span>
-                  {bad && <span className="text-xs font-semibold text-red-600">Fix</span>}
-                  <ChevronDown className={`h-4 w-4 text-slate-400 transition ${open === i ? 'rotate-180' : ''}`} aria-hidden />
-                </button>
-                {open === i && (
-                  <div className="grid gap-3 border-t border-slate-100 p-3 sm:grid-cols-2">
-                    <div className="sm:col-span-2"><ImagePicker round size={56} value={p.photo} onChange={(photo) => setP(i, { photo })} label="Add player photo" /></div>
-                    <Field label="Player Name" required error={errors[`p${i}.name`]} htmlFor={`pn${i}`}>
-                      <input id={`pn${i}`} className={`input ${errors[`p${i}.name`] ? 'input-error' : ''}`} value={p.name} onChange={(e) => setP(i, { name: e.target.value })} maxLength={60} />
-                    </Field>
-                    <Field label="Role" htmlFor={`pr${i}`}>
-                      <DropdownSelect id={`pr${i}`} value={p.role} onChange={(val) => setP(i, { role: val })} options={ROLES} />
-                    </Field>
-                    <Field label="Jersey No (optional)" error={errors[`p${i}.jersey`]} htmlFor={`pj${i}`}>
-                      <input id={`pj${i}`} inputMode="numeric" className={`input ${errors[`p${i}.jersey`] ? 'input-error' : ''}`} value={p.jerseyNumber} onChange={(e) => setP(i, { jerseyNumber: e.target.value.replace(/\D/g, '') })} />
-                    </Field>
-                    <Field label="Age (optional)" error={errors[`p${i}.age`]} htmlFor={`pa${i}`}>
-                      <input id={`pa${i}`} inputMode="numeric" className={`input ${errors[`p${i}.age`] ? 'input-error' : ''}`} value={p.age} onChange={(e) => setP(i, { age: e.target.value.replace(/\D/g, '') })} />
-                    </Field>
-                    <Field label="Batting Style (optional)" htmlFor={`pb${i}`}>
-                      <input id={`pb${i}`} className="input" placeholder="e.g. Right-hand bat" value={p.battingStyle} onChange={(e) => setP(i, { battingStyle: e.target.value })} maxLength={40} />
-                    </Field>
-                    <Field label="Bowling Style (optional)" htmlFor={`pw${i}`}>
-                      <input id={`pw${i}`} className="input" placeholder="e.g. Right-arm medium" value={p.bowlingStyle} onChange={(e) => setP(i, { bowlingStyle: e.target.value })} maxLength={40} />
-                    </Field>
-                    {players.length > MIN_SQUAD && (
-                      <div className="sm:col-span-2">
-                        <button type="button" className="btn btn-ghost text-red-600" onClick={() => { setPlayers((ps) => ps.filter((_, idx) => idx !== i)); setOpen(-1); }}><Trash2 className="h-4 w-4" /> Remove this player</button>
-                      </div>
+          {isAdmin && !isLocalTeam && (
+            <div className="flex items-center justify-between p-3 rounded-xl bg-sky-50 border border-sky-200">
+              <div>
+                <div className="flex items-center gap-1.5 font-bold text-sky-900 text-xs">
+                  <Globe className="h-4 w-4 text-sky-600" />
+                  <span>Enable Online Live Scoring &amp; Cloud Broadcast</span>
+                </div>
+                <p className="text-[10px] text-sky-700 mt-0.5">
+                  Admin privilege: When enabled, this team can score online and broadcast live scores to spectators.
+                </p>
+              </div>
+              <input
+                type="checkbox"
+                checked={Boolean(team.allowOnlineScoring)}
+                onChange={(e) => setTeam({ ...team, allowOnlineScoring: e.target.checked })}
+                className="h-4 w-4 rounded text-sky-600 focus:ring-sky-500 cursor-pointer"
+              />
+            </div>
+          )}
+        </section>
+
+        <section>
+          <div className="mb-1 flex items-center justify-between">
+            <h2 className="font-bold text-slate-900">Players ({players.length})</h2>
+            <button
+              type="button"
+              className="btn btn-primary !py-1.5"
+              disabled={players.length >= MAX_SQUAD}
+              onClick={() => {
+                const newNum = players.length + 1;
+                const newIdx = players.length;
+                setPlayers((ps) => [...ps, blankPlayer(newNum)]);
+                // Open popup for the new player
+                setTimeout(() => setEditingPlayerIdx(newIdx), 50);
+              }}
+            >
+              <Plus className="h-4 w-4" /> Add player
+            </button>
+          </div>
+          <p className="mb-3 text-sm text-slate-500">
+            Add {MIN_SQUAD} to {MAX_SQUAD} players. Click a player to edit their details.
+          </p>
+
+          {/* Player error highlight */}
+          {errors.count && (
+            <p className="mb-2 text-xs font-semibold text-red-600">{errors.count}</p>
+          )}
+
+          <ul className="space-y-2">
+            {players.map((p, i) => {
+              const hasError = errors[`p${i}.name`] || errors[`p${i}.age`];
+              return (
+                <li key={p._key} className={`card overflow-hidden ${hasError ? 'ring-2 ring-red-300' : ''}`}>
+                  <button
+                    type="button"
+                    onClick={() => setEditingPlayerIdx(i)}
+                    className="flex w-full items-center gap-3 p-3 text-left hover:bg-slate-50 transition"
+                  >
+                    {/* Avatar */}
+                    {p.photo ? (
+                      <img src={p.photo} alt="" className="h-9 w-9 rounded-full object-cover shrink-0 border border-slate-200" />
+                    ) : (
+                      <span className="flex h-9 w-9 items-center justify-center rounded-full bg-navy-800 text-xs font-bold text-white shrink-0">
+                        {i + 1}
+                      </span>
                     )}
-                  </div>
-                )}
-              </li>
-            );
-          })}
-        </ul>
-      </section>
 
-      <button className="btn btn-primary bg-blue-600 hover:bg-blue-700 text-white font-bold w-full sm:w-auto sm:min-w-48 shadow-md" disabled={busy}>
-        {busy && <Loader2 className="h-4 w-4 animate-spin" />} {editing ? 'Update Team' : 'Create Team'}
-      </button>
-    </form>
+                    {/* Info */}
+                    <span className="flex-1 min-w-0">
+                      <span className={`block text-sm font-semibold truncate ${p.name ? 'text-slate-900' : 'text-slate-400'}`}>
+                        {p.name || 'Enter player name'}
+                      </span>
+                      <span className="text-xs text-slate-500">
+                        {p.role}{p.age ? ` · Age ${p.age}` : ''}
+                      </span>
+                    </span>
+
+                    {hasError && <span className="text-xs font-semibold text-red-500 shrink-0">Fix required</span>}
+
+                    {/* Edit icon */}
+                    <Pencil className="h-3.5 w-3.5 text-slate-400 shrink-0" />
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+
+        <button
+          className="btn btn-primary bg-blue-600 hover:bg-blue-700 text-white font-bold w-full sm:w-auto sm:min-w-48 shadow-md"
+          disabled={busy}
+        >
+          {busy && <Loader2 className="h-4 w-4 animate-spin" />} {editing ? 'Update Team' : 'Create Team'}
+        </button>
+      </form>
+
+      {/* Player Edit Popup Modal */}
+      {editingPlayerIdx !== null && players[editingPlayerIdx] && (
+        <PlayerEditModal
+          player={players[editingPlayerIdx]}
+          index={editingPlayerIdx}
+          errors={errors}
+          canRemove={players.length > MIN_SQUAD}
+          onSave={(idx, updatedPlayer) => {
+            setP(idx, updatedPlayer);
+            // Clear errors for this player
+            setErrors((prev) => {
+              const next = { ...prev };
+              delete next[`p${idx}.name`];
+              delete next[`p${idx}.age`];
+              return next;
+            });
+          }}
+          onRemove={(idx) => {
+            setPlayers((ps) => ps.filter((_, i) => i !== idx));
+          }}
+          onClose={() => setEditingPlayerIdx(null)}
+        />
+      )}
+    </>
   );
 }

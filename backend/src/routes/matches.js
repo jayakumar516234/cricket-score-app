@@ -296,6 +296,7 @@ router.post('/', wrap(async (req, res) => {
       ballType: home.ballType || 'Tennis Ball',
       createdBy: req.user._id,
       isGuest: true,
+      isOpponent: true,
     });
 
     const playerList = d.guestTeam?.players && d.guestTeam.players.length >= 11

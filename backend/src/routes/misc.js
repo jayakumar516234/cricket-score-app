@@ -39,7 +39,7 @@ router.get('/stats', requireAuth, wrap(async (req, res) => {
       Match.countDocuments({ status: 'live' }).lean(),
       Match.countDocuments({ status: 'completed' }).lean(),
       Match.find().sort({ createdAt: -1 }).limit(5).lean(),
-      Team.find().sort({ createdAt: -1 }).limit(4).select('name logo').lean(),
+      Team.find({ isGuest: { $ne: true }, isOpponent: { $ne: true } }).sort({ createdAt: -1 }).limit(4).select('name logo').lean(),
     ]);
 
     // Fetch team details and innings for the 5 matches in parallel

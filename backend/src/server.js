@@ -38,6 +38,13 @@ try {
 
   const { Team, generateTeamCode } = await import('./models/Team.js');
   await Team.syncIndexes();
+
+  // Normalize all guest / opponent teams to have both flags set
+  await Team.updateMany(
+    { $or: [{ isGuest: true }, { isOpponent: true }, { name: /^guest\s*team/i }, { name: /^guest\s*xi/i }] },
+    { $set: { isGuest: true, isOpponent: true } }
+  );
+
   const teamsWithoutCode = await Team.find({ $or: [{ code: { $exists: false } }, { code: null }, { code: '' }] });
   for (const t of teamsWithoutCode) {
     let c;
