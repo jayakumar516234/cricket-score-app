@@ -265,9 +265,10 @@ router.post('/', wrap(async (req, res) => {
   const isPrivileged = req.user.role === 'superadmin' || req.user.role === 'admin';
   if (!isPrivileged) {
     const cfgDoc = await AppConfig.findOne({ configKey: 'feature_flags' }).lean();
-    const allowAllOnline = Boolean(cfgDoc?.value?.allowAllUsersOnline);
+    const offlineEnabled = Boolean(cfgDoc?.value?.offlineModeEnabled);
+    const allowAllOnline = Boolean(cfgDoc?.value?.allowAllUsersOnline) || !offlineEnabled;
     if (!allowAllOnline && !home.allowOnlineScoring) {
-      throw new HttpError(403, 'Online live scoring is currently disabled by Admin for this team. Please score this match in Offline Mode.');
+      throw new HttpError(403, 'Online live scoring is currently disabled by Admin for this team.');
     }
   }
 

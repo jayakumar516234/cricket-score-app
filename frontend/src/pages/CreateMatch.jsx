@@ -51,8 +51,14 @@ export default function CreateMatch() {
     tossWinner: '',
     tossDecision: 'bat',
     tieBreaker: 'tie',
-    mode: 'offline', // Default always offline; admin can switch to online
+    mode: showOfflineFeature ? 'offline' : 'online',
   });
+
+  useEffect(() => {
+    if (!showOfflineFeature && f.mode !== 'online') {
+      set({ mode: 'online' });
+    }
+  }, [showOfflineFeature, f.mode]);
 
   const [guestPlayers, setGuestPlayers] = useState(
     Array.from({ length: 11 }, (_, i) => ({

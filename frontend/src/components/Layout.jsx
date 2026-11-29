@@ -52,9 +52,10 @@ export default function Layout() {
   const { data: trnNotifData } = useFetch(user && (isAdmin || user?.role === 'user') ? '/tournaments/pending-join-count' : null, { poll: 25000 });
   const pendingTrnCount = trnNotifData?.count || 0;
 
-  // Poll for global feature flags (e.g. tournamentsEnabled)
+  // Poll for global feature flags (e.g. tournamentsEnabled, offlineModeEnabled)
   const { data: featData } = useFetch('/config/features/public', { poll: 30000 });
   const tournamentsEnabled = featData?.features?.tournamentsEnabled !== false;
+  const offlineModeEnabled = Boolean(featData?.features?.offlineModeEnabled);
 
   // All possible nav links with visibility keys
   const allAdminLinks = [
@@ -290,7 +291,7 @@ export default function Layout() {
           </div>
         </header>
 
-        {!isOnline && (
+        {!isOnline && offlineModeEnabled && (
           <div className="bg-amber-500 text-navy-950 font-bold text-xs px-3 py-1.5 flex items-center justify-center gap-2 shadow-inner border-b border-amber-600/30">
             <WifiOff className="h-3.5 w-3.5 text-navy-950 shrink-0" />
             <span>Offline Mode Active — Cached data & local match scoring enabled</span>

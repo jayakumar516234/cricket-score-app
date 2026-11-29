@@ -3,6 +3,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, Loader2, Plus, Trash2, Globe, WifiOff, X, Pencil } from 'lucide-react';
 import { api } from '../api.js';
 import { useAuth } from '../context/AuthContext.jsx';
+import { useMenuConfig } from '../context/MenuConfigContext.jsx';
 import { getOfflineTeams, saveOfflineTeam } from '../utils/offlineStorage.js';
 import { ErrorBox, Field, ImagePicker, Spinner, SkeletonForm, DropdownSelect } from '../components/ui.jsx';
 
@@ -153,9 +154,11 @@ export default function TeamForm() {
   const editing = !!id;
   const nav = useNavigate();
   const { user, isSuper } = useAuth();
+  const { features } = useMenuConfig() || {};
+  const showOfflineFeature = Boolean(features?.offlineModeEnabled);
   const isAdmin = isSuper || user?.role === 'admin';
   const isLocalTeam = editing && id.startsWith('local_');
-  const isOfflineMode = (typeof window !== 'undefined' && localStorage.getItem('cricket_scoring_mode') === 'offline') || !navigator.onLine;
+  const isOfflineMode = showOfflineFeature && ((typeof window !== 'undefined' && localStorage.getItem('cricket_scoring_mode') === 'offline') || !navigator.onLine);
 
   const [loading, setLoading] = useState(editing);
   const [loadError, setLoadError] = useState('');

@@ -29,6 +29,6 @@ export const DEFAULT_FEATURE_FLAGS = {
   liveMatchEnabled: true,       // Master switch for live score broadcasting
   liveChatEnabled: true,        // Master switch for live match fan chat & reactions
   tournamentsEnabled: true,     // Master switch for Tournaments module
-  allowAllUsersOnline: false,   // Master switch: when false, regular users are default offline
+  allowAllUsersOnline: true,    // When offline mode is disabled, allow all users to score online
   offlineModeEnabled: false,    // Master switch: when false, offline mode is completely hidden from users
 };

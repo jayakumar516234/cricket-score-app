@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { api } from '../api.js';
 import { useAuth } from '../context/AuthContext.jsx';
+import { useMenuConfig } from '../context/MenuConfigContext.jsx';
 import { useFetch } from '../useFetch.js';
 import { ConfirmDialog, ErrorBox, Field, Modal, Spinner, SkeletonTeamDetail, SkeletonList, TeamLogo } from '../components/ui.jsx';
 import { PlayerCardModal } from '../components/PlayerCardModal.jsx';
@@ -32,6 +33,8 @@ export default function TeamDetail() {
   const { id } = useParams();
   const nav = useNavigate();
   const { user, isSuper } = useAuth();
+  const { features } = useMenuConfig() || {};
+  const showOfflineFeature = Boolean(features?.offlineModeEnabled);
   const isAdmin = isSuper || user?.role === 'admin';
   const isLocal = id?.startsWith('local_');
   const localDoc = isLocal ? getOfflineTeams().find((t) => t.id === id) : null;
@@ -78,7 +81,7 @@ export default function TeamDetail() {
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2 flex-wrap">
             <h1 className="text-lg sm:text-xl font-bold text-slate-900 leading-tight truncate">{team.name}</h1>
-            {isLocal && (
+            {isLocal && showOfflineFeature && (
               <span className="badge bg-purple-100 text-purple-800 border border-purple-200 text-[10px] font-bold py-0.5 px-2 rounded">
                 📱 Offline Local Team
               </span>
