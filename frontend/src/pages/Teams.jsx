@@ -739,7 +739,7 @@ export default function Teams() {
       {/* Add New Opponent Modal */}
       {showAddOpponent && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-3 sm:p-4 backdrop-blur-2xs">
-          <div className="card w-full max-w-lg p-4 sm:p-5 shadow-xl space-y-3.5 max-h-[92vh] flex flex-col">
+          <div className="anim-modal-slide-in card w-full max-w-lg p-4 sm:p-5 shadow-xl space-y-3.5 max-h-[92vh] flex flex-col">
             <div className="flex items-center justify-between shrink-0">
               <div className="flex items-center gap-2">
                 <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-pitch-500/15 text-pitch-700">
@@ -775,7 +775,7 @@ export default function Teams() {
             </div>
 
             {oppTab === 'code' ? (
-              <form onSubmit={sendOpponentRequest} className="space-y-3">
+              <form key="code-tab" onSubmit={sendOpponentRequest} className="anim-tab-content space-y-3">
                 <p className="text-[11px] text-slate-600 leading-relaxed">
                   Enter the opponent team's 6-character Team Code. A connection request will be sent to their manager. Once accepted, you can schedule and score matches together.
                 </p>
@@ -816,7 +816,7 @@ export default function Teams() {
                 </div>
               </form>
             ) : (
-              <form onSubmit={createManualOpponent} className="space-y-3 flex-1 overflow-hidden flex flex-col">
+              <form key="manual-tab" onSubmit={createManualOpponent} className="anim-tab-content space-y-3 flex-1 overflow-hidden flex flex-col">
                 <div className="space-y-3 overflow-y-auto pr-1 flex-1">
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     <div>

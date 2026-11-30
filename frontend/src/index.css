@@ -204,6 +204,37 @@ body { @apply bg-slate-100 text-slate-800 antialiased; }
   animation: shimmerSlide 3s infinite;
 }
 
+/* Modal & Tab Slide Animations */
+@keyframes modalSlideIn {
+  0% {
+    opacity: 0;
+    transform: translateY(-24px) scale(0.97);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes tabFadeSlideIn {
+  0% {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.anim-modal-slide-in {
+  animation: modalSlideIn 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.anim-tab-content {
+  animation: tabFadeSlideIn 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
 /* Official Print & PDF Styles */
 @media print {
   body {
