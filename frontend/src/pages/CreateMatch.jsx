@@ -51,14 +51,8 @@ export default function CreateMatch() {
     tossWinner: '',
     tossDecision: 'bat',
     tieBreaker: 'tie',
-    mode: showOfflineFeature ? 'offline' : 'online',
+    mode: (typeof window !== 'undefined' && localStorage.getItem('cricket_scoring_mode') === 'offline') ? 'offline' : 'online',
   });
-
-  useEffect(() => {
-    if (!showOfflineFeature && f.mode !== 'online') {
-      set({ mode: 'online' });
-    }
-  }, [showOfflineFeature, f.mode]);
 
   const [guestPlayers, setGuestPlayers] = useState(
     Array.from({ length: 11 }, (_, i) => ({
@@ -488,50 +482,41 @@ export default function CreateMatch() {
         <form onSubmit={submit} noValidate className="p-3.5 sm:p-4 space-y-3 bg-slate-50/50">
           <ErrorBox message={formError} />
 
-          {/* Scoring Mode Switcher: Visible if Super Admin enabled Offline Mode AND user is Admin */}
-          {showOfflineFeature && isAdmin && (
-            <>
-              <div className="flex items-center justify-between p-1 rounded-2xl bg-white border border-slate-200 shadow-2xs gap-1">
-                <button
-                  type="button"
-                  onClick={() => set({ mode: 'online' })}
-                  className={`flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl text-xs font-black transition-all ${
-                    f.mode === 'online'
-                      ? 'bg-gradient-to-r from-emerald-500 to-emerald-600 text-white shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
-                  }`}
-                >
-                  <Wifi className="h-3.5 w-3.5" />
-                  <span>Online Live</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => set({ mode: 'offline' })}
-                  className={`flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl text-xs font-black transition-all ${
-                    f.mode === 'offline'
-                      ? 'bg-gradient-to-r from-amber-500 to-amber-600 text-white shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
-                  }`}
-                >
-                  <WifiOff className="h-3.5 w-3.5" />
-                  <span>Offline Local Match</span>
-                </button>
-              </div>
-
-              {f.mode === 'online' && home && !home.allowOnlineScoring && (
-                <div className="rounded-xl border border-amber-200 bg-amber-50 p-2.5 text-[11px] text-amber-900 flex items-center justify-between gap-2">
-                  <span>⚠️ இந்த டீமிற்கு ஆன்லைன் லைவ் அனுமதி இல்லை. Online scoring-ஐ enable பண்ண team settings திருத்தவும்.</span>
-                  <button
-                    type="button"
-                    onClick={() => set({ mode: 'offline' })}
-                    className="btn btn-outline text-[10px] !py-0.5 !px-2 bg-white text-amber-900 font-bold shrink-0"
-                  >
-                    Switch to Offline
-                  </button>
-                </div>
-              )}
-            </>
-          )}
+          {/* Scoring Mode Switcher: Offline button only shown when Super Admin enables offline mode */}
+          <div className="flex items-center justify-between p-1 rounded-2xl bg-white border border-slate-200 shadow-2xs gap-1">
+            <button
+              type="button"
+              onClick={() => {
+                set({ mode: 'online' });
+                localStorage.setItem('cricket_scoring_mode', 'online');
+              }}
+              className={`flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl text-xs font-black transition-all ${
+                f.mode === 'online'
+                  ? 'bg-gradient-to-r from-emerald-500 to-emerald-600 text-white shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
+              }`}
+            >
+              <Wifi className="h-3.5 w-3.5" />
+              <span>Online Live</span>
+            </button>
+            {showOfflineFeature && (
+              <button
+                type="button"
+                onClick={() => {
+                  set({ mode: 'offline' });
+                  localStorage.setItem('cricket_scoring_mode', 'offline');
+                }}
+                className={`flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl text-xs font-black transition-all ${
+                  f.mode === 'offline'
+                    ? 'bg-gradient-to-r from-amber-500 to-amber-600 text-white shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
+                }`}
+              >
+                <WifiOff className="h-3.5 w-3.5" />
+                <span>Offline Local Match</span>
+              </button>
+            )}
+          </div>
 
           {/* 1. TEAM SELECTION DROPDOWNS - STACKED 1-BY-1 FOR FULL VISIBILITY */}
           <div className="rounded-2xl border border-slate-200 bg-white p-2.5 sm:p-3 space-y-2 shadow-2xs">

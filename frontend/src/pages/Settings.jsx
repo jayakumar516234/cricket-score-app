@@ -30,12 +30,15 @@ import {
   WifiOff,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.jsx';
+import { useMenuConfig } from '../context/MenuConfigContext.jsx';
 import { api } from '../api.js';
 import { ErrorBox, Modal } from '../components/ui.jsx';
 import { APP_VERSION } from '../version.js';
 
 export default function Settings() {
   const { user, updateUser, updateToken, logout } = useAuth();
+  const { features } = useMenuConfig() || {};
+  const showOfflineFeature = Boolean(features?.offlineModeEnabled);
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
 
@@ -77,6 +80,9 @@ export default function Settings() {
   );
   const [coinFlipEnabled, setCoinFlipEnabled] = useState(
     localStorage.getItem('cricket_coin_flip') === 'true'
+  );
+  const [offlineScoringMode, setOfflineScoringMode] = useState(
+    localStorage.getItem('cricket_scoring_mode') === 'offline'
   );
 
   // Danger Zone / Delete Account State
@@ -192,6 +198,13 @@ export default function Settings() {
     const next = !coinFlipEnabled;
     setCoinFlipEnabled(next);
     localStorage.setItem('cricket_coin_flip', String(next));
+  };
+
+  // Toggle Offline Scoring Mode
+  const toggleOfflineScoringMode = () => {
+    const next = !offlineScoringMode;
+    setOfflineScoringMode(next);
+    localStorage.setItem('cricket_scoring_mode', next ? 'offline' : 'online');
   };
 
   // Handle Account Deletion
@@ -455,6 +468,36 @@ export default function Settings() {
               />
             </button>
           </div>
+
+          {/* Offline Scoring Mode Toggle (only shown when Super Admin enables offline) */}
+          {showOfflineFeature && (
+            <div className="pt-2.5 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <WifiOff className={`h-4 w-4 ${offlineScoringMode ? 'text-amber-500' : 'text-slate-400'}`} />
+                <div>
+                  <span className="text-xs sm:text-sm font-bold text-slate-800 block leading-tight">
+                    Offline Scoring Mode
+                  </span>
+                  <span className="text-[10px] text-slate-400">Score matches locally without internet</span>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={toggleOfflineScoringMode}
+                className={`relative inline-flex h-5 w-10 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
+                  offlineScoringMode ? 'bg-amber-500' : 'bg-slate-300'
+                }`}
+                role="switch"
+                aria-checked={offlineScoringMode}
+              >
+                <span
+                  className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow-sm ring-0 transition duration-200 ease-in-out ${
+                    offlineScoringMode ? 'translate-x-5' : 'translate-x-0'
+                  }`}
+                />
+              </button>
+            </div>
+          )}
         </div>
       </section>
 

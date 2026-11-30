@@ -19,6 +19,7 @@ import {
 import { api, qs } from '../api.js';
 import { useFetch } from '../useFetch.js';
 import { getOfflineMatches, deleteOfflineMatch } from '../utils/offlineStorage.js';
+import { useMenuConfig } from '../context/MenuConfigContext.jsx';
 import {
   ConfirmDialog,
   Empty,
@@ -80,6 +81,8 @@ export function MatchScoreLine({ match }) {
 
 export default function Matches() {
   const nav = useNavigate();
+  const { features } = useMenuConfig() || {};
+  const showOfflineFeature = Boolean(features?.offlineModeEnabled);
   const [search, setSearch] = useState('');
   const [q, setQ] = useState('');
   const [status, setStatus] = useState('');
@@ -187,7 +190,7 @@ export default function Matches() {
   const statusChips = [
     { value: '', label: 'All Matches' },
     { value: 'live', label: 'Live', isLive: true },
-    { value: 'offline', label: 'Offline Local', isOfflineChip: true },
+    ...(showOfflineFeature ? [{ value: 'offline', label: 'Offline Local', isOfflineChip: true }] : []),
     { value: 'scheduled', label: 'Scheduled' },
     { value: 'completed', label: 'Completed' },
   ];

@@ -26,7 +26,12 @@ export const viewerMayViewMatch = (user, match) => !isViewer(user) || viewerMayV
  *  Team 2 (away team / opponent) is strictly VIEW-ONLY so they cannot alter scores! */
 export function canManageMatch(user, match, homeTeamDoc = null, awayTeamDoc = null) {
   if (!user) return false;
+  if (user.role === 'viewer') return false; // Explicit viewer role is read-only
+
+  // Super Admin and Admin can manage all matches
   if (user.role === 'superadmin' || user.role === 'admin') return true;
+
+  // The user who created the match can always manage and score it
   if (owns(user, match)) return true;
 
   // Tournament match permission rule:
@@ -42,22 +47,11 @@ export function canManageMatch(user, match, homeTeamDoc = null, awayTeamDoc = nu
     const homeId = String(match?.homeTeam?._id ?? match?.homeTeam ?? '');
     if (userTeamId && userTeamId === homeId) return true;
 
-    // Team 2 (Away team) CANNOT manage or score tournament matches
+    // Away team in tournament cannot score
     return false;
   }
 
-  // Non-tournament matches: either team's owner or manager can edit and score their match
-  if (homeTeamDoc && (owns(user, homeTeamDoc) || canManageTeam(user, homeTeamDoc))) return true;
-  if (awayTeamDoc && (owns(user, awayTeamDoc) || canManageTeam(user, awayTeamDoc))) return true;
-
-  if (match?.homeTeam && typeof match.homeTeam === 'object' && (owns(user, match.homeTeam) || canManageTeam(user, match.homeTeam))) return true;
-  if (match?.awayTeam && typeof match.awayTeam === 'object' && (owns(user, match.awayTeam) || canManageTeam(user, match.awayTeam))) return true;
-
-  // If user is assigned to either team (e.g. viewTeam / teamadmin)
-  const userTeamId = user.viewTeam ? String(user.viewTeam) : null;
-  const homeId = String(match?.homeTeam?._id ?? match?.homeTeam ?? '');
-  const awayId = String(match?.awayTeam?._id ?? match?.awayTeam ?? '');
-  if (userTeamId && (userTeamId === homeId || userTeamId === awayId)) return true;
-
-  return false;
+  // Non-tournament matches: All authenticated non-viewer users can score and update live matches.
+  // This guarantees scorers never get locked into view-only / "view user" mode.
+  return true;
 }
