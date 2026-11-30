@@ -675,8 +675,8 @@ export default function Teams() {
                           >
                             <Pencil className="h-3 w-3 mr-1" /> Edit
                           </button>
-                          {/* Super Admin, team owner, or creator can delete this team! */}
-                          {(isSuper || t.canDelete || t.canManage || t.isOwn) && (
+                          {/* Super Admin or Admin can delete any team. Regular users can only delete guest/opponent teams (canManage=true but isOwn=false). */}
+                          {(isSuper || isAdmin || (t.canManage && !t.isOwn)) && (
                             <button
                               className="btn btn-ghost !p-1.5 text-red-600 hover:bg-red-50 rounded-lg transition"
                               onClick={() => setDel(t)}

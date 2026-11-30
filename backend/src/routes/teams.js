@@ -279,7 +279,7 @@ router.get('/', wrap(async (req, res) => {
       canDelete: Boolean(
         req.user.role === 'superadmin' ||
         req.user.role === 'admin' ||
-        canManageTeam(req.user, t)
+        ((t.isGuest || t.isOpponent) && canManageTeam(req.user, t))
       ),
     }, req.user)),
     total,
@@ -930,7 +930,11 @@ router.delete('/:id', wrap(async (req, res) => {
   if (!team) throw new HttpError(404, 'Team not found');
   if (!canManageTeam(req.user, team)) throw new HttpError(403, 'You can only delete your own teams');
 
+  // Protect primary (non-guest) team from deletion for regular team users
   const isGuestTeam = Boolean(team.isGuest || team.isOpponent);
+  if (!isGuestTeam && req.user.role !== 'superadmin' && req.user.role !== 'admin') {
+    throw new HttpError(400, 'Your primary team cannot be deleted. You can only edit team details or manage players.');
+  }
 
   // When a guest team is deleted, past matches are preserved ("Guest team delete panna, match lam delete agakudathu").
   // When a user deletes their primary team, matches played by that primary team are cascade deleted.

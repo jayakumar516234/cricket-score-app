@@ -103,7 +103,7 @@ export default function TeamDetail() {
             <Link to={`/teams/${team.id}/edit`} className="btn btn-outline text-xs sm:text-sm !py-1.5 !px-3">
               <Pencil className="h-3.5 w-3.5 mr-1" /> Edit My Squad
             </Link>
-            {(user?.role === 'superadmin' || canEditTeam) && (
+            {(user?.role === 'superadmin' || user?.role === 'admin' || (!team.isOwn && team.canManage)) && (
               <button
                 type="button"
                 onClick={() => setDelOpen(true)}
