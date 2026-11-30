@@ -8,6 +8,8 @@ import { getOfflineTeams, saveOfflineTeam } from '../utils/offlineStorage.js';
 import { ErrorBox, Field, ImagePicker, Spinner, SkeletonForm, DropdownSelect } from '../components/ui.jsx';
 
 const ROLES = ['Batsman', 'Bowler', 'All-rounder', 'Wicket Keeper'];
+const BATTING_STYLES = ['Right-hand bat', 'Left-hand bat'];
+const BOWLING_STYLES = ['Right-arm Bowler', 'Left-arm Bowler'];
 const MIN_SQUAD = 11;
 const MAX_SQUAD = 25;
 const DEFAULT_PLAYER_COUNT = 15;
@@ -84,6 +86,28 @@ function PlayerEditModal({ player, index, onSave, onClose, onRemove, canRemove, 
             <DropdownSelect id={`popup-pr${index}`} value={form.role} onChange={(val) => setF('role', val)} options={ROLES} />
           </Field>
 
+          <Field label="Batting Style (optional)" htmlFor={`popup-pb${index}`}>
+            <DropdownSelect
+              id={`popup-pb${index}`}
+              value={form.battingStyle}
+              onChange={(val) => setF('battingStyle', val)}
+              options={BATTING_STYLES}
+              placeholder="Select batting style"
+              clearable
+            />
+          </Field>
+
+          <Field label="Bowling Style (optional)" htmlFor={`popup-pw${index}`}>
+            <DropdownSelect
+              id={`popup-pw${index}`}
+              value={form.bowlingStyle}
+              onChange={(val) => setF('bowlingStyle', val)}
+              options={BOWLING_STYLES}
+              placeholder="Select bowling style"
+              clearable
+            />
+          </Field>
+
           <Field label="Age (optional)" error={errors?.[`p${index}.age`]} htmlFor={`popup-pa${index}`}>
             <input
               id={`popup-pa${index}`}
@@ -91,28 +115,6 @@ function PlayerEditModal({ player, index, onSave, onClose, onRemove, canRemove, 
               className={`input ${errors?.[`p${index}.age`] ? 'input-error' : ''}`}
               value={form.age}
               onChange={(e) => setF('age', e.target.value.replace(/\D/g, ''))}
-            />
-          </Field>
-
-          <Field label="Batting Style (optional)" htmlFor={`popup-pb${index}`}>
-            <input
-              id={`popup-pb${index}`}
-              className="input"
-              placeholder="e.g. Right-hand bat"
-              value={form.battingStyle}
-              onChange={(e) => setF('battingStyle', e.target.value)}
-              maxLength={40}
-            />
-          </Field>
-
-          <Field label="Bowling Style (optional)" htmlFor={`popup-pw${index}`}>
-            <input
-              id={`popup-pw${index}`}
-              className="input"
-              placeholder="e.g. Right-arm medium"
-              value={form.bowlingStyle}
-              onChange={(e) => setF('bowlingStyle', e.target.value)}
-              maxLength={40}
             />
           </Field>
         </div>
