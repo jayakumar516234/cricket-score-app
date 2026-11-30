@@ -51,8 +51,15 @@ export default function CreateMatch() {
     tossWinner: '',
     tossDecision: 'bat',
     tieBreaker: 'tie',
-    mode: (typeof window !== 'undefined' && localStorage.getItem('cricket_scoring_mode') === 'offline') ? 'offline' : 'online',
+    mode: (showOfflineFeature && typeof window !== 'undefined' && localStorage.getItem('cricket_scoring_mode') === 'offline') ? 'offline' : 'online',
   });
+
+  // Force online mode when offline mode is disabled globally
+  useEffect(() => {
+    if (!showOfflineFeature && f.mode !== 'online') {
+      setF((p) => ({ ...p, mode: 'online' }));
+    }
+  }, [showOfflineFeature, f.mode]);
 
   const [guestPlayers, setGuestPlayers] = useState(
     Array.from({ length: 11 }, (_, i) => ({
@@ -105,15 +112,29 @@ export default function CreateMatch() {
 
   const combinedTeams = useMemo(() => {
     const onlineList = data?.items || [];
-    if (f.mode === 'offline') {
+    if (showOfflineFeature && f.mode === 'offline') {
       return [...offlineTeamsList, ...onlineList];
     }
-    return onlineList.length > 0 ? onlineList : offlineTeamsList;
-  }, [data, f.mode, offlineTeamsList]);
+    return onlineList;
+  }, [data, f.mode, offlineTeamsList, showOfflineFeature]);
 
+  // "Your Team (Home)" must ONLY contain the user's own registered squad:
+  // - Never include guest teams or opponent teams
+  // - Never include dummy local teams unless offline mode is enabled
+  // - For regular users (non-admin), ONLY their own registered team (t.isOwn)
+  // - For admin/superadmin, their own team or official non-guest teams they manage
   const myTeams = useMemo(
-    () => (combinedTeams || []).filter((t) => (t.canManage !== false) && (t.playerCount || 11) >= 11),
-    [combinedTeams]
+    () =>
+      (combinedTeams || []).filter((t) => {
+        if (t.isGuest || t.isOpponent) return false;
+        if (t.isLocal && !showOfflineFeature) return false;
+        if ((t.playerCount || 11) < 11) return false;
+        if (!isAdmin) {
+          return Boolean(t.isOwn || (user?._id && String(t.createdBy?._id || t.createdBy) === String(user._id)));
+        }
+        return t.canManage !== false;
+      }),
+    [combinedTeams, isAdmin, showOfflineFeature, user?._id]
   );
 
   // Fetch connections for selected homeTeam if not admin
@@ -128,13 +149,21 @@ export default function CreateMatch() {
   }, [myTeams, f.homeTeam]);
 
   const opponents = useMemo(() => {
-    if (isAdmin || f.mode === 'offline') {
+    if (isAdmin || (showOfflineFeature && f.mode === 'offline')) {
       return (combinedTeams || []).filter((t) => t.id !== f.homeTeam && (t.playerCount || 11) >= 11);
     }
     if (!f.homeTeam) return [];
     const connectedList = connData?.connected?.map((c) => c.team) || [];
-    return connectedList.filter((t) => (t.playerCount || 11) >= 11);
-  }, [isAdmin, f.mode, combinedTeams, f.homeTeam, connData]);
+    // Also include guest teams created by this user from combinedTeams
+    const myGuests = (combinedTeams || []).filter((t) => (t.isGuest || t.isOpponent) && t.id !== f.homeTeam);
+    const map = new Map();
+    for (const t of [...connectedList, ...myGuests]) {
+      if (t && t.id && (t.playerCount || 11) >= 11) {
+        map.set(t.id, t);
+      }
+    }
+    return Array.from(map.values());
+  }, [isAdmin, showOfflineFeature, f.mode, combinedTeams, f.homeTeam, connData]);
 
   // Options for opponent select dropdown (Regular opponents + Saved Guest Opponents + New Guest XI)
   const opponentOptions = useMemo(() => {
@@ -482,24 +511,24 @@ export default function CreateMatch() {
         <form onSubmit={submit} noValidate className="p-3.5 sm:p-4 space-y-3 bg-slate-50/50">
           <ErrorBox message={formError} />
 
-          {/* Scoring Mode Switcher: Offline button only shown when Super Admin enables offline mode */}
-          <div className="flex items-center justify-between p-1 rounded-2xl bg-white border border-slate-200 shadow-2xs gap-1">
-            <button
-              type="button"
-              onClick={() => {
-                set({ mode: 'online' });
-                localStorage.setItem('cricket_scoring_mode', 'online');
-              }}
-              className={`flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl text-xs font-black transition-all ${
-                f.mode === 'online'
-                  ? 'bg-gradient-to-r from-emerald-500 to-emerald-600 text-white shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
-              }`}
-            >
-              <Wifi className="h-3.5 w-3.5" />
-              <span>Online Live</span>
-            </button>
-            {showOfflineFeature && (
+          {/* Scoring Mode Switcher: Only shown when Super Admin enables offline mode */}
+          {showOfflineFeature && (
+            <div className="flex items-center justify-between p-1 rounded-2xl bg-white border border-slate-200 shadow-2xs gap-1">
+              <button
+                type="button"
+                onClick={() => {
+                  set({ mode: 'online' });
+                  localStorage.setItem('cricket_scoring_mode', 'online');
+                }}
+                className={`flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl text-xs font-black transition-all ${
+                  f.mode === 'online'
+                    ? 'bg-gradient-to-r from-emerald-500 to-emerald-600 text-white shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
+                }`}
+              >
+                <Wifi className="h-3.5 w-3.5" />
+                <span>Online Live</span>
+              </button>
               <button
                 type="button"
                 onClick={() => {
@@ -515,8 +544,8 @@ export default function CreateMatch() {
                 <WifiOff className="h-3.5 w-3.5" />
                 <span>Offline Local Match</span>
               </button>
-            )}
-          </div>
+            </div>
+          )}
 
           {/* 1. TEAM SELECTION DROPDOWNS - STACKED 1-BY-1 FOR FULL VISIBILITY */}
           <div className="rounded-2xl border border-slate-200 bg-white p-2.5 sm:p-3 space-y-2 shadow-2xs">

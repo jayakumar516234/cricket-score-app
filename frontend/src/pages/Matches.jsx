@@ -125,6 +125,7 @@ export default function Matches() {
 
   const combinedItems = useMemo(() => {
     const serverItems = data?.items || [];
+    if (!showOfflineFeature) return serverItems;
     let off = offlineMatches;
     if (q) {
       const lower = q.toLowerCase();
@@ -135,7 +136,7 @@ export default function Matches() {
       off = off.filter((m) => m.status === status);
     }
     return [...off, ...serverItems];
-  }, [data?.items, offlineMatches, q, status]);
+  }, [data?.items, offlineMatches, q, status, showOfflineFeature]);
 
   const doDelete = async () => {
     setBusy(true);

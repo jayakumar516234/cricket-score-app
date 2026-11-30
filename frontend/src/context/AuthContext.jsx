@@ -36,12 +36,9 @@ export function AuthProvider({ children }) {
       setLoading(false);
       return;
     }
-    // If user is operating in offline mode with offline token, restore cached offline session immediately!
+    // If user has stale offline token, clear it so they use real online authentication
     if (t === 'offline_token') {
-      const stored = localStorage.getItem('cricket_user');
-      if (stored) {
-        try { setUser(JSON.parse(stored)); } catch {}
-      }
+      logout();
       setLoading(false);
       return;
     }
@@ -109,9 +106,7 @@ export function AuthProvider({ children }) {
     try {
       localStorage.setItem('cricket_user', JSON.stringify(d.user));
       sessionStorage.removeItem('auth_notice');
-      if (d.user?.role !== 'superadmin' && d.user?.role !== 'admin') {
-        localStorage.setItem('cricket_scoring_mode', 'offline');
-      }
+      localStorage.setItem('cricket_scoring_mode', 'online');
     } catch {}
     return d.user;
   };
@@ -123,9 +118,7 @@ export function AuthProvider({ children }) {
     try {
       localStorage.setItem('cricket_user', JSON.stringify(d.user));
       sessionStorage.removeItem('auth_notice');
-      if (d.user?.role !== 'superadmin' && d.user?.role !== 'admin') {
-        localStorage.setItem('cricket_scoring_mode', 'offline');
-      }
+      localStorage.setItem('cricket_scoring_mode', 'online');
     } catch {}
   };
 
@@ -135,9 +128,7 @@ export function AuthProvider({ children }) {
     try {
       localStorage.setItem('cricket_user', JSON.stringify(newUser));
       sessionStorage.removeItem('auth_notice');
-      if (newUser?.role !== 'superadmin' && newUser?.role !== 'admin') {
-        localStorage.setItem('cricket_scoring_mode', 'offline');
-      }
+      localStorage.setItem('cricket_scoring_mode', 'online');
     } catch {}
   };
 

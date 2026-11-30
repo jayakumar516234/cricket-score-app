@@ -48,6 +48,15 @@ export function MenuConfigProvider({ children }) {
     }
   }, [features?.languageSelectionEnabled, user?.role]);
 
+  // When offline mode is disabled by Super Admin, force scoring mode to online
+  useEffect(() => {
+    if (!features?.offlineModeEnabled) {
+      if (typeof window !== 'undefined') {
+        localStorage.setItem('cricket_scoring_mode', 'online');
+      }
+    }
+  }, [features?.offlineModeEnabled]);
+
   const isVisible = useCallback(
     (key) => {
       if (!visibleKeys) return true; // not loaded yet → show all
