@@ -675,13 +675,13 @@ export default function Teams() {
                           >
                             <Pencil className="h-3 w-3 mr-1" /> Edit
                           </button>
-                          {/* Super Admin can delete any team; user can delete their manual guest/opponent teams! */}
-                          {(isSuper || t.canDelete || ((t.isGuest || t.isOpponent) && (t.canManage || String(t.createdBy) === String(user?.id)))) && !t.isOwn && (
+                          {/* Super Admin, team owner, or creator can delete this team! */}
+                          {(isSuper || t.canDelete || t.canManage || t.isOwn) && (
                             <button
                               className="btn btn-ghost !p-1.5 text-red-600 hover:bg-red-50 rounded-lg transition"
                               onClick={() => setDel(t)}
                               aria-label={`Delete ${t.name}`}
-                              title="Delete Guest Team"
+                              title={t.isGuest ? 'Delete Guest Team' : 'Delete Team'}
                             >
                               <Trash2 className="h-3.5 w-3.5" />
                             </button>
@@ -708,7 +708,7 @@ export default function Teams() {
         busy={busy}
         onCancel={() => setDel(null)}
         onConfirm={doDelete}
-        message={`This permanently deletes ${del?.name} and all of its players. Teams that have matches cannot be deleted.`}
+        message={`This permanently deletes ${del?.name}, all of its players, and any matches played by this team.`}
       />
 
       {/* Add New Opponent Modal */}

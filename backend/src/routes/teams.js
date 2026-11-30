@@ -7,6 +7,10 @@ import { TeamConnection } from '../models/TeamConnection.js';
 import { Player, PLAYER_ROLES } from '../models/Player.js';
 import { Match } from '../models/Match.js';
 import { Delivery } from '../models/Delivery.js';
+import { Innings } from '../models/Innings.js';
+import { Scorecard } from '../models/Scorecard.js';
+import { MatchMessage } from '../models/MatchMessage.js';
+import { Tournament } from '../models/Tournament.js';
 import { User } from '../models/User.js';
 import { requireAuth } from '../middleware/auth.js';
 import { HttpError, parse, wrap, escapeRegex, pageParams } from '../utils/http.js';
@@ -275,7 +279,7 @@ router.get('/', wrap(async (req, res) => {
       canDelete: Boolean(
         req.user.role === 'superadmin' ||
         req.user.role === 'admin' ||
-        ((t.isOpponent || t.isGuest) && canManageTeam(req.user, t))
+        canManageTeam(req.user, t)
       ),
     }, req.user)),
     total,
@@ -926,21 +930,36 @@ router.delete('/:id', wrap(async (req, res) => {
   if (!team) throw new HttpError(404, 'Team not found');
   if (!canManageTeam(req.user, team)) throw new HttpError(403, 'You can only delete your own teams');
 
-  // Protect primary team from deletion for non-admins (user's main squad must remain intact)
-  const isPrimaryTeam = !team.isGuest && !team.isOpponent && (req.user.role !== 'superadmin' && req.user.role !== 'admin');
-  if (isPrimaryTeam) {
-    throw new HttpError(400, 'Your primary team cannot be deleted. You can edit team details or players instead.');
+  // Find all matches played by this team (home or away)
+  const matches = await Match.find({ $or: [{ homeTeam: team._id }, { awayTeam: team._id }] }).select('_id');
+  const matchIds = matches.map((m) => m._id);
+
+  // Cascade delete all past/current matches played by this team (and related child documents)
+  if (matchIds.length > 0) {
+    await Promise.all([
+      Delivery.deleteMany({ match: { $in: matchIds } }),
+      Innings.deleteMany({ match: { $in: matchIds } }),
+      Scorecard.deleteMany({ match: { $in: matchIds } }),
+      MatchMessage.deleteMany({ match: { $in: matchIds } }),
+      Match.deleteMany({ _id: { $in: matchIds } }),
+    ]);
   }
 
-  if (await Match.exists({ $or: [{ homeTeam: team._id }, { awayTeam: team._id }] })) {
-    throw new HttpError(409, 'This team has matches and cannot be deleted. Delete its matches first');
-  }
-  await Player.deleteMany({ team: team._id });
-  await User.deleteMany({ viewTeam: team._id, role: 'viewer' });
-  await TeamConnection.deleteMany({ $or: [{ fromTeam: team._id }, { toTeam: team._id }] });
-  await team.deleteOne();
-  await audit(req.user, 'team.delete', 'Team', team._id, { name: team.name });
-  res.json({ ok: true });
+  // Delete team players, associated viewer accounts, connections, tournament references
+  await Promise.all([
+    Player.deleteMany({ team: team._id }),
+    User.deleteMany({ viewTeam: team._id, role: 'viewer' }),
+    TeamConnection.deleteMany({ $or: [{ fromTeam: team._id }, { toTeam: team._id }] }),
+    Tournament.updateMany({ 'teams.team': team._id }, { $pull: { teams: { team: team._id } } }),
+    team.deleteOne(),
+  ]);
+
+  await audit(req.user, 'team.delete', 'Team', team._id, {
+    name: team.name,
+    deletedMatchesCount: matchIds.length,
+  });
+
+  res.json({ ok: true, deletedMatchesCount: matchIds.length });
 }));
 
 export default router;

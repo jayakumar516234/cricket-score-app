@@ -103,12 +103,12 @@ export default function TeamDetail() {
             <Link to={`/teams/${team.id}/edit`} className="btn btn-outline text-xs sm:text-sm !py-1.5 !px-3">
               <Pencil className="h-3.5 w-3.5 mr-1" /> Edit My Squad
             </Link>
-            {(user?.role === 'superadmin' || team.isGuest || team.isOpponent) && (
+            {(user?.role === 'superadmin' || canEditTeam) && (
               <button
                 type="button"
                 onClick={() => setDelOpen(true)}
                 className="btn btn-ghost !p-2 text-red-600 hover:bg-red-50 rounded-xl"
-                title="Delete Guest Team"
+                title={team.isGuest ? 'Delete Guest Team' : 'Delete Team'}
               >
                 <Trash2 className="h-4 w-4" />
               </button>
@@ -124,7 +124,7 @@ export default function TeamDetail() {
         busy={delBusy}
         onCancel={() => setDelOpen(false)}
         onConfirm={handleDeleteTeam}
-        message={`This permanently deletes ${team.name} and all its players. Teams that have existing matches cannot be deleted.`}
+        message={`This permanently deletes ${team.name}, all its players, and any matches played by this team.`}
       />
 
       <section className="card p-3.5 sm:p-4">
