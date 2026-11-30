@@ -930,19 +930,25 @@ router.delete('/:id', wrap(async (req, res) => {
   if (!team) throw new HttpError(404, 'Team not found');
   if (!canManageTeam(req.user, team)) throw new HttpError(403, 'You can only delete your own teams');
 
-  // Find all matches played by this team (home or away)
-  const matches = await Match.find({ $or: [{ homeTeam: team._id }, { awayTeam: team._id }] }).select('_id');
-  const matchIds = matches.map((m) => m._id);
+  const isGuestTeam = Boolean(team.isGuest || team.isOpponent);
 
-  // Cascade delete all past/current matches played by this team (and related child documents)
-  if (matchIds.length > 0) {
-    await Promise.all([
-      Delivery.deleteMany({ match: { $in: matchIds } }),
-      Innings.deleteMany({ match: { $in: matchIds } }),
-      Scorecard.deleteMany({ match: { $in: matchIds } }),
-      MatchMessage.deleteMany({ match: { $in: matchIds } }),
-      Match.deleteMany({ _id: { $in: matchIds } }),
-    ]);
+  // When a guest team is deleted, past matches are preserved ("Guest team delete panna, match lam delete agakudathu").
+  // When a user deletes their primary team, matches played by that primary team are cascade deleted.
+  let deletedMatchesCount = 0;
+  if (!isGuestTeam) {
+    const matches = await Match.find({ $or: [{ homeTeam: team._id }, { awayTeam: team._id }] }).select('_id');
+    const matchIds = matches.map((m) => m._id);
+
+    if (matchIds.length > 0) {
+      await Promise.all([
+        Delivery.deleteMany({ match: { $in: matchIds } }),
+        Innings.deleteMany({ match: { $in: matchIds } }),
+        Scorecard.deleteMany({ match: { $in: matchIds } }),
+        MatchMessage.deleteMany({ match: { $in: matchIds } }),
+        Match.deleteMany({ _id: { $in: matchIds } }),
+      ]);
+      deletedMatchesCount = matchIds.length;
+    }
   }
 
   // Delete team players, associated viewer accounts, connections, tournament references
@@ -956,10 +962,11 @@ router.delete('/:id', wrap(async (req, res) => {
 
   await audit(req.user, 'team.delete', 'Team', team._id, {
     name: team.name,
-    deletedMatchesCount: matchIds.length,
+    isGuest: isGuestTeam,
+    deletedMatchesCount,
   });
 
-  res.json({ ok: true, deletedMatchesCount: matchIds.length });
+  res.json({ ok: true, isGuest: isGuestTeam, deletedMatchesCount });
 }));
 
 export default router;

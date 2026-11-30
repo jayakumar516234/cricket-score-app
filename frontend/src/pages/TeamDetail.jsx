@@ -124,7 +124,11 @@ export default function TeamDetail() {
         busy={delBusy}
         onCancel={() => setDelOpen(false)}
         onConfirm={handleDeleteTeam}
-        message={`This permanently deletes ${team.name}, all its players, and any matches played by this team.`}
+        message={
+          team.isGuest
+            ? `Delete guest team "${team.name}"? The team will be removed, but all matches played with this guest team will remain saved.`
+            : `This permanently deletes "${team.name}", all its players, and any matches played by this team.`
+        }
       />
 
       <section className="card p-3.5 sm:p-4">

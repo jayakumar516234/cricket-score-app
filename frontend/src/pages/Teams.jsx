@@ -708,7 +708,11 @@ export default function Teams() {
         busy={busy}
         onCancel={() => setDel(null)}
         onConfirm={doDelete}
-        message={`This permanently deletes ${del?.name}, all of its players, and any matches played by this team.`}
+        message={
+          del?.isGuest
+            ? `Delete guest team "${del?.name}"? The team will be removed, but all matches played with this guest team will remain saved.`
+            : `This permanently deletes "${del?.name}", its squad, and any matches played by this team.`
+        }
       />
 
       {/* Add New Opponent Modal */}

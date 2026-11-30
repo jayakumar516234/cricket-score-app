@@ -197,8 +197,15 @@ router.get('/', wrap(async (req, res) => {
       tournamentName: m.tournament && trnMap[sid(m.tournament)] ? trnMap[sid(m.tournament)].name : null,
       tournamentCode: m.tournament && trnMap[sid(m.tournament)] ? trnMap[sid(m.tournament)].code : null,
       tournamentRound: m.tournamentRound || null,
-      homeTeam: tm[sid(m.homeTeam)] || { id: sid(m.homeTeam), name: 'Deleted team' },
-      awayTeam: tm[sid(m.awayTeam)] || { id: sid(m.awayTeam), name: 'Deleted team' },
+      homeTeam: tm[sid(m.homeTeam)] || {
+        id: sid(m.homeTeam),
+        name: m.name?.includes(' vs ') ? m.name.split(' vs ')[0]?.trim() : 'Home Team',
+      },
+      awayTeam: tm[sid(m.awayTeam)] || {
+        id: sid(m.awayTeam),
+        name: m.name?.includes(' vs ') ? m.name.split(' vs ')[1]?.trim() : 'Guest Opponent',
+        isGuest: true,
+      },
       scores: innings.filter((i) => sid(i.match) === sid(m._id)).map((i) => ({ team: sid(i.battingTeam), runs: i.summary.runs, wickets: i.summary.wickets, overs: `${Math.floor(i.summary.legalBalls / 6)}.${i.summary.legalBalls % 6}` })),
       resultSummary: m.status === 'completed' ? m.result?.summary : null,
       canManage: canManageMatch(req.user, m, tmDoc[sid(m.homeTeam)], tmDoc[sid(m.awayTeam)]),

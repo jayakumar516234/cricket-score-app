@@ -108,7 +108,12 @@ export async function buildView(match, user) {
   const teams = await Team.find({ _id: { $in: [match.homeTeam, match.awayTeam] } }).select('name logo location ballType createdBy');
   const teamOut = (id) => {
     const t = teams.find((x) => sid(x._id) === sid(id));
-    return t ? { id: sid(t._id), name: t.name, logo: t.logo, location: t.location, ballType: t.ballType } : { id: sid(id), name: 'Deleted team', logo: '' };
+    if (t) return { id: sid(t._id), name: t.name, logo: t.logo, location: t.location, ballType: t.ballType };
+    const isAway = sid(id) === sid(match.awayTeam);
+    const parsedName = isAway
+      ? (match.name?.includes(' vs ') ? match.name.split(' vs ')[1]?.trim() : 'Guest Opponent')
+      : (match.name?.includes(' vs ') ? match.name.split(' vs ')[0]?.trim() : 'Home Team');
+    return { id: sid(id), name: parsedName || 'Opponent', logo: '', isGuest: isAway };
   };
   const names = playerNames(match);
   const innings = await Innings.find({ match: match._id }).sort({ number: 1 });
