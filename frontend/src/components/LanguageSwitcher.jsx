@@ -1,4 +1,6 @@
 import { useTranslation } from 'react-i18next';
+import { useMenuConfig } from '../context/MenuConfigContext.jsx';
+import { useAuth } from '../context/AuthContext.jsx';
 
 const LANGUAGES = [
   { code: 'en', label: 'EN', full: 'English' },
@@ -10,7 +12,13 @@ const LANGUAGES = [
  * Drop it anywhere in the UI: Header, Sidebar footer, Login page, etc.
  */
 export function LanguageSwitcher({ className = '' }) {
+  const { user, isSuper } = useAuth() || {};
+  const { features } = useMenuConfig() || {};
+  const showLanguage = Boolean(features?.languageSelectionEnabled) || Boolean(isSuper || user?.role === 'superadmin');
+
   const { i18n } = useTranslation();
+  if (!showLanguage) return null;
+
   const current = LANGUAGES.find((l) => l.code === i18n.language) || LANGUAGES[0];
   const next = LANGUAGES.find((l) => l.code !== i18n.language) || LANGUAGES[1];
 
@@ -31,7 +39,12 @@ export function LanguageSwitcher({ className = '' }) {
  * Full dropdown language selector — for Settings or profile panels.
  */
 export function LanguageSelect({ className = '' }) {
+  const { user, isSuper } = useAuth() || {};
+  const { features } = useMenuConfig() || {};
+  const showLanguage = Boolean(features?.languageSelectionEnabled) || Boolean(isSuper || user?.role === 'superadmin');
+
   const { i18n, t } = useTranslation();
+  if (!showLanguage) return null;
 
   return (
     <div className={`flex items-center gap-2 ${className}`}>

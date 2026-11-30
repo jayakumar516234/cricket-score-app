@@ -31,4 +31,5 @@ export const DEFAULT_FEATURE_FLAGS = {
   tournamentsEnabled: true,     // Master switch for Tournaments module
   allowAllUsersOnline: true,    // When offline mode is disabled, allow all users to score online
   offlineModeEnabled: false,    // Master switch: when false, offline mode is completely hidden from users
+  languageSelectionEnabled: false, // Master switch: when false, language selection is hidden and defaults to English
 };

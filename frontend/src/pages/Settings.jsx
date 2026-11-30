@@ -39,6 +39,7 @@ export default function Settings() {
   const { user, updateUser, updateToken, logout } = useAuth();
   const { features } = useMenuConfig() || {};
   const showOfflineFeature = Boolean(features?.offlineModeEnabled);
+  const showLanguageFeature = Boolean(features?.languageSelectionEnabled) || Boolean(user?.role === 'superadmin');
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
 
@@ -316,42 +317,44 @@ export default function Settings() {
 
         {/* ─── Language & Preferences (Clean In-line Rows) ─── */}
         <div className="divide-y divide-slate-100 space-y-2">
-          {/* Language Toggle */}
-          <div className="pt-2 flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2">
-              <Globe className="h-4 w-4 text-slate-500" />
-              <div>
-                <span className="text-xs sm:text-sm font-bold text-slate-800 block leading-tight">
-                  {t('settings.language')}
-                </span>
-                <span className="text-[10px] text-slate-400">English / தமிழ்</span>
+          {/* Language Toggle (only shown when Super Admin enables language selection) */}
+          {showLanguageFeature && (
+            <div className="pt-2 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <Globe className="h-4 w-4 text-slate-500" />
+                <div>
+                  <span className="text-xs sm:text-sm font-bold text-slate-800 block leading-tight">
+                    {t('settings.language')}
+                  </span>
+                  <span className="text-[10px] text-slate-400">English / தமிழ்</span>
+                </div>
+              </div>
+              <div className="flex items-center gap-1 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => i18n.changeLanguage('en')}
+                  className={`px-2.5 py-1 rounded-lg text-xs font-bold transition ${
+                    i18n.language === 'en'
+                      ? 'bg-pitch-600 text-white shadow-xs'
+                      : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                  }`}
+                >
+                  🇬🇧 EN
+                </button>
+                <button
+                  type="button"
+                  onClick={() => i18n.changeLanguage('ta')}
+                  className={`px-2.5 py-1 rounded-lg text-xs font-bold transition ${
+                    i18n.language === 'ta'
+                      ? 'bg-pitch-600 text-white shadow-xs'
+                      : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                  }`}
+                >
+                  🇮🇳 தமிழ்
+                </button>
               </div>
             </div>
-            <div className="flex items-center gap-1 shrink-0">
-              <button
-                type="button"
-                onClick={() => i18n.changeLanguage('en')}
-                className={`px-2.5 py-1 rounded-lg text-xs font-bold transition ${
-                  i18n.language === 'en'
-                    ? 'bg-pitch-600 text-white shadow-xs'
-                    : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                }`}
-              >
-                🇬🇧 EN
-              </button>
-              <button
-                type="button"
-                onClick={() => i18n.changeLanguage('ta')}
-                className={`px-2.5 py-1 rounded-lg text-xs font-bold transition ${
-                  i18n.language === 'ta'
-                    ? 'bg-pitch-600 text-white shadow-xs'
-                    : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                }`}
-              >
-                🇮🇳 தமிழ்
-              </button>
-            </div>
-          </div>
+          )}
 
           {/* Sound Effects Toggle */}
           <div className="pt-2.5 flex items-center justify-between gap-3">

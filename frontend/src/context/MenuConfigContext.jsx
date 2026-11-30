@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useState, useCallback } from 'react';
 import { api } from '../api.js';
 import { useAuth } from './AuthContext.jsx';
+import i18n from '../i18n/i18n.js';
 
 const MenuConfigContext = createContext(null);
 export const useMenuConfig = () => useContext(MenuConfigContext);
@@ -37,6 +38,15 @@ export function MenuConfigProvider({ children }) {
   useEffect(() => {
     loadConfig();
   }, [loadConfig]);
+
+  // When language selection is disabled by Super Admin, force non-superadmin users to English
+  useEffect(() => {
+    const isSuper = user?.role === 'superadmin';
+    const langAllowed = Boolean(features?.languageSelectionEnabled) || isSuper;
+    if (!langAllowed && i18n.language !== 'en') {
+      i18n.changeLanguage('en');
+    }
+  }, [features?.languageSelectionEnabled, user?.role]);
 
   const isVisible = useCallback(
     (key) => {

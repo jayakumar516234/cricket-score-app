@@ -34,7 +34,7 @@ export default function SuperAdminConfig() {
   const { isSuper } = useAuth();
   const [allKeys, setAllKeys] = useState([]);
   const [visibility, setVisibility] = useState(null);
-  const [features, setFeatures] = useState({ liveMatchEnabled: true, liveChatEnabled: true, tournamentsEnabled: true });
+  const [features, setFeatures] = useState({ liveMatchEnabled: true, liveChatEnabled: true, tournamentsEnabled: true, languageSelectionEnabled: false });
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -44,7 +44,7 @@ export default function SuperAdminConfig() {
     if (!isSuper) return;
     Promise.all([
       api('/config/menu-visibility'),
-      api('/config/features').catch(() => ({ features: { liveMatchEnabled: true, liveChatEnabled: true, tournamentsEnabled: true } })),
+      api('/config/features').catch(() => ({ features: { liveMatchEnabled: true, liveChatEnabled: true, tournamentsEnabled: true, languageSelectionEnabled: false } })),
     ])
       .then(([menuData, featData]) => {
         setVisibility(menuData.visibility);
@@ -306,6 +306,37 @@ export default function SuperAdminConfig() {
               <span
                 className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-sm ring-0 transition duration-200 ease-in-out ${
                   features.offlineModeEnabled ? 'translate-x-5' : 'translate-x-0'
+                }`}
+              />
+            </button>
+          </div>
+
+          {/* Language Selection (English / தமிழ்) Master Switch */}
+          <div className="rounded-xl bg-white/5 border border-white/10 p-3 flex items-center justify-between gap-3 sm:col-span-2">
+            <div>
+              <div className="flex items-center gap-2">
+                <Globe className="h-4 w-4 text-amber-400" />
+                <span className="text-xs sm:text-sm font-bold text-white">Language Selection (English / தமிழ்)</span>
+              </div>
+              <p className="text-[10px] text-slate-300 mt-0.5">
+                {features.languageSelectionEnabled
+                  ? 'ON: Team and regular users can select language (English / தமிழ்).'
+                  : 'OFF (Default): Language selector is hidden from regular users. App defaults to English.'}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setFeatures((prev) => ({ ...prev, languageSelectionEnabled: !prev.languageSelectionEnabled }));
+                setSaved(false);
+              }}
+              className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
+                features.languageSelectionEnabled ? 'bg-amber-500' : 'bg-slate-700'
+              }`}
+            >
+              <span
+                className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-sm ring-0 transition duration-200 ease-in-out ${
+                  features.languageSelectionEnabled ? 'translate-x-5' : 'translate-x-0'
                 }`}
               />
             </button>

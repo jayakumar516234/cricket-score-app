@@ -65,7 +65,7 @@ router.get('/features', requireAuth, requireRole('superadmin'), wrap(async (req,
 
 // PUT /api/config/features — update feature flags (Super Admin only)
 router.put('/features', requireAuth, requireRole('superadmin'), wrap(async (req, res) => {
-  const { liveMatchEnabled, liveChatEnabled, tournamentsEnabled, allowAllUsersOnline, offlineModeEnabled } = req.body;
+  const { liveMatchEnabled, liveChatEnabled, tournamentsEnabled, allowAllUsersOnline, offlineModeEnabled, languageSelectionEnabled } = req.body;
   const current = (await AppConfig.findOne({ configKey: 'feature_flags' }).lean())?.value || DEFAULT_FEATURE_FLAGS;
   const updated = {
     liveMatchEnabled: typeof liveMatchEnabled === 'boolean' ? liveMatchEnabled : current.liveMatchEnabled,
@@ -73,6 +73,7 @@ router.put('/features', requireAuth, requireRole('superadmin'), wrap(async (req,
     tournamentsEnabled: typeof tournamentsEnabled === 'boolean' ? tournamentsEnabled : (current.tournamentsEnabled ?? true),
     allowAllUsersOnline: typeof allowAllUsersOnline === 'boolean' ? allowAllUsersOnline : (current.allowAllUsersOnline ?? false),
     offlineModeEnabled: typeof offlineModeEnabled === 'boolean' ? offlineModeEnabled : (current.offlineModeEnabled ?? false),
+    languageSelectionEnabled: typeof languageSelectionEnabled === 'boolean' ? languageSelectionEnabled : (current.languageSelectionEnabled ?? false),
   };
   await AppConfig.findOneAndUpdate(
     { configKey: 'feature_flags' },

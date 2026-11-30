@@ -152,10 +152,8 @@ export default function Login() {
           </p>
         </div>
 
-        {/* Language selector */}
-        <div className="pt-1 border-t border-slate-100">
-          <LanguageSelect />
-        </div>
+        {/* Language selector (only rendered if enabled by Super Admin) */}
+        <LanguageSelect className="pt-2 border-t border-slate-100 justify-center" />
       </form>
     </div>
   );
