@@ -295,6 +295,19 @@ router.get('/', wrap(async (req, res) => {
       ballType: myTeamDoc.ballType,
     } : null,
     pendingIncomingCount,
+    activeLiveMatch: await (async () => {
+      const userTeams = await Team.find({ createdBy: req.user._id }).select('_id');
+      const userTeamIds = userTeams.map((t) => t._id);
+      const liveDoc = await Match.findOne({
+        $or: [
+          { createdBy: req.user._id },
+          { homeTeam: { $in: userTeamIds } },
+          { awayTeam: { $in: userTeamIds } },
+        ],
+        status: 'live',
+      }).sort({ updatedAt: -1 }).select('_id name status').lean();
+      return liveDoc ? { id: String(liveDoc._id), name: liveDoc.name, status: liveDoc.status } : null;
+    })(),
   });
 }));
 

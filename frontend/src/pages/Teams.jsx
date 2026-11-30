@@ -3,7 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Pencil, Plus, Search, Shield, Trash2, Handshake, Copy, Check, Clock,
   Trophy, X, Loader2, Share2, Users, ExternalLink, ArrowRight, UserCheck,
-  Smartphone, WifiOff, Globe
+  Smartphone, WifiOff, Globe, Radio
 } from 'lucide-react';
 import { api, qs } from '../api.js';
 import { useAuth } from '../context/AuthContext.jsx';
@@ -87,6 +87,7 @@ export default function Teams() {
   const outgoingRequests = connData?.outgoing || [];
 
   const myTeamItem = data?.items?.find((t) => t.isOwn);
+  const activeLiveMatch = data?.activeLiveMatch;
   const myTeamData = data?.myTeam ? {
     ...data.myTeam,
     playerCount: myTeamItem?.playerCount ?? 11,
@@ -460,13 +461,23 @@ export default function Teams() {
                     </div>
                   </Link>
                   <div className="flex items-center gap-1">
-                    <Link
-                      to={`/matches/new?home=${lt.id}`}
-                      className="btn btn-green text-[11px] !py-1 !px-2 font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-2xs"
-                      title="Start Match"
-                    >
-                      Play
-                    </Link>
+                    {activeLiveMatch ? (
+                      <Link
+                        to={`/matches/${activeLiveMatch.id}`}
+                        className="btn bg-gradient-to-r from-amber-500 to-orange-500 text-[11px] !py-1 !px-2 font-bold text-white shadow-2xs flex items-center gap-1"
+                        title="Update Live Match"
+                      >
+                        <Radio className="h-3 w-3 animate-pulse" /> Update Match
+                      </Link>
+                    ) : (
+                      <Link
+                        to={`/matches/new?home=${lt.id}`}
+                        className="btn btn-green text-[11px] !py-1 !px-2 font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-2xs"
+                        title="Start Match"
+                      >
+                        Play
+                      </Link>
+                    )}
                     <Link
                       to={`/teams/${lt.id}/edit`}
                       className="btn btn-outline text-[11px] !py-1 !px-2 text-slate-700"
@@ -656,13 +667,23 @@ export default function Teams() {
                     <div className="flex items-center gap-1.5 ml-auto sm:ml-0">
                       {/* Play Match Button for Connected Opponents / Guest Teams */}
                       {t.isConnectedOpponent && myTeamId && !t.isOwn && (
-                        <Link
-                          to={`/matches/new?home=${myTeamId}&away=${t.id}`}
-                          className="btn btn-green text-xs !py-1.5 !px-3 font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs flex items-center gap-1"
-                          title="Play Match with this Opponent"
-                        >
-                          <Trophy className="h-3.5 w-3.5" /> Play
-                        </Link>
+                        activeLiveMatch ? (
+                          <Link
+                            to={`/matches/${activeLiveMatch.id}`}
+                            className="btn bg-gradient-to-r from-amber-500 via-orange-500 to-amber-600 hover:from-amber-600 hover:to-orange-600 text-xs !py-1.5 !px-3 font-bold text-white shadow-xs flex items-center gap-1 rounded-xl"
+                            title={`Live match in progress (${activeLiveMatch.name}). Click to update.`}
+                          >
+                            <Radio className="h-3.5 w-3.5 animate-pulse text-amber-100" /> Update Match
+                          </Link>
+                        ) : (
+                          <Link
+                            to={`/matches/new?home=${myTeamId}&away=${t.id}`}
+                            className="btn btn-green text-xs !py-1.5 !px-3 font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs flex items-center gap-1"
+                            title="Play Match with this Opponent"
+                          >
+                            <Trophy className="h-3.5 w-3.5" /> Play
+                          </Link>
+                        )
                       )}
 
                       {canEditOrDelete && (

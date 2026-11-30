@@ -196,7 +196,7 @@ export default function Matches() {
     { value: 'completed', label: 'Completed' },
   ];
 
-  const currentLiveMatch = (data?.items || []).find((m) => m.status === 'live');
+  const currentLiveMatch = data?.activeLiveMatch || (data?.items || []).find((m) => m.status === 'live');
 
   return (
     <div className="space-y-3 sm:space-y-4">
@@ -316,16 +316,24 @@ export default function Matches() {
               : 'Create a match between two teams to begin live scoring.'
           }
           action={
-            !q &&
-            !status &&
-            !currentLiveMatch &&
-            data?.canCreate && (
+            currentLiveMatch ? (
               <Link
-                to="/matches/new"
-                className="btn btn-green bg-emerald-600 hover:bg-emerald-700 text-white font-bold shadow-xs text-xs !py-1.5 !px-3.5 inline-flex items-center gap-1.5"
+                to={`/matches/${currentLiveMatch.id}`}
+                className="btn bg-gradient-to-r from-amber-500 to-orange-500 text-white font-bold shadow-xs text-xs !py-1.5 !px-3.5 inline-flex items-center gap-1.5 rounded-xl"
               >
-                <Plus className="h-3.5 w-3.5" /> Start First Match
+                <Radio className="h-3.5 w-3.5 animate-pulse text-amber-100" /> Update Live Match
               </Link>
+            ) : (
+              !q &&
+              !status &&
+              data?.canCreate && (
+                <Link
+                  to="/matches/new"
+                  className="btn btn-green bg-emerald-600 hover:bg-emerald-700 text-white font-bold shadow-xs text-xs !py-1.5 !px-3.5 inline-flex items-center gap-1.5"
+                >
+                  <Plus className="h-3.5 w-3.5" /> Start First Match
+                </Link>
+              )
             )
           }
         />

@@ -352,11 +352,17 @@ function UserHomeView({ data, user, myTeam, t, isViewer }) {
             title="No matches recorded yet"
             text="Start scoring a live match with your squad or opponent."
             action={
-              !isViewer && !liveMatch && data.can?.createMatch ? (
-                <Link to="/matches/new" className="btn btn-green bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs">
-                  <Plus className="h-3.5 w-3.5 mr-1" /> Start New Match
-                </Link>
-              ) : null
+              !isViewer && (
+                liveMatch ? (
+                  <Link to={`/matches/${liveMatch.id}`} className="btn bg-gradient-to-r from-amber-500 to-orange-500 text-white text-xs font-bold shadow-xs inline-flex items-center gap-1.5">
+                    <Radio className="h-3.5 w-3.5 animate-pulse text-amber-100" /> Update Match
+                  </Link>
+                ) : data.can?.createMatch ? (
+                  <Link to="/matches/new" className="btn btn-green bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs">
+                    <Plus className="h-3.5 w-3.5 mr-1" /> Start New Match
+                  </Link>
+                ) : null
+              )
             }
           />
         ) : (

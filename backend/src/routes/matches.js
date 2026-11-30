@@ -214,6 +214,19 @@ router.get('/', wrap(async (req, res) => {
     page,
     pages: Math.ceil(total / limit) || 1,
     canCreate: canCreateMatches(req.user),
+    activeLiveMatch: await (async () => {
+      const userTeams = await Team.find({ createdBy: req.user._id }).select('_id');
+      const userTeamIds = userTeams.map((t) => t._id);
+      const liveDoc = await Match.findOne({
+        $or: [
+          { createdBy: req.user._id },
+          { homeTeam: { $in: userTeamIds } },
+          { awayTeam: { $in: userTeamIds } },
+        ],
+        status: 'live',
+      }).sort({ updatedAt: -1 }).select('_id name status').lean();
+      return liveDoc ? { id: sid(liveDoc._id), name: liveDoc.name, status: liveDoc.status } : null;
+    })(),
   });
 }));
 
@@ -261,6 +274,28 @@ router.post('/:id/messages', wrap(async (req, res) => {
 // ---------- create / update / delete ----------
 router.post('/', wrap(async (req, res) => {
   if (!canCreateMatches(req.user)) throw new HttpError(403, 'You do not have permission to create matches');
+
+  // Prevent creating a new match while a live match is currently in progress for this user
+  if (req.user.role !== 'superadmin') {
+    const userTeams = await Team.find({ createdBy: req.user._id }).select('_id');
+    const userTeamIds = userTeams.map((t) => t._id);
+    const existingLive = await Match.findOne({
+      $or: [
+        { createdBy: req.user._id },
+        { homeTeam: { $in: userTeamIds } },
+        { awayTeam: { $in: userTeamIds } },
+      ],
+      status: 'live',
+    }).select('_id name');
+
+    if (existingLive) {
+      throw new HttpError(
+        400,
+        `You currently have a live match in progress ("${existingLive.name}"). Please complete or end that match before starting a new one.`
+      );
+    }
+  }
+
   const d = parse(createSchema, req.body);
   const overs = FORMAT_OVERS[d.format] ?? d.overs;
   if (!overs) throw new HttpError(400, 'Enter the number of overs for a custom match');

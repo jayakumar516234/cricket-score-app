@@ -18,6 +18,7 @@ import {
   Sparkles,
   Wifi,
   WifiOff,
+  Radio,
 } from 'lucide-react';
 import { api } from '../api.js';
 import { useFetch } from '../useFetch.js';
@@ -38,6 +39,7 @@ export default function CreateMatch() {
   const isAdmin = isSuper || user?.role === 'admin';
 
   const { data, loading, error } = useFetch('/teams?limit=100');
+  const activeLiveMatch = data?.activeLiveMatch;
 
   const [f, setF] = useState({
     name: '',
@@ -336,6 +338,12 @@ export default function CreateMatch() {
     setBusy(true);
 
     try {
+      if (activeLiveMatch && !isAdmin) {
+        setFormError(`You currently have a live match in progress ("${activeLiveMatch.name}"). Please complete or finish that match before creating a new one.`);
+        setBusy(false);
+        return;
+      }
+
       const isGuest = f.awayTeam === 'guest';
       const body = {
         name: f.name,
@@ -451,6 +459,37 @@ export default function CreateMatch() {
               <X className="h-4 w-4" />
             </button>
           </div>
+
+          {/* ⚠️ LIVE MATCH ACTIVE WARNING BANNER */}
+          {activeLiveMatch && (
+            <div className="mt-3 rounded-2xl border border-amber-400/80 bg-amber-500/15 p-3.5 backdrop-blur-md text-left">
+              <div className="flex items-start gap-2.5">
+                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-amber-400 text-navy-950 font-black">
+                  <Radio className="h-4 w-4 animate-pulse" />
+                </div>
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span className="badge bg-amber-400 text-navy-950 text-[9px] font-black uppercase px-1.5 py-0.2">
+                      Live Match in progress
+                    </span>
+                    <span className="text-xs font-bold text-amber-200 truncate">{activeLiveMatch.name}</span>
+                  </div>
+                  <p className="text-xs font-medium text-slate-200 mt-1">
+                    Complete or end your live match before starting a new one.
+                  </p>
+                  <div className="mt-2.5 flex items-center gap-2">
+                    <Link
+                      to={`/matches/${activeLiveMatch.id}`}
+                      className="btn bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 text-navy-950 font-black text-xs !py-1.5 !px-3 shadow-sm inline-flex items-center gap-1 rounded-xl"
+                    >
+                      <Radio className="h-3 w-3 animate-pulse" />
+                      <span>Update Live Match</span>
+                    </Link>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
 
           {/* ⚔️ VISUAL VS BATTLE ARENA (COMPACT & PROMINENT) */}
           <div className="mt-2.5 rounded-2xl bg-white/5 border border-white/10 p-2.5 backdrop-blur-sm">
@@ -839,30 +878,40 @@ export default function CreateMatch() {
           </div>
 
           {/* 5. BIG BOLD LAUNCH CTA */}
-          <button
-            type="submit"
-            disabled={busy}
-            className={`w-full relative overflow-hidden inline-flex items-center justify-center gap-2 rounded-2xl py-3.5 sm:py-4 text-sm sm:text-base font-black text-white shadow-lg active:scale-98 transition-all disabled:opacity-60 min-h-[52px] ${
-              f.mode === 'offline'
-                ? 'bg-gradient-to-r from-amber-500 via-amber-600 to-orange-600 hover:from-amber-400 hover:to-orange-500 shadow-amber-900/30'
-                : 'bg-gradient-to-r from-emerald-500 via-emerald-600 to-teal-600 hover:from-emerald-400 hover:to-teal-500 shadow-emerald-900/30'
-            }`}
-          >
-            {busy ? (
-              <Loader2 className="h-4.5 w-4.5 animate-spin" />
-            ) : f.mode === 'offline' ? (
-              <WifiOff className="h-4.5 w-4.5 text-white" />
-            ) : (
-              <Zap className="h-4.5 w-4.5 text-yellow-300 drop-shadow animate-pulse" />
-            )}
-            <span>
-              {busy
-                ? 'Launching match…'
-                : f.mode === 'offline'
-                ? '⚡ START OFFLINE MATCH (SAVED LOCALLY)'
-                : '⚡ START LIVE SCORING'}
-            </span>
-          </button>
+          {activeLiveMatch ? (
+            <Link
+              to={`/matches/${activeLiveMatch.id}`}
+              className="w-full relative overflow-hidden inline-flex items-center justify-center gap-2 rounded-2xl py-3.5 sm:py-4 text-sm sm:text-base font-black text-white shadow-lg bg-gradient-to-r from-amber-500 via-orange-500 to-amber-600 hover:from-amber-400 hover:to-orange-500 shadow-amber-900/30 transition-all min-h-[52px]"
+            >
+              <Radio className="h-5 w-5 animate-pulse text-amber-100" />
+              <span>Update Match: {activeLiveMatch.name}</span>
+            </Link>
+          ) : (
+            <button
+              type="submit"
+              disabled={busy}
+              className={`w-full relative overflow-hidden inline-flex items-center justify-center gap-2 rounded-2xl py-3.5 sm:py-4 text-sm sm:text-base font-black text-white shadow-lg active:scale-98 transition-all disabled:opacity-60 min-h-[52px] ${
+                f.mode === 'offline'
+                  ? 'bg-gradient-to-r from-amber-500 via-amber-600 to-orange-600 hover:from-amber-400 hover:to-orange-500 shadow-amber-900/30'
+                  : 'bg-gradient-to-r from-emerald-500 via-emerald-600 to-teal-600 hover:from-emerald-400 hover:to-teal-500 shadow-emerald-900/30'
+              }`}
+            >
+              {busy ? (
+                <Loader2 className="h-4.5 w-4.5 animate-spin" />
+              ) : f.mode === 'offline' ? (
+                <WifiOff className="h-4.5 w-4.5 text-white" />
+              ) : (
+                <Zap className="h-4.5 w-4.5 text-yellow-300 drop-shadow animate-pulse" />
+              )}
+              <span>
+                {busy
+                  ? 'Launching match…'
+                  : f.mode === 'offline'
+                  ? '⚡ START OFFLINE MATCH (SAVED LOCALLY)'
+                  : '⚡ START LIVE SCORING'}
+              </span>
+            </button>
+          )}
         </form>
       </div>
 
