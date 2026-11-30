@@ -1150,83 +1150,258 @@ function ResultView({ view }) {
   };
 
   return (
-    <div className="mx-auto max-w-md space-y-4">
-      <section className={`rounded-2xl p-6 text-center text-white shadow ${
+    <div className="mx-auto max-w-xl space-y-4 sm:space-y-5">
+      {/* 1. Official Result & Scores Banner */}
+      <section className={`relative overflow-hidden rounded-2xl p-5 sm:p-6 text-center text-white shadow-md ${
         isAbandoned
           ? 'bg-gradient-to-b from-slate-900 via-slate-800 to-slate-900 border border-slate-700'
-          : 'bg-gradient-to-b from-navy-950 to-navy-800'
+          : 'bg-gradient-to-b from-navy-950 via-slate-900 to-navy-900 border border-slate-700/60'
       }`}>
+        {/* Subtle background glow */}
+        {!isAbandoned && (
+          <div className="pointer-events-none absolute -top-20 left-1/2 -translate-x-1/2 h-44 w-72 rounded-full bg-amber-500/15 blur-3xl" />
+        )}
+
         {isAbandoned ? (
           <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-slate-800 text-amber-400 border border-amber-400/30 text-3xl mb-2">
             ⚠️
           </div>
         ) : (
-          <Trophy className={`mx-auto h-14 w-14 ${!r.winner ? 'text-amber-400' : lost ? 'text-slate-400' : 'text-amber-400'}`} aria-hidden />
+          <div className="relative inline-block mb-1">
+            <Trophy className={`mx-auto h-16 w-16 anim-trophy-float ${!r.winner ? 'text-amber-400' : lost ? 'text-slate-400' : 'text-amber-400 filter drop-shadow-[0_0_12px_rgba(251,191,36,0.5)]'}`} aria-hidden />
+            {r.winner && (
+              <span className="absolute -top-1 -right-2 flex h-4 w-4">
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-400 opacity-75"></span>
+                <span className="relative inline-flex rounded-full h-4 w-4 bg-amber-500"></span>
+              </span>
+            )}
+          </div>
         )}
-        <h2 className="mt-2 text-2xl font-extrabold">{headline}</h2>
-        <p className="mt-1 text-slate-300 font-medium">
+
+        <h2 className="mt-1 text-2xl sm:text-3xl font-black tracking-tight">{headline}</h2>
+        <p className="mt-1 text-slate-300 font-medium text-sm sm:text-base">
           {r.summary || (isAbandoned ? 'Match was called off. Official scores are saved.' : '')}
         </p>
+
         {!isAbandoned && !r.winner && (
-          <p className="mt-1 text-xs text-amber-200/90">Both teams finished with equal scores. The match ended in an official Draw.</p>
+          <p className="mt-1 text-xs text-amber-200/90 font-medium">Both teams finished with equal scores. The match ended in an official Draw.</p>
         )}
         {!isAbandoned && r.byTieBreak && (
-          <p className="mt-1 text-xs text-amber-200/90">Scores were level after regular overs. Decided via Super Over.</p>
+          <p className="mt-1 text-xs text-amber-200/90 font-medium">Scores were level after regular overs. Decided via Super Over.</p>
         )}
-        {!isAbandoned && r.winner && !r.byTieBreak && <p className="mt-1 text-xs text-slate-400">{won ? `${home.name} is your own team` : `Your own team is ${home.name}`}</p>}
+        {!isAbandoned && r.winner && !r.byTieBreak && (
+          <p className="mt-1 text-xs text-slate-400">
+            {won ? `${home.name} is your own team` : `Your own team is ${home.name}`}
+          </p>
+        )}
+
         <div className="mt-5 grid grid-cols-2 gap-3">
           {[home, away].map((t) => {
             const s = scoreOf(t);
+            const isWin = !isAbandoned && r.winner === t.id;
             return (
-              <div key={t.id} className={`rounded-xl border p-3 ${!isAbandoned && r.winner === t.id ? 'border-pitch-400 bg-pitch-600/20' : 'border-white/15 bg-white/5'}`}>
-                <p className="text-sm font-semibold">{t.name}</p>
-                <p className="text-2xl font-bold">{s ? `${s.runs}/${s.wickets}` : '-'}</p>
-                <p className="text-xs text-slate-300">{s ? `(${s.overs} ov)` : 'Yet to bat'}</p>
+              <div
+                key={t.id}
+                className={`rounded-xl border p-3 sm:p-3.5 transition-all ${
+                  isWin
+                    ? 'border-emerald-400 bg-emerald-950/40 shadow-xs ring-1 ring-emerald-400/30'
+                    : 'border-white/15 bg-white/5'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-1 mb-1">
+                  <p className="text-xs sm:text-sm font-bold truncate">{t.name}</p>
+                  {isWin && (
+                    <span className="badge bg-emerald-500 text-slate-950 text-[9px] font-black uppercase px-1.5 py-0.2 shrink-0">
+                      Winner
+                    </span>
+                  )}
+                </div>
+                <p className="text-xl sm:text-2xl font-black tracking-tight">{s ? `${s.runs}/${s.wickets}` : '-'}</p>
+                <p className="text-xs text-slate-300 mt-0.5">{s ? `(${s.overs} ov)` : 'Yet to bat'}</p>
               </div>
             );
           })}
         </div>
+
         {pom && (
-          <div className="mt-4 rounded-xl border border-white/15 bg-white/5 p-3">
-            <p className="flex items-center justify-center gap-1.5 text-sm font-semibold text-amber-300"><Crown className="h-4 w-4" aria-hidden /> Player of the Match</p>
-            <p className="mt-1 text-lg font-bold">{pom.name}</p>
-            {pom.summary && <p className="text-sm text-slate-300">{pom.summary}</p>}
+          <div className="mt-4 rounded-xl border border-amber-400/30 bg-amber-500/10 p-3 sm:p-3.5 flex items-center justify-between gap-3 text-left">
+            <div className="flex items-center gap-2.5">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-500/20 text-amber-300 border border-amber-400/40">
+                <Crown className="h-5 w-5 animate-pulse" aria-hidden />
+              </div>
+              <div>
+                <p className="text-[11px] font-bold uppercase tracking-wider text-amber-300">Player of the Match</p>
+                <p className="text-base font-black text-white">{pom.name}</p>
+                {pom.summary && <p className="text-xs text-slate-300">{pom.summary}</p>}
+              </div>
+            </div>
+            {pom.points && (
+              <div className="shrink-0 text-right">
+                <span className="badge bg-amber-400/20 text-amber-300 border border-amber-400/30 font-bold text-xs">
+                  {pom.points} pts
+                </span>
+              </div>
+            )}
           </div>
         )}
       </section>
-      <div className="grid gap-2.5">
-        <WhatsAppShareButton view={view} label={isAbandoned ? 'Share Match Update' : 'Share Result on WhatsApp'} />
-        {!isAbandoned && (
-          <button
-            type="button"
-            onClick={handleDownloadPoster}
-            disabled={posterLoading}
-            className="btn btn-outline flex items-center justify-center gap-2 border-amber-400 bg-amber-50/70 text-amber-900 hover:bg-amber-100/80 font-bold shadow-xs"
-          >
-            {posterLoading ? <Loader2 className="h-4 w-4 animate-spin text-amber-600" /> : <Sparkles className="h-4 w-4 text-amber-600" />}
-            <span>🎨 Download Match Winner Poster (WhatsApp Status)</span>
-          </button>
-        )}
-        <button
-          type="button"
-          onClick={handleDownloadPDF}
-          disabled={pdfLoading}
-          className="btn btn-outline flex items-center justify-center gap-2 border-rose-400 bg-rose-50/70 text-rose-900 hover:bg-rose-100/80 font-bold shadow-xs"
-        >
-          {pdfLoading ? <Loader2 className="h-4 w-4 animate-spin text-rose-600" /> : <FileText className="h-4 w-4 text-rose-600" />}
-          <span>📄 Download Official Scorecard (PDF)</span>
-        </button>
-        <button
-          type="button"
-          onClick={handleDownload}
-          disabled={downloading}
-          className="btn btn-outline flex items-center justify-center gap-2 border-emerald-300 bg-emerald-50/60 text-emerald-800 hover:bg-emerald-100/70 font-bold"
-        >
-          {downloading ? <Loader2 className="h-4 w-4 animate-spin text-emerald-600" /> : <ImageIcon className="h-4 w-4 text-emerald-600" />}
-          <span>Download Scorecard Image (PNG)</span>
-        </button>
-        <Link to={`/matches/${match.id}/scorecard`} className="btn btn-green">View Full Scorecard & PDF</Link>
-        <Link to="/" className="btn btn-outline">Back to Home</Link>
+
+      {/* 2. ⭐ Download Match Winner Poster (WhatsApp Status & Story) Showcase Card ⭐ */}
+      {!isAbandoned && (
+        <div className="relative overflow-hidden rounded-2xl border-2 border-amber-400/90 bg-gradient-to-br from-amber-500/15 via-yellow-500/10 to-amber-600/15 p-4 sm:p-5 shadow-lg shadow-amber-500/10 anim-gold-pulse backdrop-blur-xs">
+          {/* Decorative ambient glow */}
+          <div className="pointer-events-none absolute -right-10 -top-10 h-32 w-32 rounded-full bg-amber-400/20 blur-2xl animate-pulse" />
+          <div className="pointer-events-none absolute -left-10 -bottom-10 h-32 w-32 rounded-full bg-yellow-400/20 blur-2xl animate-pulse" style={{ animationDelay: '1s' }} />
+
+          <div className="relative flex flex-col sm:flex-row items-center justify-between gap-4 text-left">
+            <div className="flex items-center gap-3.5 w-full sm:w-auto">
+              <div className="relative flex h-13 w-13 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-tr from-amber-500 to-yellow-400 text-slate-950 shadow-md shadow-amber-500/30">
+                <Trophy className="h-7 w-7 anim-trophy-float" />
+                <span className="absolute -top-1 -right-1 flex h-3.5 w-3.5">
+                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-400 opacity-75"></span>
+                  <span className="relative inline-flex rounded-full h-3.5 w-3.5 bg-amber-500"></span>
+                </span>
+              </div>
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <span className="text-[10px] font-black uppercase tracking-wider text-amber-900 bg-amber-200/90 border border-amber-300 px-2 py-0.5 rounded-full inline-flex items-center gap-1 shadow-2xs">
+                    <Sparkles className="h-3 w-3 text-amber-700 animate-spin" style={{ animationDuration: '6s' }} />
+                    WhatsApp Status & Story
+                  </span>
+                </div>
+                <h3 className="text-base sm:text-lg font-black text-slate-900 mt-1 leading-tight">
+                  Download Match Winner Poster
+                </h3>
+                <p className="text-xs text-slate-600 font-medium mt-0.5">
+                  HD 1080×1380 graphic with final scores, winners & top performers
+                </p>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={handleDownloadPoster}
+              disabled={posterLoading}
+              className="w-full sm:w-auto shrink-0 anim-shimmer inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-amber-500 via-amber-600 to-yellow-500 hover:from-amber-600 hover:to-yellow-600 px-4 py-2.5 text-xs sm:text-sm font-black text-slate-950 shadow-md hover:shadow-lg hover:shadow-amber-500/25 active:scale-[0.98] transition-all disabled:opacity-50 cursor-pointer"
+            >
+              {posterLoading ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin text-slate-950" />
+                  <span>Generating Poster...</span>
+                </>
+              ) : (
+                <>
+                  <Download className="h-4 w-4 text-slate-950" />
+                  <span>Download Poster</span>
+                </>
+              )}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* 3. 📄 Official Scorecard (PDF) & Scorecard Image (PNG) Export Cards */}
+      <div className="rounded-2xl bg-white p-4 sm:p-5 border border-slate-200 shadow-xs space-y-3.5">
+        <div className="flex items-center justify-between">
+          <div>
+            <h4 className="text-xs sm:text-sm font-black uppercase tracking-wider text-slate-700 flex items-center gap-1.5">
+              <span>📊</span> Official Match Records & Downloads
+            </h4>
+            <p className="text-[11px] text-slate-500 mt-0.5">
+              Download print-ready official sheets and HD digital scoreboards
+            </p>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          {/* Card A: Official PDF Scorecard */}
+          <div className="group rounded-xl border border-rose-200 bg-gradient-to-br from-rose-50/70 via-white to-rose-50/30 p-3.5 flex flex-col justify-between gap-3 shadow-2xs hover:shadow-md hover:border-rose-400 transition-all">
+            <div className="flex items-start gap-3">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-rose-600 text-white shadow-xs group-hover:scale-105 transition-transform">
+                <FileText className="h-5 w-5" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-1.5">
+                  <span className="font-extrabold text-sm text-slate-900">Official Scorecard</span>
+                  <span className="badge bg-rose-100 text-rose-800 text-[9px] font-black uppercase px-1.5 py-0.2">PDF</span>
+                </div>
+                <p className="text-[11px] text-slate-500 mt-0.5 line-clamp-2">
+                  Print-ready A4 sheet with ball-by-ball, overs & match stats
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={handleDownloadPDF}
+              disabled={pdfLoading}
+              className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs py-2 shadow-xs hover:shadow transition-all active:scale-[0.98] disabled:opacity-50 cursor-pointer"
+            >
+              {pdfLoading ? (
+                <>
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  <span>Generating PDF...</span>
+                </>
+              ) : (
+                <>
+                  <Download className="h-3.5 w-3.5" />
+                  <span>Download Official Scorecard</span>
+                </>
+              )}
+            </button>
+          </div>
+
+          {/* Card B: Scorecard Graphic Image (PNG) */}
+          <div className="group rounded-xl border border-emerald-200 bg-gradient-to-br from-emerald-50/70 via-white to-emerald-50/30 p-3.5 flex flex-col justify-between gap-3 shadow-2xs hover:shadow-md hover:border-emerald-400 transition-all">
+            <div className="flex items-start gap-3">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-600 text-white shadow-xs group-hover:scale-105 transition-transform">
+                <ImageIcon className="h-5 w-5" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-1.5">
+                  <span className="font-extrabold text-sm text-slate-900">Scorecard Image</span>
+                  <span className="badge bg-emerald-100 text-emerald-800 text-[9px] font-black uppercase px-1.5 py-0.2">PNG</span>
+                </div>
+                <p className="text-[11px] text-slate-500 mt-0.5 line-clamp-2">
+                  Crisp HD scoreboard graphic of batting, bowling & overs
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={handleDownload}
+              disabled={downloading}
+              className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs py-2 shadow-xs hover:shadow transition-all active:scale-[0.98] disabled:opacity-50 cursor-pointer"
+            >
+              {downloading ? (
+                <>
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  <span>Generating PNG...</span>
+                </>
+              ) : (
+                <>
+                  <Download className="h-3.5 w-3.5" />
+                  <span>Download Scorecard Image</span>
+                </>
+              )}
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* 4. WhatsApp Share Action */}
+      <WhatsAppShareButton
+        view={view}
+        label={isAbandoned ? 'Share Match Update on WhatsApp' : 'Share Result & Score on WhatsApp'}
+      />
+
+      {/* 5. Navigation Links */}
+      <div className="flex flex-col sm:flex-row gap-2.5 pt-1">
+        <Link to={`/matches/${match.id}/scorecard`} className="btn btn-green flex-1 shadow-xs">
+          View Full Scorecard & PDF
+        </Link>
+        <Link to="/" className="btn btn-outline sm:w-auto">
+          Back to Home
+        </Link>
       </div>
     </div>
   );

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft, Crown, Printer, Download, Image as ImageIcon, Loader2, QrCode, Sparkles, FileText } from 'lucide-react';
+import { ArrowLeft, Crown, Printer, Download, Image as ImageIcon, Loader2, QrCode, Sparkles, FileText, Trophy } from 'lucide-react';
 import { useFetch } from '../useFetch.js';
 import { ErrorBox, Spinner, SkeletonScorecard, StatusBadge } from '../components/ui.jsx';
 import { ScorecardTabs, teamOf } from '../components/ScoreParts.jsx';
@@ -101,51 +101,62 @@ export default function Scorecard() {
 
         {/* Action Buttons: Only show Scorecard & PDF Downloads when match is Completed or Abandoned */}
         {match.status === 'completed' || match.status === 'abandoned' ? (
-          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+            {/* 1. Official PDF */}
             <button
               type="button"
               onClick={handleDownloadPDF}
               disabled={pdfLoading}
-              className="btn btn-outline flex items-center justify-center gap-1.5 border-rose-300 bg-rose-50/70 text-rose-900 hover:bg-rose-100/80 shadow-2xs font-bold text-xs !py-2.5"
+              className="btn btn-outline flex items-center justify-center gap-1.5 border-rose-300 bg-gradient-to-r from-rose-50 to-rose-100/50 text-rose-900 hover:from-rose-100 hover:to-rose-200/50 shadow-2xs font-extrabold text-xs !py-2.5 rounded-xl transition-all"
               title="Download Official A4 PDF Scoresheet"
             >
               {pdfLoading ? <Loader2 className="h-4 w-4 animate-spin text-rose-600" /> : <FileText className="h-4 w-4 text-rose-600" />}
-              <span>Download PDF</span>
+              <span>Official PDF</span>
             </button>
+
+            {/* 2. WhatsApp Share */}
             <WhatsAppShareButton view={view} label="Share Score" />
+
+            {/* 3. Scorecard Image */}
             <button
               type="button"
               onClick={handleDownloadImage}
               disabled={downloading}
-              className="btn btn-outline flex items-center justify-center gap-1.5 border-emerald-300 bg-emerald-50/50 text-emerald-800 hover:bg-emerald-100/60 shadow-2xs font-bold text-xs !py-2.5"
+              className="btn btn-outline flex items-center justify-center gap-1.5 border-emerald-300 bg-gradient-to-r from-emerald-50 to-emerald-100/50 text-emerald-900 hover:from-emerald-100 hover:to-emerald-200/50 shadow-2xs font-extrabold text-xs !py-2.5 rounded-xl transition-all"
+              title="Download High-Resolution PNG Scoreboard"
             >
               {downloading ? <Loader2 className="h-4 w-4 animate-spin text-emerald-600" /> : <ImageIcon className="h-4 w-4 text-emerald-600" />}
-              <span>Scorecard Image</span>
+              <span>Score Image</span>
             </button>
+
+            {/* 4. Winner Poster (if completed) or Fan QR (if not) */}
             {match.status === 'completed' ? (
               <button
                 type="button"
                 onClick={handleDownloadPoster}
                 disabled={posterLoading}
-                className="btn btn-outline flex items-center justify-center gap-1.5 border-amber-300 bg-amber-50/60 text-amber-900 hover:bg-amber-100/70 shadow-2xs font-bold text-xs !py-2.5"
+                className="btn btn-outline anim-shimmer flex items-center justify-center gap-1.5 border-amber-400 bg-gradient-to-r from-amber-500/15 via-yellow-500/15 to-amber-500/20 text-amber-950 hover:bg-amber-100 shadow-2xs font-black text-xs !py-2.5 rounded-xl transition-all"
+                title="Download HD Match Winner Poster for WhatsApp Status"
               >
-                {posterLoading ? <Loader2 className="h-4 w-4 animate-spin text-amber-600" /> : <Sparkles className="h-4 w-4 text-amber-600" />}
+                {posterLoading ? <Loader2 className="h-4 w-4 animate-spin text-amber-600" /> : <Trophy className="h-4 w-4 text-amber-600 anim-trophy-float" />}
                 <span>Winner Poster</span>
               </button>
             ) : (
               <button
                 type="button"
                 onClick={() => setQrOpen(true)}
-                className="btn btn-outline flex items-center justify-center gap-1.5 border-slate-300 bg-slate-50 text-slate-700 hover:bg-slate-100 shadow-2xs font-bold text-xs !py-2.5"
+                className="btn btn-outline flex items-center justify-center gap-1.5 border-slate-300 bg-slate-50 text-slate-700 hover:bg-slate-100 shadow-2xs font-bold text-xs !py-2.5 rounded-xl"
               >
                 <QrCode className="h-4 w-4 text-slate-600" />
                 <span>Fan QR Code</span>
               </button>
             )}
+
+            {/* 5. Print Sheet */}
             <button
               type="button"
               onClick={handlePrint}
-              className="btn btn-outline flex items-center justify-center gap-1.5 border-slate-300 text-slate-800 hover:bg-slate-50 shadow-2xs font-bold text-xs !py-2.5"
+              className="btn btn-outline flex items-center justify-center gap-1.5 border-slate-300 text-slate-800 hover:bg-slate-50 shadow-2xs font-bold text-xs !py-2.5 rounded-xl"
             >
               <Printer className="h-4 w-4 text-slate-600" />
               <span>Print Sheet</span>

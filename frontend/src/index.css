@@ -153,6 +153,57 @@ body { @apply bg-slate-100 text-slate-800 antialiased; }
   animation: shotDust 2.2s ease-out infinite;
 }
 
+/* Match Celebration & Winner Poster Animations */
+@keyframes trophyFloat {
+  0%, 100% {
+    transform: translateY(0) rotate(0deg);
+  }
+  50% {
+    transform: translateY(-5px) rotate(3deg);
+  }
+}
+
+@keyframes goldPulse {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.4);
+  }
+  50% {
+    box-shadow: 0 0 16px 4px rgba(245, 158, 11, 0.25);
+  }
+}
+
+@keyframes shimmerSlide {
+  0% {
+    transform: translateX(-150%);
+  }
+  100% {
+    transform: translateX(150%);
+  }
+}
+
+.anim-trophy-float {
+  animation: trophyFloat 3s ease-in-out infinite;
+}
+
+.anim-gold-pulse {
+  animation: goldPulse 2.5s ease-in-out infinite;
+}
+
+.anim-shimmer {
+  position: relative;
+  overflow: hidden;
+}
+.anim-shimmer::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 60%;
+  height: 100%;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.35), transparent);
+  animation: shimmerSlide 3s infinite;
+}
+
 /* Official Print & PDF Styles */
 @media print {
   body {
