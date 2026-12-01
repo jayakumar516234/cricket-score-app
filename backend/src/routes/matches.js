@@ -16,8 +16,8 @@ import { HttpError, parse, wrap, escapeRegex, pageParams } from '../utils/http.j
 import { audit } from '../utils/audit.js';
 import { canManageTeam, canManageMatch, canCreateMatches, isViewer, viewerMayViewMatch } from '../utils/permissions.js';
 import { computeResult, pickPlayerOfMatch, validateBall, EXTRAS, WICKET_TYPES } from '../engine/scoring.js';
-import { buildView, loadState, decorate, playerNames } from '../services/matchService.js';
-import { MIN_SQUAD, XI_SIZE } from './teams.js';
+import { buildView, loadState, decorate, playerNames, resolveMatchXI } from '../services/matchService.js';
+import { MIN_SQUAD, MAX_SQUAD, XI_SIZE } from './teams.js';
 
 const router = Router();
 
@@ -340,7 +340,7 @@ router.post('/', wrap(async (req, res) => {
         }));
 
     createdAwayPlayers = await Player.insertMany(
-      playerList.slice(0, 11).map((p, i) => ({
+      playerList.slice(0, MAX_SQUAD).map((p, i) => ({
         name: p.name.trim() || `Player ${i + 1}`,
         role: p.role || (i < 4 ? 'Batsman' : i === 4 ? 'Wicket Keeper' : i < 7 ? 'All-rounder' : 'Bowler'),
         team: away._id,
@@ -417,6 +417,10 @@ router.post('/', wrap(async (req, res) => {
     throw new HttpError(400, 'The toss winner must be one of the two teams');
   }
 
+  const cfgDoc = await AppConfig.findOne({ configKey: 'feature_flags' }).lean();
+  const features = { ...DEFAULT_FEATURE_FLAGS, ...(cfgDoc?.value || {}) };
+  const effectiveFixedXI = features.openSquadEnabled === false ? true : req.user.fixedXI !== false;
+
   const match = await Match.create({
     name: d.name || `${home.name} vs ${away.name}`,
     format: d.format,
@@ -426,6 +430,7 @@ router.post('/', wrap(async (req, res) => {
     homeTeam: home._id,
     awayTeam: away._id,
     toss: { winner: tossWinnerId, decision: d.tossDecision },
+    fixedXI: effectiveFixedXI,
     xi: {
       home: [],
       away: isGuest
@@ -512,13 +517,22 @@ const sideSchema = z.object({
   playerIds: z.array(oid).optional().default([]),
   guests: z.array(guestSchema).optional().default([]), // players added for this match only
 });
-const startSchema = z.object({ home: sideSchema, away: sideSchema });
+const startSchema = z.object({
+  home: sideSchema.optional().default({ playerIds: [], guests: [] }),
+  away: sideSchema.optional().default({ playerIds: [], guests: [] }),
+  fixedXI: z.boolean().optional(),
+});
 
-async function buildXI(team, side) {
+async function buildXI(team, side, fixedXI = true) {
   const ids = [...new Set(side.playerIds)];
   if (ids.length !== side.playerIds.length) throw new HttpError(400, `${team.name}: a player is selected twice`);
   const total = ids.length + side.guests.length;
-  if (total !== XI_SIZE) throw new HttpError(400, `${team.name}: select exactly ${XI_SIZE} players for the match (you selected ${total})`);
+  if (fixedXI) {
+    if (total !== XI_SIZE) throw new HttpError(400, `${team.name}: select exactly ${XI_SIZE} players for the match (you selected ${total})`);
+  } else {
+    if (total < 2) throw new HttpError(400, `${team.name}: select at least 2 players for the match`);
+    if (total > 30) throw new HttpError(400, `${team.name}: cannot exceed 30 players for a match`);
+  }
   const docs = await Player.find({ _id: { $in: ids }, team: team._id });
   if (docs.length !== ids.length) throw new HttpError(400, `${team.name}: a selected player does not belong to this team`);
   const byId = new Map(docs.map((d) => [String(d._id), d]));
@@ -541,21 +555,38 @@ router.post('/:id/start', wrap(async (req, res) => {
   await requireManage(req.user, match);
   if (match.status !== 'scheduled') throw new HttpError(409, 'This match has already started or finished');
   const body = parse(startSchema, req.body || {});
-  const [home, away] = await Promise.all([Team.findById(match.homeTeam), Team.findById(match.awayTeam)]);
+  const [home, away, cfgDoc] = await Promise.all([
+    Team.findById(match.homeTeam),
+    Team.findById(match.awayTeam),
+    AppConfig.findOne({ configKey: 'feature_flags' }).lean(),
+  ]);
   if (!home || !away) throw new HttpError(404, 'One of the teams no longer exists');
+
+  const features = { ...DEFAULT_FEATURE_FLAGS, ...(cfgDoc?.value || {}) };
+  const openSquadAllowed = features.openSquadEnabled !== false;
+  const effectiveFixedXI = !openSquadAllowed
+    ? true
+    : typeof body.fixedXI === 'boolean'
+    ? body.fixedXI
+    : req.user.fixedXI !== false;
+
   if (body.home.playerIds.length === 0 && body.home.guests.length === 0) {
-    const homePlayers = await Player.find({ team: home._id });
-    if (homePlayers.length === XI_SIZE) {
+    const homePlayers = await Player.find({ team: home._id }).sort({ createdAt: 1, _id: 1 });
+    if ((!effectiveFixedXI && homePlayers.length >= 2) || homePlayers.length === XI_SIZE) {
       body.home.playerIds = homePlayers.map((p) => String(p._id));
     }
   }
   if (body.away.playerIds.length === 0 && body.away.guests.length === 0) {
-    const awayPlayers = await Player.find({ team: away._id });
-    if (awayPlayers.length === XI_SIZE) {
+    const awayPlayers = await Player.find({ team: away._id }).sort({ createdAt: 1, _id: 1 });
+    if ((!effectiveFixedXI && awayPlayers.length >= 2) || awayPlayers.length === XI_SIZE) {
       body.away.playerIds = awayPlayers.map((p) => String(p._id));
     }
   }
-  match.xi = { home: await buildXI(home, body.home), away: await buildXI(away, body.away) };
+  match.fixedXI = effectiveFixedXI;
+  match.xi = {
+    home: await buildXI(home, body.home, effectiveFixedXI),
+    away: await buildXI(away, body.away, effectiveFixedXI),
+  };
 
   const tossWinner = sid(match.toss.winner);
   const other = tossWinner === sid(match.homeTeam) ? match.awayTeam : match.homeTeam;
@@ -613,7 +644,7 @@ router.delete('/:id/balls/last', wrap(async (req, res) => {
   const innings = await currentInnings(match);
   const last = await Delivery.findOne({ innings: innings._id }).sort({ seq: -1 });
   if (!last) throw new HttpError(400, 'There are no balls to undo in this innings');
-  const names = playerNames(match);
+  const names = playerNames(match, await resolveMatchXI(match));
   await last.deleteOne();
   const { state } = await loadState(match, innings);
   await syncSummary(innings, state);
@@ -661,7 +692,7 @@ router.post('/:id/finish', wrap(async (req, res) => {
 
   const teams = await Team.find({ _id: { $in: [match.homeTeam, match.awayTeam] } }).select('name');
   const teamNames = Object.fromEntries(teams.map((t) => [sid(t._id), t.name]));
-  const names = playerNames(match);
+  const names = playerNames(match, await resolveMatchXI(match));
 
   const tied = s1.runs === s2.runs;
   let tieBreakWinner = null;

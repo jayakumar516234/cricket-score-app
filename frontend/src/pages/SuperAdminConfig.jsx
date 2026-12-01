@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Shield, Eye, EyeOff, Save, RotateCcw, Loader2, CheckCircle2, Info, Radio, MessageSquare, Zap, Trophy, Globe, Wifi } from 'lucide-react';
+import { Shield, Eye, EyeOff, Save, RotateCcw, Loader2, CheckCircle2, Info, Radio, MessageSquare, Zap, Trophy, Globe, Wifi, Users } from 'lucide-react';
 import { api } from '../api.js';
 import { useAuth } from '../context/AuthContext.jsx';
 
@@ -34,7 +34,7 @@ export default function SuperAdminConfig() {
   const { isSuper } = useAuth();
   const [allKeys, setAllKeys] = useState([]);
   const [visibility, setVisibility] = useState(null);
-  const [features, setFeatures] = useState({ liveMatchEnabled: true, liveChatEnabled: true, tournamentsEnabled: true, languageSelectionEnabled: false });
+  const [features, setFeatures] = useState({ liveMatchEnabled: true, liveChatEnabled: true, tournamentsEnabled: true, languageSelectionEnabled: false, openSquadEnabled: true });
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -44,7 +44,7 @@ export default function SuperAdminConfig() {
     if (!isSuper) return;
     Promise.all([
       api('/config/menu-visibility'),
-      api('/config/features').catch(() => ({ features: { liveMatchEnabled: true, liveChatEnabled: true, tournamentsEnabled: true, languageSelectionEnabled: false } })),
+      api('/config/features').catch(() => ({ features: { liveMatchEnabled: true, liveChatEnabled: true, tournamentsEnabled: true, languageSelectionEnabled: false, openSquadEnabled: true } })),
     ])
       .then(([menuData, featData]) => {
         setVisibility(menuData.visibility);
@@ -337,6 +337,36 @@ export default function SuperAdminConfig() {
               <span
                 className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-sm ring-0 transition duration-200 ease-in-out ${
                   features.languageSelectionEnabled ? 'translate-x-5' : 'translate-x-0'
+                }`}
+              />
+            </button>
+          </div>
+          {/* Open Squad / Flexible XI Master Switch */}
+          <div className="rounded-xl bg-white/5 border border-white/10 p-3 flex items-center justify-between gap-3 sm:col-span-2">
+            <div>
+              <div className="flex items-center gap-2">
+                <Users className="h-4 w-4 text-emerald-400" />
+                <span className="text-xs sm:text-sm font-bold text-white">Open Squad Mode (Any Players up to 25)</span>
+              </div>
+              <p className="text-[10px] text-slate-300 mt-0.5">
+                {features.openSquadEnabled !== false
+                  ? 'ON: Users can switch between Fixed 11 and Any Players in Settings (all squad members can bat & bowl).'
+                  : 'OFF: All users are locked to Fixed 11 players selected before the match.'}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setFeatures((prev) => ({ ...prev, openSquadEnabled: prev.openSquadEnabled === false }));
+                setSaved(false);
+              }}
+              className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
+                features.openSquadEnabled !== false ? 'bg-emerald-500' : 'bg-slate-700'
+              }`}
+            >
+              <span
+                className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-sm ring-0 transition duration-200 ease-in-out ${
+                  features.openSquadEnabled !== false ? 'translate-x-5' : 'translate-x-0'
                 }`}
               />
             </button>

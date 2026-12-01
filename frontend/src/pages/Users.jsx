@@ -6,7 +6,7 @@ import { useFetch } from '../useFetch.js';
 import { Link } from 'react-router-dom';
 import { ConfirmDialog, DropdownSelect, Empty, ErrorBox, Field, Modal, Pagination, Spinner, SkeletonList, SkeletonUsersPage, fmtDate } from '../components/ui.jsx';
 
-const blank = { name: '', username: '', phone: '', password: '', role: 'user', viewTeam: '', assignTeam: '', active: true };
+const blank = { name: '', username: '', phone: '', password: '', role: 'user', fixedXI: true, viewTeam: '', assignTeam: '', active: true };
 
 function timeAgo(date) {
   if (!date) return 'Never';
@@ -80,6 +80,7 @@ export default function UsersPage() {
         username: form.username.trim().toLowerCase(),
         phone: cleanPhone,
         role: form.role,
+        ...(form.role !== 'viewer' ? { fixedXI: form.fixedXI !== false } : {}),
         viewTeam: form.role === 'viewer' ? form.viewTeam : null,
         assignTeam: (form.role === 'user' || form.role === 'teamadmin') && form.assignTeam ? form.assignTeam : null,
         ...(form.password ? { password: form.password } : {}),
@@ -110,6 +111,19 @@ export default function UsersPage() {
       setActionError(e.message);
     } finally {
       setBusy(false);
+    }
+  };
+
+  const toggleUserFixedXI = async (u) => {
+    setActionError('');
+    try {
+      await api(`/users/${u.id}`, {
+        method: 'PUT',
+        body: { fixedXI: u.fixedXI === false },
+      });
+      reload();
+    } catch (e) {
+      setActionError(e.message);
     }
   };
 
@@ -287,6 +301,24 @@ export default function UsersPage() {
                       <span>Last active: <strong className="text-slate-700">{u.lastActiveAt ? timeAgo(u.lastActiveAt) : 'Never'}</strong></span>
                       <span>Joined: {fmtDate(u.createdAt)?.split(',')[0]}</span>
                     </div>
+
+                    {canManage && u.role !== 'viewer' && u.role !== 'superadmin' && (
+                      <div className="col-span-2 flex items-center justify-between pt-1.5 border-t border-slate-50">
+                        <span className="text-[10px] uppercase font-bold text-slate-400">Playing XI Mode</span>
+                        <button
+                          type="button"
+                          onClick={() => toggleUserFixedXI(u)}
+                          className={`badge text-[10px] font-bold px-2.5 py-0.5 rounded-full border transition cursor-pointer ${
+                            u.fixedXI !== false
+                              ? 'bg-slate-100 text-slate-700 border-slate-300 hover:bg-slate-200'
+                              : 'bg-emerald-50 text-emerald-700 border-emerald-300 hover:bg-emerald-100'
+                          }`}
+                          title="Click to toggle Fixed 11 vs Any Players (Open Squad)"
+                        >
+                          {u.fixedXI !== false ? 'Fixed 11 (Click to Open)' : 'Any Players (Open Squad)'}
+                        </button>
+                      </div>
+                    )}
                   </div>
 
                   {/* Mobile Action Buttons */}
@@ -303,6 +335,7 @@ export default function UsersPage() {
                             username: u.username || '',
                             phone: u.phone || '',
                             role: u.role || 'user',
+                            fixedXI: u.fixedXI !== false,
                             viewTeam: u.viewTeam || '',
                             assignTeam: u.teams?.[0]?.id || '',
                             password: '',
@@ -427,9 +460,25 @@ export default function UsersPage() {
                         )}
                       </td>
                       <td className="p-3.5">
-                        <span className={`badge ${u.active ? 'bg-green-100 text-green-700' : 'bg-slate-200 text-slate-600'}`}>
-                          {u.active ? 'Active' : 'Disabled'}
-                        </span>
+                        <div className="flex flex-col items-start gap-1">
+                          <span className={`badge ${u.active ? 'bg-green-100 text-green-700' : 'bg-slate-200 text-slate-600'}`}>
+                            {u.active ? 'Active' : 'Disabled'}
+                          </span>
+                          {canManage && u.role !== 'viewer' && u.role !== 'superadmin' && (
+                            <button
+                              type="button"
+                              onClick={() => toggleUserFixedXI(u)}
+                              className={`text-[10px] font-bold px-2 py-0.5 rounded-full border transition cursor-pointer ${
+                                u.fixedXI !== false
+                                  ? 'bg-slate-100 text-slate-600 border-slate-200 hover:bg-slate-200'
+                                  : 'bg-emerald-50 text-emerald-700 border-emerald-300 hover:bg-emerald-100'
+                              }`}
+                              title="Toggle Fixed 11 vs Any Players (Open Squad)"
+                            >
+                              {u.fixedXI !== false ? 'Fixed 11' : 'Any Players'}
+                            </button>
+                          )}
+                        </div>
                       </td>
                       <td className="p-3.5 text-right">
                         {canManage && u.role !== 'superadmin' && (
@@ -445,6 +494,7 @@ export default function UsersPage() {
                                   username: u.username || '',
                                   phone: u.phone || '',
                                   role: u.role || 'user',
+                                  fixedXI: u.fixedXI !== false,
                                   viewTeam: u.viewTeam || '',
                                   assignTeam: u.teams?.[0]?.id || '',
                                   password: '',
@@ -599,6 +649,31 @@ export default function UsersPage() {
                 </button>
               </div>
             </Field>
+
+            {form.role !== 'viewer' && (
+              <Field label="Playing XI Mode" hint="Control whether user must lock 11 players or can play with any squad player (up to 25)">
+                <div className="flex items-center gap-1.5 rounded-xl bg-slate-100 p-1">
+                  <button
+                    type="button"
+                    onClick={() => setForm({ ...form, fixedXI: true })}
+                    className={`flex-1 rounded-lg py-1.5 px-2.5 text-xs font-bold transition ${
+                      form.fixedXI !== false ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    Fixed 11 Players
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setForm({ ...form, fixedXI: false })}
+                    className={`flex-1 rounded-lg py-1.5 px-2.5 text-xs font-bold transition ${
+                      form.fixedXI === false ? 'bg-emerald-600 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    Any Players (Open Squad)
+                  </button>
+                </div>
+              </Field>
+            )}
 
             {form.id && (
               <label className="flex items-center gap-2 text-sm pt-1 cursor-pointer">

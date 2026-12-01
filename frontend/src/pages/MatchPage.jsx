@@ -274,11 +274,12 @@ let guestSeed = 0;
 
 function SetupView({ view, act, busy, id }) {
   const { match } = view;
+  const fixedXI = match.fixedXI !== false;
   const tossTeam = match.toss.winner === match.homeTeam.id ? match.homeTeam : match.awayTeam;
   const [home, setHome] = useState({ ids: [], guests: [] });
   const [away, setAway] = useState({ ids: [], guests: [] });
   const count = (v) => v.ids.length + v.guests.length;
-  const ready = count(home) === XI && count(away) === XI;
+  const ready = fixedXI ? (count(home) === XI && count(away) === XI) : (count(home) >= 2 && count(away) >= 2);
   const payload = (v) => ({ playerIds: v.ids, guests: v.guests.map(({ name, role }) => ({ name, role })) });
 
   return (
@@ -298,23 +299,42 @@ function SetupView({ view, act, busy, id }) {
 
       {view.canManage ? (
         <>
-          <Banner>Choose the playing {XI} for both teams, then start the match. Need someone who is not in the list? Use "Add new player".</Banner>
+          <Banner tone={fixedXI ? 'blue' : 'green'}>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span>
+                {fixedXI
+                  ? `Fixed 11 Mode: Choose the playing ${XI} for both teams, then start the match. Need someone who is not in the list? Use "Add new player".`
+                  : 'Open Squad Mode: Any squad player (up to 25) can bat and bowl freely. All squad members are selected by default — adjust if needed and start!'}
+              </span>
+              {match.openSquadEnabled !== false && (
+                <Link to="/settings" className="text-xs font-bold underline shrink-0">
+                  Change in Settings
+                </Link>
+              )}
+            </div>
+          </Banner>
           <div className="grid gap-3 lg:grid-cols-2">
-            <XISide team={match.homeTeam} editable={view.canEditTeams.home} value={home} onChange={setHome} />
-            <XISide team={match.awayTeam} editable={view.canEditTeams.away} value={away} onChange={setAway} />
+            <XISide team={match.homeTeam} editable={view.canEditTeams.home} fixedXI={fixedXI} value={home} onChange={setHome} />
+            <XISide team={match.awayTeam} editable={view.canEditTeams.away} fixedXI={fixedXI} value={away} onChange={setAway} />
           </div>
           <button className="btn btn-green w-full" disabled={busy || !ready}
-            onClick={() => act(() => api(`/matches/${id}/start`, { method: 'POST', body: { home: payload(home), away: payload(away) } }))}>
+            onClick={() => act(() => api(`/matches/${id}/start`, { method: 'POST', body: { fixedXI, home: payload(home), away: payload(away) } }))}>
             {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />} Start Match
           </button>
-          {!ready && <p className="text-center text-xs text-slate-500">Select exactly {XI} players for each team to start ({match.homeTeam.name} {count(home)}/{XI}, {match.awayTeam.name} {count(away)}/{XI}).</p>}
+          {!ready && (
+            <p className="text-center text-xs text-slate-500">
+              {fixedXI
+                ? `Select exactly ${XI} players for each team to start (${match.homeTeam.name} ${count(home)}/${XI}, ${match.awayTeam.name} ${count(away)}/${XI}).`
+                : `Select at least 2 players for each team to start (${match.homeTeam.name}: ${count(home)}, ${match.awayTeam.name}: ${count(away)}).`}
+            </p>
+          )}
         </>
       ) : <Banner>This match has not started yet.</Banner>}
     </div>
   );
 }
 
-function XISide({ team, editable, value, onChange }) {
+function XISide({ team, editable, fixedXI = true, value, onChange }) {
   const { data, error, loading, reload } = useFetch(`/teams/${team.id}`);
   const [addOpen, setAddOpen] = useState(false);
   const inited = useRef(false);
@@ -322,16 +342,18 @@ function XISide({ team, editable, value, onChange }) {
   const count = value.ids.length + value.guests.length;
 
   useEffect(() => {
-    // a squad of 11 or more plays the first 11 by default
     if (data && !inited.current) {
       inited.current = true;
-      if (data.players.length > 0) onChange({ ...value, ids: data.players.slice(0, XI).map((p) => p.id) });
+      if (data.players.length > 0) {
+        const list = fixedXI ? data.players.slice(0, XI) : data.players;
+        onChange({ ...value, ids: list.map((p) => p.id) });
+      }
     }
-  }, [data]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [data, fixedXI]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const toggle = (pid) => {
     if (value.ids.includes(pid)) onChange({ ...value, ids: value.ids.filter((x) => x !== pid) });
-    else if (count < XI) onChange({ ...value, ids: [...value.ids, pid] });
+    else if (!fixedXI || count < XI) onChange({ ...value, ids: [...value.ids, pid] });
   };
   const removeGuest = (gid) => onChange({ ...value, guests: value.guests.filter((g) => g.id !== gid) });
 
@@ -341,7 +363,7 @@ function XISide({ team, editable, value, onChange }) {
     if (editable) {
       const res = await api(`/teams/${team.id}/players`, { method: 'POST', body: { name, role, jerseyNumber } });
       await reload();
-      if (count < XI) onChange({ ...value, ids: [...value.ids, res.player.id] });
+      if (!fixedXI || count < XI) onChange({ ...value, ids: [...value.ids, res.player.id] });
     } else {
       onChange({ ...value, guests: [...value.guests, { id: `g-${guestSeed++}`, name, role }] });
     }
@@ -351,14 +373,18 @@ function XISide({ team, editable, value, onChange }) {
     <section className="card p-4">
       <div className="mb-2 flex items-center justify-between gap-2">
         <h2 className="font-bold text-slate-900">{team.name}</h2>
-        <span className={`badge ${count === XI ? 'bg-green-100 text-green-700' : 'bg-amber-100 text-amber-800'}`}>{count}/{XI} selected</span>
+        {fixedXI ? (
+          <span className={`badge ${count === XI ? 'bg-green-100 text-green-700' : 'bg-amber-100 text-amber-800'}`}>{count}/{XI} selected</span>
+        ) : (
+          <span className={`badge ${count >= 2 ? 'bg-green-100 text-green-700' : 'bg-amber-100 text-amber-800'}`}>{count} playing (Open)</span>
+        )}
       </div>
       {loading && !data ? <SkeletonList count={4} /> : error ? <ErrorBox message={error} onRetry={reload} /> : (
         <>
           <ul className="max-h-80 divide-y divide-slate-100 overflow-y-auto">
             {players.map((p) => {
               const checked = value.ids.includes(p.id);
-              const full = !checked && count >= XI;
+              const full = fixedXI && !checked && count >= XI;
               return (
                 <li key={p.id}>
                   <label className={`flex items-center gap-3 py-2 text-sm ${full ? 'opacity-50' : 'cursor-pointer'}`}>
@@ -378,7 +404,7 @@ function XISide({ team, editable, value, onChange }) {
               </li>
             ))}
           </ul>
-          {count >= XI && players.length > XI && <p className="mt-2 text-xs text-slate-500">11 selected. Untick a player to choose someone else.</p>}
+          {fixedXI && count >= XI && players.length > XI && <p className="mt-2 text-xs text-slate-500">11 selected. Untick a player to choose someone else.</p>}
           <button type="button" className="btn btn-outline mt-3 w-full" onClick={() => setAddOpen(true)}><UserPlus className="h-4 w-4" /> Add new player</button>
           <p className="mt-1 text-xs text-slate-500">{editable ? `New players are saved into ${team.name}.` : `${team.name} is not your team, so a new player is added for this match only.`}</p>
         </>

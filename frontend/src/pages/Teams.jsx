@@ -76,7 +76,7 @@ export default function Teams() {
     }
   }, [searchParams, setSearchParams]);
 
-  const { data, error, loading, reload } = useFetch(`/teams${qs({ search: q, page, limit: 8 })}`);
+  const { data, error, loading, reload } = useFetch(`/teams${qs({ search: q, page, limit: isAdmin ? 20 : 8 })}`);
 
   // Fetch connections for user's team if they have one
   const myTeamId = data?.myTeam?.id;
@@ -337,7 +337,7 @@ export default function Teams() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
-          {data?.myTeam ? (
+          {data?.myTeam && (
             <>
               <button
                 type="button"
@@ -350,11 +350,12 @@ export default function Teams() {
                 <Pencil className="h-3.5 w-3.5" /> Edit My Squad
               </Link>
             </>
-          ) : data?.canCreate ? (
+          )}
+          {data?.canCreate && (isAdmin || !data?.myTeam) && (
             <Link to="/teams/new" className="btn btn-green bg-emerald-600 hover:bg-emerald-700 text-white font-bold shadow-md text-xs !py-1.5 !px-2.5">
               <Plus className="h-3.5 w-3.5" /> Create Team
             </Link>
-          ) : null}
+          )}
         </div>
       </div>
 
@@ -617,8 +618,13 @@ export default function Teams() {
                         )}
                       </div>
 
-                      <div className="text-[10px] text-slate-500 mt-0.5">
-                        {t.playerCount} Players{t.location ? ` · ${t.location}` : ''}
+                      <div className="text-[10px] text-slate-500 mt-0.5 flex items-center gap-1.5 flex-wrap">
+                        <span>{t.playerCount} Players{t.location ? ` · ${t.location}` : ''}</span>
+                        {isAdmin && t.owner && (
+                          <span className="inline-flex items-center gap-0.5 rounded bg-slate-100 px-1.5 py-0.2 text-[9px] font-semibold text-slate-600 border border-slate-200">
+                            @{t.owner.username || t.owner.name}
+                          </span>
+                        )}
                       </div>
                     </div>
                   </Link>

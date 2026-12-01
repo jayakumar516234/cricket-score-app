@@ -1,34 +1,97 @@
 import { Innings } from '../models/Innings.js';
 import { Delivery } from '../models/Delivery.js';
 import { Team } from '../models/Team.js';
+import { Player } from '../models/Player.js';
 import { Tournament } from '../models/Tournament.js';
 import { Scorecard } from '../models/Scorecard.js';
+import { AppConfig, DEFAULT_FEATURE_FLAGS } from '../models/AppConfig.js';
 import { computeInnings } from '../engine/scoring.js';
 import { canManageMatch, canManageTeam } from '../utils/permissions.js';
 
 const sid = (v) => String(v?._id ?? v);
 
 export const teamKey = (match, teamId) => (sid(match.homeTeam) === sid(teamId) ? 'home' : 'away');
-export const xiFor = (match, teamId) => match.xi[teamKey(match, teamId)];
-export const xiIds = (match, teamId) => xiFor(match, teamId).map((p) => sid(p.player));
+export const xiFor = (match, teamId, resolvedXI = null) => (resolvedXI || match.xi)[teamKey(match, teamId)] || [];
+export const xiIds = (match, teamId, resolvedXI = null) => xiFor(match, teamId, resolvedXI).map((p) => sid(p.player));
 
-export function playerNames(match) {
+/**
+ * Resolves active rosters for both teams.
+ * When match.fixedXI is false (Open Squad mode), merges match.xi with all current squad
+ * players (up to 25+) so anyone in the team can bat or bowl even if added mid-match.
+ */
+export async function resolveMatchXI(match) {
+  const baseHome = match.xi?.home || [];
+  const baseAway = match.xi?.away || [];
+  if (match.fixedXI !== false) {
+    return { home: baseHome, away: baseAway };
+  }
+
+  const [homePlayers, awayPlayers] = await Promise.all([
+    Player.find({ team: match.homeTeam }).sort({ createdAt: 1, _id: 1 }).lean(),
+    Player.find({ team: match.awayTeam }).sort({ createdAt: 1, _id: 1 }).lean(),
+  ]);
+
+  const mergeSide = (xiList, squadDocs) => {
+    const byId = new Map();
+    const out = [];
+    for (const p of xiList) {
+      const id = sid(p.player);
+      const entry = {
+        player: p.player,
+        name: p.name,
+        role: p.role,
+        jerseyNumber: p.jerseyNumber,
+        guest: !!p.guest,
+      };
+      if (!byId.has(id)) {
+        byId.set(id, entry);
+        out.push(entry);
+      }
+    }
+    for (const p of squadDocs) {
+      const id = sid(p._id);
+      if (!byId.has(id)) {
+        const entry = {
+          player: p._id,
+          name: p.name,
+          role: p.role,
+          jerseyNumber: p.jerseyNumber ?? undefined,
+          guest: false,
+        };
+        byId.set(id, entry);
+        out.push(entry);
+      } else {
+        byId.get(id).name = p.name;
+      }
+    }
+    return out;
+  };
+
+  return {
+    home: mergeSide(baseHome, homePlayers),
+    away: mergeSide(baseAway, awayPlayers),
+  };
+}
+
+export function playerNames(match, resolvedXI = null) {
   const map = {};
-  [...match.xi.home, ...match.xi.away].forEach((p) => { map[sid(p.player)] = p.name; });
+  const src = resolvedXI || match.xi;
+  [...(src.home || []), ...(src.away || [])].forEach((p) => { map[sid(p.player)] = p.name; });
   return map;
 }
 
-export function inningsConfig(match, innings) {
+export function inningsConfig(match, innings, resolvedXI = null) {
   return {
     maxOvers: match.overs,
-    battingXI: xiIds(match, innings.battingTeam),
-    bowlingXI: xiIds(match, innings.bowlingTeam),
+    battingXI: xiIds(match, innings.battingTeam, resolvedXI),
+    bowlingXI: xiIds(match, innings.bowlingTeam, resolvedXI),
     target: innings.target ?? null,
   };
 }
 
-export async function loadState(match, innings) {
-  const cfg = inningsConfig(match, innings);
+export async function loadState(match, innings, resolvedXI = null) {
+  const xi = resolvedXI || (await resolveMatchXI(match));
+  const cfg = inningsConfig(match, innings, xi);
   const deliveries = await Delivery.find({ innings: innings._id }).sort({ seq: 1 }).lean();
   const state = computeInnings(deliveries, cfg);
   return { cfg, deliveries, state };
@@ -115,11 +178,23 @@ export async function buildView(match, user) {
       : (match.name?.includes(' vs ') ? match.name.split(' vs ')[0]?.trim() : 'Home Team');
     return { id: sid(id), name: parsedName || 'Opponent', logo: '', isGuest: isAway };
   };
-  const names = playerNames(match);
+  const [resolvedXI, cfgDoc] = await Promise.all([
+    resolveMatchXI(match),
+    AppConfig.findOne({ configKey: 'feature_flags' }).lean(),
+  ]);
+  const features = { ...DEFAULT_FEATURE_FLAGS, ...(cfgDoc?.value || {}) };
+  const openSquadEnabled = features.openSquadEnabled !== false;
+  const effectiveFixedXI = !openSquadEnabled
+    ? true
+    : match.status === 'scheduled' && user && String(match.createdBy) === String(user._id)
+    ? user.fixedXI !== false
+    : match.fixedXI !== false;
+
+  const names = playerNames(match, resolvedXI);
   const innings = await Innings.find({ match: match._id }).sort({ number: 1 });
   const views = [];
   for (const inn of innings) {
-    const { state } = await loadState(match, inn);
+    const { state } = await loadState(match, inn, resolvedXI);
     views.push(inningsView(inn, state, names));
   }
   const scorecard = (match.status === 'completed' || match.status === 'abandoned') ? await Scorecard.findOne({ match: match._id }).lean() : null;
@@ -136,6 +211,8 @@ export async function buildView(match, user) {
       date: match.date,
       venue: match.venue,
       status: match.status,
+      fixedXI: effectiveFixedXI,
+      openSquadEnabled,
       tournament: match.tournament ? sid(match.tournament) : null,
       tournamentName: tournamentDoc?.name || null,
       tournamentCode: tournamentDoc?.code || null,
@@ -146,7 +223,7 @@ export async function buildView(match, user) {
       homeTeam: teamOut(match.homeTeam),
       awayTeam: teamOut(match.awayTeam),
       toss: { winner: sid(match.toss.winner), decision: match.toss.decision },
-      xi: { home: xiOut(match.xi.home), away: xiOut(match.xi.away) },
+      xi: { home: xiOut(resolvedXI.home), away: xiOut(resolvedXI.away) },
       result: (match.status === 'completed' || match.status === 'abandoned') ? { ...plain.result, winner: plain.result?.winner ? sid(plain.result.winner) : null } : null,
       playerOfMatch: match.status === 'completed' && plain.playerOfMatch ? { ...plain.playerOfMatch, team: sid(plain.playerOfMatch.team) } : null,
       completedAt: match.completedAt,

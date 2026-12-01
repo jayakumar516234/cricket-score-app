@@ -28,6 +28,7 @@ const matchSchema = new Schema(
     },
     // Playing XI snapshot taken when the match is created
     xi: { home: [xiEntry], away: [xiEntry] },
+    fixedXI: { type: Boolean, default: true }, // true = only selected 11 play; false = any squad player up to 25 can bat & bowl
     tieBreaker: { type: String, enum: ['tie', 'manual'], default: 'tie' },
     status: { type: String, enum: ['scheduled', 'live', 'completed', 'abandoned'], default: 'scheduled', index: true },
     currentInnings: { type: Number, default: 0 },

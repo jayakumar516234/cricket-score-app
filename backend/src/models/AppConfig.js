@@ -32,4 +32,5 @@ export const DEFAULT_FEATURE_FLAGS = {
   allowAllUsersOnline: true,    // When offline mode is disabled, allow all users to score online
   offlineModeEnabled: false,    // Master switch: when false, offline mode is completely hidden from users
   languageSelectionEnabled: false, // Master switch: when false, language selection is hidden and defaults to English
+  openSquadEnabled: true,       // Master switch: allows users & admins to switch between Fixed 11 and Open Squad (Any Players)
 };

@@ -18,6 +18,7 @@ import { audit } from '../utils/audit.js';
 import { config } from '../config.js';
 import { canManageTeam, canCreateTeams, isViewer, viewerMayViewTeam } from '../utils/permissions.js';
 import { signupFields, assertUnique } from './auth.js';
+import { provisionMissingDefaultTeamsForAllUsers } from '../utils/defaultTeam.js';
 
 const router = Router();
 router.use(requireAuth);
@@ -193,7 +194,8 @@ router.get('/', wrap(async (req, res) => {
       ...guestPrivacyCondition,
     };
   } else {
-    // Admin / Superadmin:
+    // Admin / Superadmin: ensure any recently signed-up users have their default team provisioned, then list all official teams
+    await provisionMissingDefaultTeamsForAllUsers();
     if (req.query.isGuest === 'true') {
       filter = { $or: [{ isGuest: true }, { isOpponent: true }], createdBy: req.user._id };
     } else {
@@ -220,15 +222,22 @@ router.get('/', wrap(async (req, res) => {
   const countMap = Object.fromEntries(counts.map((c) => [String(c._id), c.n]));
   const ownedCount = (req.user.role === 'superadmin' || req.user.role === 'admin') ? 0 : await Team.countDocuments({ createdBy: req.user._id, isGuest: { $ne: true }, isOpponent: { $ne: true } });
 
+  // For Super Admin / Admin: fetch team owner names/usernames so every user's team is clearly labeled
+  let ownerMap = {};
+  if (isAdmin && teams.length > 0) {
+    const creatorIds = [...new Set(teams.map((t) => t.createdBy).filter(Boolean).map(String))];
+    if (creatorIds.length > 0) {
+      const owners = await User.find({ _id: { $in: creatorIds } }).select('name username role').lean();
+      ownerMap = Object.fromEntries(owners.map((o) => [String(o._id), { name: o.name, username: o.username, role: o.role }]));
+    }
+  }
+
   // Resolve user's own team (myTeamDoc)
   let myTeamDoc = null;
   if (!isViewer(req.user)) {
     myTeamDoc = await Team.findOne({ createdBy: req.user._id, isGuest: { $ne: true }, isOpponent: { $ne: true } }).select('_id name code logo location ballType');
     if (!myTeamDoc && req.user.viewTeam) {
       myTeamDoc = await Team.findOne({ _id: req.user.viewTeam, isGuest: { $ne: true }, isOpponent: { $ne: true } }).select('_id name code logo location ballType');
-    }
-    if (!myTeamDoc && (req.user.role === 'superadmin' || req.user.role === 'admin')) {
-      myTeamDoc = await Team.findOne({ isGuest: { $ne: true }, isOpponent: { $ne: true } }).select('_id name code logo location ballType');
     }
     if (myTeamDoc) {
       await ensureTeamCode(myTeamDoc);
@@ -272,6 +281,7 @@ router.get('/', wrap(async (req, res) => {
       playerCount: countMap[String(t._id)] || 0,
       canManage: canManageTeam(req.user, t),
       isOwn: Boolean(myTeamDoc && String(t._id) === String(myTeamDoc._id)),
+      owner: isAdmin && t.createdBy ? ownerMap[String(t.createdBy)] || null : undefined,
       isGuest: Boolean(t.isGuest || t.isOpponent),
       isOpponent: Boolean(t.isOpponent),
       isConnectedOpponent: connectedTeamIds.has(String(t._id)) || (Boolean(t.isOpponent) && String(t.createdBy) === String(req.user._id)),

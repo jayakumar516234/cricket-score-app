@@ -6,11 +6,14 @@ import { z } from 'zod';
 import mongoose from 'mongoose';
 import { User } from '../models/User.js';
 import { Team } from '../models/Team.js';
+import { Match } from '../models/Match.js';
+import { AppConfig, DEFAULT_FEATURE_FLAGS } from '../models/AppConfig.js';
 import { requireAuth, signToken, publicUser } from '../middleware/auth.js';
 import { HttpError, parse, wrap } from '../utils/http.js';
 import { normalizePhone, isValidPhone, USERNAME_RE } from '../utils/identity.js';
 import { config } from '../config.js';
 import { audit } from '../utils/audit.js';
+import { ensureDefaultTeamForUser } from '../utils/defaultTeam.js';
 
 const router = Router();
 const limiter = rateLimit({
@@ -67,6 +70,10 @@ router.post('/login', limiter, wrap(async (req, res) => {
   user.lastActiveAt = now;
   await user.save();
 
+  if (user.role === 'user' || user.role === 'teamadmin') {
+    await ensureDefaultTeamForUser(user).catch(() => {});
+  }
+
   res.json({ token: signToken(user, sessionToken), user: publicUser(user) });
 }));
 
@@ -76,6 +83,9 @@ router.post('/register', limiter, wrap(async (req, res) => {
   await assertUnique(data);
   const sessionToken = crypto.randomBytes(16).toString('hex');
   const user = await User.create({ name: data.name, username: data.username, phone: data.phone, passwordHash: await bcrypt.hash(data.password, 10), role: 'user', sessionToken });
+  await ensureDefaultTeamForUser(user).catch((err) => {
+    console.warn('Could not auto-create default team on register:', err?.message);
+  });
   res.status(201).json({ token: signToken(user, sessionToken), user: publicUser(user) });
 }));
 
@@ -124,7 +134,33 @@ router.get('/view-access/:code', wrap(async (req, res) => {
   });
 }));
 
-router.get('/me', requireAuth, (req, res) => res.json({ user: publicUser(req.user) }));
+router.get('/me', requireAuth, wrap(async (req, res) => {
+  if ((req.user.role === 'user' || req.user.role === 'teamadmin') && !req.user.defaultTeamProvisioned) {
+    await ensureDefaultTeamForUser(req.user).catch(() => {});
+  }
+  res.json({ user: publicUser(req.user) });
+}));
+
+// Update user scoring preferences (e.g. Fixed XI vs Open Squad)
+const updatePrefsSchema = z.object({
+  fixedXI: z.boolean(),
+});
+
+router.put('/preferences', requireAuth, wrap(async (req, res) => {
+  const data = parse(updatePrefsSchema, req.body);
+  const cfgDoc = await AppConfig.findOne({ configKey: 'feature_flags' }).lean();
+  const features = { ...DEFAULT_FEATURE_FLAGS, ...(cfgDoc?.value || {}) };
+  if (features.openSquadEnabled === false && data.fixedXI === false && req.user.role !== 'superadmin') {
+    throw new HttpError(403, 'Open Squad mode is currently disabled by Super Admin');
+  }
+  const user = await User.findById(req.user._id);
+  if (!user) throw new HttpError(404, 'User not found');
+  user.fixedXI = data.fixedXI;
+  await user.save();
+  await Match.updateMany({ createdBy: user._id, status: 'scheduled' }, { $set: { fixedXI: data.fixedXI } });
+  await audit(req.user, 'user.preferences.update', 'User', user._id, { fixedXI: user.fixedXI });
+  res.json({ user: publicUser(user) });
+}));
 
 // Update logged in user profile (name, username, phone)
 const updateProfileSchema = z.object({

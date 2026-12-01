@@ -4,10 +4,12 @@ import bcrypt from 'bcryptjs';
 import { z } from 'zod';
 import { User } from '../models/User.js';
 import { Team } from '../models/Team.js';
+import { Match } from '../models/Match.js';
 import { requireAuth, requireRole, publicUser } from '../middleware/auth.js';
 import { HttpError, parse, wrap, escapeRegex, pageParams } from '../utils/http.js';
 import { audit } from '../utils/audit.js';
 import { signupFields, assertUnique } from './auth.js';
+import { ensureDefaultTeamForUser, provisionMissingDefaultTeamsForAllUsers } from '../utils/defaultTeam.js';
 
 const router = Router();
 router.use(requireAuth, requireRole('superadmin', 'admin'));
@@ -15,6 +17,7 @@ router.use(requireAuth, requireRole('superadmin', 'admin'));
 const createSchema = z.object({
   ...signupFields,
   role: z.enum(['admin', 'teamadmin', 'user', 'viewer']).optional().default('user'),
+  fixedXI: z.boolean().optional(),
   viewTeam: z.string().optional().nullable(),
   assignTeam: z.string().optional().nullable(),
 });
@@ -26,6 +29,7 @@ const updateSchema = z.object({
   password: signupFields.password.optional(),
   role: z.enum(['admin', 'teamadmin', 'user', 'viewer']).optional(),
   active: z.boolean().optional(),
+  fixedXI: z.boolean().optional(),
   viewTeam: z.string().optional().nullable(),
   assignTeam: z.string().optional().nullable(),
 });
@@ -48,6 +52,7 @@ router.get('/teams-list', wrap(async (_req, res) => {
 }));
 
 router.get('/', wrap(async (req, res) => {
+  await provisionMissingDefaultTeamsForAllUsers();
   const { page, limit, skip } = pageParams(req.query);
   const filter = {};
   if (req.query.search) {
@@ -95,11 +100,18 @@ router.post('/', wrap(async (req, res) => {
     phone: data.phone,
     passwordHash: await bcrypt.hash(data.password, 10),
     role: data.role || 'user',
+    fixedXI: typeof data.fixedXI === 'boolean' ? data.fixedXI : true,
     viewTeam: data.role === 'viewer' && data.viewTeam ? data.viewTeam : null,
   });
 
   if (data.assignTeam && (user.role === 'user' || user.role === 'teamadmin')) {
     await Team.updateOne({ _id: data.assignTeam }, { $set: { createdBy: user._id } });
+    user.defaultTeamProvisioned = true;
+    await user.save();
+  } else if (user.role === 'user' || user.role === 'teamadmin') {
+    await ensureDefaultTeamForUser(user).catch((err) => {
+      console.warn('Could not auto-create default team for user:', err?.message);
+    });
   }
 
   await audit(req.user, 'user.create', 'User', user._id, { username: user.username, phone: user.phone, role: user.role });
@@ -128,14 +140,23 @@ router.put('/:id', wrap(async (req, res) => {
   if (data.name !== undefined) user.name = data.name;
   if (data.role !== undefined) user.role = data.role;
   if (data.active !== undefined) user.active = data.active;
+  if (typeof data.fixedXI === 'boolean') user.fixedXI = data.fixedXI;
   if (data.password) user.passwordHash = await bcrypt.hash(data.password, 10);
   if (data.viewTeam !== undefined) {
     user.viewTeam = data.viewTeam || null;
   }
   await user.save();
 
+  if (typeof data.fixedXI === 'boolean') {
+    await Match.updateMany({ createdBy: user._id, status: 'scheduled' }, { $set: { fixedXI: data.fixedXI } });
+  }
+
   if (data.assignTeam && (user.role === 'user' || user.role === 'teamadmin')) {
     await Team.updateOne({ _id: data.assignTeam }, { $set: { createdBy: user._id } });
+    if (!user.defaultTeamProvisioned) {
+      user.defaultTeamProvisioned = true;
+      await user.save();
+    }
   }
 
   const { password, ...safe } = data;

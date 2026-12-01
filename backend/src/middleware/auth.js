@@ -70,6 +70,7 @@ export const publicUser = (u) => {
     email: u.email || null,
     role: u.role,
     active: u.active,
+    fixedXI: u.fixedXI !== false,
     viewTeam: u.viewTeam ? String(u.viewTeam) : null,
     tournamentId: u.tournamentId ? String(u.tournamentId) : null,
     lastActiveAt: u.lastActiveAt || null,
