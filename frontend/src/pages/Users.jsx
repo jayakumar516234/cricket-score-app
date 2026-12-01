@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
-import { Pencil, Phone, Plus, Search, Trash2, Users, Activity, Radio, Eye, EyeOff, MessageSquare, Shield, Check, Copy, SlidersHorizontal } from 'lucide-react';
+import { Pencil, Phone, Plus, Search, Trash2, Users, Activity, Radio, Eye, EyeOff, MessageSquare, Shield, Check, Copy, SlidersHorizontal, LogIn, Loader2 } from 'lucide-react';
 import { api, qs } from '../api.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useFetch } from '../useFetch.js';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { ConfirmDialog, DropdownSelect, Empty, ErrorBox, Field, Modal, Pagination, Spinner, SkeletonList, SkeletonUsersPage, fmtDate } from '../components/ui.jsx';
 
 const blank = { name: '', username: '', phone: '', password: '', role: 'user', fixedXI: true, viewTeam: '', assignTeam: '', active: true };
@@ -22,7 +22,8 @@ function timeAgo(date) {
 }
 
 export default function UsersPage() {
-  const { user: currentUser, isSuper } = useAuth();
+  const { user: currentUser, isSuper, impersonateUser } = useAuth();
+  const navigate = useNavigate();
   const [search, setSearch] = useState('');
   const [q, setQ] = useState('');
   const [page, setPage] = useState(1);
@@ -31,6 +32,7 @@ export default function UsersPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [del, setDel] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [impersonateBusy, setImpersonateBusy] = useState(null);
   const [formError, setFormError] = useState('');
   const [actionError, setActionError] = useState('');
   const [teamsList, setTeamsList] = useState([]);
@@ -114,16 +116,18 @@ export default function UsersPage() {
     }
   };
 
-  const toggleUserFixedXI = async (u) => {
+  const loginAsUser = async (u) => {
+    if (impersonateBusy || !isSuper || u.role === 'superadmin') return;
     setActionError('');
+    setImpersonateBusy(u.id);
     try {
-      await api(`/users/${u.id}`, {
-        method: 'PUT',
-        body: { fixedXI: u.fixedXI === false },
-      });
-      reload();
+      const res = await api(`/users/${u.id}/impersonate`, { method: 'POST' });
+      impersonateUser(res.token, res.user);
+      navigate('/');
     } catch (e) {
-      setActionError(e.message);
+      setActionError(e.message || 'Failed to log in as user');
+    } finally {
+      setImpersonateBusy(null);
     }
   };
 
@@ -225,7 +229,19 @@ export default function UsersPage() {
                       </div>
                       <div className="min-w-0">
                         <div className="flex items-center gap-1.5 flex-wrap">
-                          <span className="font-bold text-slate-900 text-sm truncate">{u.name}</span>
+                          {isSuper && u.role !== 'superadmin' && u.active ? (
+                            <button
+                              type="button"
+                              onClick={() => loginAsUser(u)}
+                              disabled={impersonateBusy === u.id}
+                              className="font-bold text-slate-900 hover:text-pitch-700 hover:underline text-sm truncate text-left cursor-pointer"
+                              title={`Click to log in as ${u.name}`}
+                            >
+                              {u.name}
+                            </button>
+                          ) : (
+                            <span className="font-bold text-slate-900 text-sm truncate">{u.name}</span>
+                          )}
                           {u.isOnline && (
                             <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700 border border-emerald-200">
                               <span className="relative flex h-1.5 w-1.5">
@@ -301,29 +317,27 @@ export default function UsersPage() {
                       <span>Last active: <strong className="text-slate-700">{u.lastActiveAt ? timeAgo(u.lastActiveAt) : 'Never'}</strong></span>
                       <span>Joined: {fmtDate(u.createdAt)?.split(',')[0]}</span>
                     </div>
-
-                    {canManage && u.role !== 'viewer' && u.role !== 'superadmin' && (
-                      <div className="col-span-2 flex items-center justify-between pt-1.5 border-t border-slate-50">
-                        <span className="text-[10px] uppercase font-bold text-slate-400">Playing XI Mode</span>
-                        <button
-                          type="button"
-                          onClick={() => toggleUserFixedXI(u)}
-                          className={`badge text-[10px] font-bold px-2.5 py-0.5 rounded-full border transition cursor-pointer ${
-                            u.fixedXI !== false
-                              ? 'bg-slate-100 text-slate-700 border-slate-300 hover:bg-slate-200'
-                              : 'bg-emerald-50 text-emerald-700 border-emerald-300 hover:bg-emerald-100'
-                          }`}
-                          title="Click to toggle Fixed 11 vs Any Players (Open Squad)"
-                        >
-                          {u.fixedXI !== false ? 'Fixed 11 (Click to Open)' : 'Any Players (Open Squad)'}
-                        </button>
-                      </div>
-                    )}
                   </div>
 
                   {/* Mobile Action Buttons */}
                   {canManage && u.role !== 'superadmin' && (
                     <div className="flex items-center gap-2 pt-2 border-t border-slate-100">
+                      {isSuper && u.active && (
+                        <button
+                          type="button"
+                          onClick={() => loginAsUser(u)}
+                          disabled={impersonateBusy === u.id}
+                          className="btn btn-primary text-xs !py-2.5 px-3 justify-center font-bold shrink-0"
+                          title={`Log in as ${u.name}`}
+                        >
+                          {impersonateBusy === u.id ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin mr-1" />
+                          ) : (
+                            <LogIn className="h-3.5 w-3.5 mr-1" />
+                          )}
+                          Login
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => {
@@ -344,7 +358,7 @@ export default function UsersPage() {
                         }}
                         className="btn btn-outline flex-1 text-xs !py-2.5 justify-center font-bold text-slate-700"
                       >
-                        <Pencil className="h-3.5 w-3.5 mr-1 text-slate-600" /> Edit User / Password
+                        <Pencil className="h-3.5 w-3.5 mr-1 text-slate-600" /> Edit
                       </button>
                       {isSuper && (
                         <button
@@ -393,7 +407,19 @@ export default function UsersPage() {
                             <span className="inline-flex rounded-full h-2 w-2 shrink-0 bg-slate-300" title="Offline"></span>
                           )}
                           <div>
-                            <div className="font-semibold text-slate-900">{u.name}</div>
+                            {isSuper && u.role !== 'superadmin' && u.active ? (
+                              <button
+                                type="button"
+                                onClick={() => loginAsUser(u)}
+                                disabled={impersonateBusy === u.id}
+                                className="font-semibold text-slate-900 hover:text-pitch-700 hover:underline text-left cursor-pointer"
+                                title={`Click to log in as ${u.name}`}
+                              >
+                                {u.name}
+                              </button>
+                            ) : (
+                              <div className="font-semibold text-slate-900">{u.name}</div>
+                            )}
                             <div className="text-xs text-slate-500 font-mono">@{u.username} • Joined {fmtDate(u.createdAt)?.split(',')[0]}</div>
                           </div>
                         </div>
@@ -460,29 +486,29 @@ export default function UsersPage() {
                         )}
                       </td>
                       <td className="p-3.5">
-                        <div className="flex flex-col items-start gap-1">
-                          <span className={`badge ${u.active ? 'bg-green-100 text-green-700' : 'bg-slate-200 text-slate-600'}`}>
-                            {u.active ? 'Active' : 'Disabled'}
-                          </span>
-                          {canManage && u.role !== 'viewer' && u.role !== 'superadmin' && (
-                            <button
-                              type="button"
-                              onClick={() => toggleUserFixedXI(u)}
-                              className={`text-[10px] font-bold px-2 py-0.5 rounded-full border transition cursor-pointer ${
-                                u.fixedXI !== false
-                                  ? 'bg-slate-100 text-slate-600 border-slate-200 hover:bg-slate-200'
-                                  : 'bg-emerald-50 text-emerald-700 border-emerald-300 hover:bg-emerald-100'
-                              }`}
-                              title="Toggle Fixed 11 vs Any Players (Open Squad)"
-                            >
-                              {u.fixedXI !== false ? 'Fixed 11' : 'Any Players'}
-                            </button>
-                          )}
-                        </div>
+                        <span className={`badge ${u.active ? 'bg-green-100 text-green-700' : 'bg-slate-200 text-slate-600'}`}>
+                          {u.active ? 'Active' : 'Disabled'}
+                        </span>
                       </td>
                       <td className="p-3.5 text-right">
                         {canManage && u.role !== 'superadmin' && (
                           <div className="flex items-center justify-end gap-1">
+                            {isSuper && u.active && (
+                              <button
+                                type="button"
+                                className="btn btn-primary !py-1.5 !px-2.5 text-xs font-bold mr-1"
+                                disabled={impersonateBusy === u.id}
+                                onClick={() => loginAsUser(u)}
+                                title={`Log in as ${u.name}`}
+                              >
+                                {impersonateBusy === u.id ? (
+                                  <Loader2 className="h-3.5 w-3.5 animate-spin mr-1" />
+                                ) : (
+                                  <LogIn className="h-3.5 w-3.5 mr-1" />
+                                )}
+                                Login
+                              </button>
+                            )}
                             <button
                               className="btn btn-ghost !p-2"
                               onClick={() => {

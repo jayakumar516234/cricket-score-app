@@ -9,6 +9,15 @@ export const signToken = (user, sessionToken) => {
   return jwt.sign(payload, config.jwtSecret, { expiresIn: config.jwtExpires });
 };
 
+export const signImpersonationToken = (targetUser, adminUser) => {
+  const payload = {
+    sub: String(targetUser._id),
+    impBy: String(adminUser._id),
+    impSid: adminUser.sessionToken || '',
+  };
+  return jwt.sign(payload, config.jwtSecret, { expiresIn: '12h' });
+};
+
 export const requireAuth = wrap(async (req, _res, next) => {
   const header = req.headers.authorization || '';
   const token = header.startsWith('Bearer ') ? header.slice(7) : null;
@@ -22,17 +31,30 @@ export const requireAuth = wrap(async (req, _res, next) => {
   const user = await User.findById(payload.sub);
   if (!user || !user.active) throw new HttpError(401, 'Account not found or disabled');
 
-  // Single-session check: non-viewer and non-scorer users must have a matching session token.
-  // Viewers and tournament scorers are allowed unlimited concurrent sessions.
-  if (user.role !== 'viewer' && user.role !== 'scorer' && user.sessionToken && payload.sid !== user.sessionToken) {
-    throw new HttpError(401, 'You have been logged in on another device. Please sign in again');
-  }
+  if (payload.impBy) {
+    // Super Admin impersonation session: verify the Super Admin account is still active and valid,
+    // without disrupting the real user's active session or lastActiveAt timestamp.
+    const admin = await User.findById(payload.impBy);
+    if (!admin || !admin.active || admin.role !== 'superadmin') {
+      throw new HttpError(401, 'Super Admin impersonation session is no longer valid');
+    }
+    if (admin.sessionToken && payload.impSid !== admin.sessionToken) {
+      throw new HttpError(401, 'Super Admin session has expired. Please sign in again');
+    }
+    req.impersonatedBy = admin;
+  } else {
+    // Single-session check: non-viewer and non-scorer users must have a matching session token.
+    // Viewers and tournament scorers are allowed unlimited concurrent sessions.
+    if (user.role !== 'viewer' && user.role !== 'scorer' && user.sessionToken && payload.sid !== user.sessionToken) {
+      throw new HttpError(401, 'You have been logged in on another device. Please sign in again');
+    }
 
-  // Keep track of user's last active timestamp (throttled to once per minute)
-  const now = new Date();
-  if (!user.lastActiveAt || (now.getTime() - new Date(user.lastActiveAt).getTime() > 60 * 1000)) {
-    User.updateOne({ _id: user._id }, { $set: { lastActiveAt: now } }).exec().catch(() => {});
-    user.lastActiveAt = now;
+    // Keep track of user's last active timestamp (throttled to once per minute)
+    const now = new Date();
+    if (!user.lastActiveAt || (now.getTime() - new Date(user.lastActiveAt).getTime() > 60 * 1000)) {
+      User.updateOne({ _id: user._id }, { $set: { lastActiveAt: now } }).exec().catch(() => {});
+      user.lastActiveAt = now;
+    }
   }
 
   req.user = user;

@@ -16,6 +16,7 @@ import {
   MessageSquare,
   Bell,
   WifiOff,
+  Eye,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useFetch } from '../useFetch.js';
@@ -24,7 +25,7 @@ import { CricketBallIcon } from './ui.jsx';
 import { APP_VERSION } from '../version.js';
 
 export default function Layout() {
-  const { user, logout, isSuper, isAdmin, isViewer } = useAuth();
+  const { user, logout, isSuper, isAdmin, isViewer, isImpersonating, exitImpersonation } = useAuth();
   const { t } = useTranslation();
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
@@ -87,7 +88,15 @@ export default function Layout() {
     return isVisible(key);
   });
 
-  const doLogout = () => { logout(); navigate('/login'); };
+  const doLogout = () => {
+    if (isImpersonating && exitImpersonation()) {
+      setOpen(false);
+      navigate('/users');
+      return;
+    }
+    logout();
+    navigate('/login');
+  };
   const userInitials = (user?.name || '?').split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase();
   const roleLabel = t(`roles.${user?.role}`) || 'Team Admin';
   const roleBadgeStyle = user?.role === 'superadmin'
@@ -169,7 +178,7 @@ export default function Layout() {
           className="group flex items-center gap-3 rounded-xl px-3 py-2 text-xs sm:text-sm font-semibold text-rose-300 hover:bg-rose-500/15 hover:text-rose-200 transition-all duration-150"
         >
           <LogOut className="h-4 w-4 shrink-0 text-rose-400 group-hover:text-rose-300 group-hover:scale-105 transition-transform" aria-hidden />
-          <span>{t('nav.signOut')}</span>
+          <span>{isImpersonating ? 'Back to Super Admin' : t('nav.signOut')}</span>
         </button>
         <div className="flex items-center justify-between px-3 py-1 text-[11px] font-medium text-slate-500">
           <span>Cricket Score</span>
@@ -290,6 +299,24 @@ export default function Layout() {
             </Link>
           </div>
         </header>
+
+        {isImpersonating && (
+          <div className="bg-amber-400 text-navy-950 px-3 py-1.5 flex items-center justify-between gap-2 text-xs font-bold shadow-sm border-b border-amber-500/40">
+            <div className="flex items-center gap-1.5 min-w-0 truncate">
+              <Eye className="h-3.5 w-3.5 shrink-0" />
+              <span className="truncate">
+                Logged in as <strong>{user?.name}</strong>{user?.username ? ` (@${user.username})` : ''}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={doLogout}
+              className="shrink-0 rounded-lg bg-navy-950 text-white hover:bg-navy-800 px-2.5 py-1 text-[11px] font-bold transition flex items-center gap-1 cursor-pointer"
+            >
+              <LogOut className="h-3 w-3" /> Back to Super Admin
+            </button>
+          </div>
+        )}
 
         {!isOnline && offlineModeEnabled && (
           <div className="bg-amber-500 text-navy-950 font-bold text-xs px-3 py-1.5 flex items-center justify-center gap-2 shadow-inner border-b border-amber-600/30">

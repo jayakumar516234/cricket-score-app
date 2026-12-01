@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { User } from '../models/User.js';
 import { Team } from '../models/Team.js';
 import { Match } from '../models/Match.js';
-import { requireAuth, requireRole, publicUser } from '../middleware/auth.js';
+import { requireAuth, requireRole, publicUser, signImpersonationToken } from '../middleware/auth.js';
 import { HttpError, parse, wrap, escapeRegex, pageParams } from '../utils/http.js';
 import { audit } from '../utils/audit.js';
 import { signupFields, assertUnique } from './auth.js';
@@ -162,6 +162,27 @@ router.put('/:id', wrap(async (req, res) => {
   const { password, ...safe } = data;
   await audit(req.user, 'user.update', 'User', user._id, { ...safe, passwordChanged: !!password });
   res.json({ user: publicUser(user) });
+}));
+
+// Super Admin only: log in directly as a selected user without affecting the user's real session
+router.post('/:id/impersonate', requireRole('superadmin'), wrap(async (req, res) => {
+  const target = await User.findById(req.params.id);
+  if (!target) throw new HttpError(404, 'User not found');
+  if (target.role === 'superadmin') throw new HttpError(403, 'Cannot log in as a Super Admin account');
+  if (!target.active) throw new HttpError(400, 'This account is disabled. Enable it before signing in.');
+
+  if ((target.role === 'user' || target.role === 'teamadmin') && !target.defaultTeamProvisioned) {
+    await ensureDefaultTeamForUser(target).catch(() => {});
+  }
+
+  const token = signImpersonationToken(target, req.user);
+  await audit(req.user, 'user.impersonate', 'User', target._id, {
+    username: target.username,
+    name: target.name,
+    role: target.role,
+  });
+
+  res.json({ token, user: publicUser(target) });
 }));
 
 router.delete('/:id', wrap(async (req, res) => {

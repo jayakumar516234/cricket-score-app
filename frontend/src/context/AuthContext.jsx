@@ -5,11 +5,21 @@ import { clearMemoryCache } from '../useFetch.js';
 const AuthContext = createContext(null);
 export const useAuth = () => useContext(AuthContext);
 
+const BACKUP_KEY = 'cricket_superadmin_backup';
+
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(() => {
     try {
       const stored = localStorage.getItem('cricket_user');
       return stored ? JSON.parse(stored) : null;
+    } catch {
+      return null;
+    }
+  });
+  const [impersonator, setImpersonator] = useState(() => {
+    try {
+      const raw = localStorage.getItem(BACKUP_KEY);
+      return raw ? JSON.parse(raw) : null;
     } catch {
       return null;
     }
@@ -20,8 +30,10 @@ export function AuthProvider({ children }) {
   const logout = useCallback((reason) => {
     setToken(null);
     setUser(null);
+    setImpersonator(null);
     try {
       localStorage.removeItem('cricket_user');
+      localStorage.removeItem(BACKUP_KEY);
       if (reason) {
         sessionStorage.setItem('auth_notice', reason);
       }
@@ -166,5 +178,84 @@ export function AuthProvider({ children }) {
   };
   const updateToken = (newToken) => setToken(newToken);
 
-  return <AuthContext.Provider value={{ user, loading, login, register, loginOffline, loginWithToken, logout, updateUser, updateToken, isSuper, isAdmin, isViewer }}>{children}</AuthContext.Provider>;
+  const impersonateUser = (newToken, targetUser) => {
+    let backup = impersonator;
+    if (!backup) {
+      const currentToken = getToken();
+      if (currentToken && user) {
+        backup = { token: currentToken, user };
+      }
+    }
+    clearMemoryCache();
+    setToken(newToken);
+    setUser(targetUser);
+    setImpersonator(backup || null);
+    try {
+      if (backup) {
+        localStorage.setItem(BACKUP_KEY, JSON.stringify(backup));
+      }
+      localStorage.setItem('cricket_user', JSON.stringify(targetUser));
+      localStorage.setItem('cricket_scoring_mode', 'online');
+      sessionStorage.removeItem('auth_notice');
+    } catch {}
+  };
+
+  const exitImpersonation = () => {
+    let backup = impersonator;
+    if (!backup) {
+      try {
+        const raw = localStorage.getItem(BACKUP_KEY);
+        backup = raw ? JSON.parse(raw) : null;
+      } catch {
+        backup = null;
+      }
+    }
+    if (!backup?.token || !backup?.user) return false;
+    clearMemoryCache();
+    setToken(backup.token);
+    setUser(backup.user);
+    setImpersonator(null);
+    try {
+      localStorage.removeItem(BACKUP_KEY);
+      localStorage.setItem('cricket_user', JSON.stringify(backup.user));
+      localStorage.setItem('cricket_scoring_mode', 'online');
+      sessionStorage.removeItem('auth_notice');
+    } catch {}
+    api('/auth/me')
+      .then((d) => {
+        if (d?.user) {
+          setUser(d.user);
+          try {
+            localStorage.setItem('cricket_user', JSON.stringify(d.user));
+          } catch {}
+        }
+      })
+      .catch(() => {});
+    return true;
+  };
+
+  return (
+    <AuthContext.Provider
+      value={{
+        user,
+        loading,
+        login,
+        register,
+        loginOffline,
+        loginWithToken,
+        logout,
+        updateUser,
+        updateToken,
+        isSuper,
+        isAdmin,
+        isViewer,
+        isImpersonating: Boolean(impersonator),
+        impersonatorUser: impersonator?.user || null,
+        impersonateUser,
+        exitImpersonation,
+      }}
+    >
+      {children}
+    </AuthContext.Provider>
+  );
 }
