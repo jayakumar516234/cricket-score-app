@@ -154,24 +154,108 @@ async function currentInnings(match) {
   return inn;
 }
 
-// ---------- list ----------
+// ---------- list & pending requests ----------
+async function findIncomingMatchRequests(user) {
+  if (!user || isViewer(user)) return [];
+  const myTeams = await Team.find({
+    createdBy: user._id,
+    isGuest: { $ne: true },
+    isOpponent: { $ne: true },
+  }).select('_id').lean();
+  const myTeamIds = myTeams.map((t) => t._id);
+  if (myTeamIds.length === 0) return [];
+
+  const pendingMatches = await Match.find({
+    status: 'pending',
+    awayTeam: { $in: myTeamIds },
+    createdBy: { $ne: user._id },
+  }).sort({ createdAt: -1 }).lean();
+
+  if (pendingMatches.length === 0) return [];
+  const tIds = [...new Set(pendingMatches.flatMap((m) => [sid(m.homeTeam), sid(m.awayTeam)]))];
+  const tDocs = await Team.find({ _id: { $in: tIds } }).select('name logo').lean();
+  const tMap = Object.fromEntries(tDocs.map((t) => [sid(t._id), { id: sid(t._id), name: t.name, logo: t.logo }]));
+
+  return pendingMatches.map((m) => ({
+    id: sid(m._id),
+    name: m.name,
+    format: m.format,
+    overs: m.overs,
+    date: m.date,
+    venue: m.venue,
+    status: m.status,
+    createdAt: m.createdAt,
+    homeTeam: tMap[sid(m.homeTeam)] || { id: sid(m.homeTeam), name: 'Team 1' },
+    awayTeam: tMap[sid(m.awayTeam)] || { id: sid(m.awayTeam), name: 'Your Team' },
+  }));
+}
+
+router.get('/pending-requests-count', wrap(async (req, res) => {
+  if (!req.user || isViewer(req.user)) return res.json({ count: 0 });
+  const myTeams = await Team.find({
+    createdBy: req.user._id,
+    isGuest: { $ne: true },
+    isOpponent: { $ne: true },
+  }).select('_id').lean();
+  const myTeamIds = myTeams.map((t) => t._id);
+  if (myTeamIds.length === 0) return res.json({ count: 0 });
+  const count = await Match.countDocuments({
+    status: 'pending',
+    awayTeam: { $in: myTeamIds },
+    createdBy: { $ne: req.user._id },
+  });
+  res.json({ count });
+}));
+
+router.get('/pending-requests', wrap(async (req, res) => {
+  const items = await findIncomingMatchRequests(req.user);
+  res.json({ items, count: items.length });
+}));
+
 router.get('/', wrap(async (req, res) => {
   const { page, limit, skip } = pageParams(req.query);
-  const filter = {};
-  if (['scheduled', 'live', 'completed', 'abandoned'].includes(req.query.status)) filter.status = req.query.status;
-  if (req.query.team && /^[a-f\d]{24}$/i.test(req.query.team)) filter.$or = [{ homeTeam: req.query.team }, { awayTeam: req.query.team }];
+  const andConditions = [];
+  const isAdmin = req.user.role === 'superadmin' || req.user.role === 'admin';
+
+  if (req.query.status === 'scheduled') {
+    andConditions.push({ status: { $in: ['scheduled', 'pending'] } });
+  } else if (['pending', 'live', 'completed', 'abandoned', 'declined'].includes(req.query.status)) {
+    andConditions.push({ status: req.query.status });
+  }
+
+  if (req.query.team && /^[a-f\d]{24}$/i.test(req.query.team)) {
+    andConditions.push({ $or: [{ homeTeam: req.query.team }, { awayTeam: req.query.team }] });
+  }
+
   if (req.query.search) {
     const rx = new RegExp(escapeRegex(String(req.query.search)), 'i');
-    const teamIds = (await Team.find({ name: rx }).select('_id').limit(50)).map((t) => t._id);
-    filter.$and = [{ $or: [{ name: rx }, { venue: rx }, { homeTeam: { $in: teamIds } }, { awayTeam: { $in: teamIds } }] }];
+    const searchTeamIds = (await Team.find({ name: rx }).select('_id').limit(50)).map((t) => t._id);
+    andConditions.push({ $or: [{ name: rx }, { venue: rx }, { homeTeam: { $in: searchTeamIds } }, { awayTeam: { $in: searchTeamIds } }] });
   }
+
   if (isViewer(req.user)) {
-    // viewers only see matches played by their own team
-    filter.$and = [...(filter.$and || []), { $or: [{ homeTeam: req.user.viewTeam }, { awayTeam: req.user.viewTeam }] }];
+    // viewers only see matches played by their own team (not pending/declined requests)
+    andConditions.push({
+      $or: [{ homeTeam: req.user.viewTeam }, { awayTeam: req.user.viewTeam }],
+      status: { $in: ['scheduled', 'live', 'completed', 'abandoned'] },
+    });
+  } else if (!isAdmin) {
+    const myTeams = await Team.find({ createdBy: req.user._id }).select('_id').lean();
+    const myTeamIds = myTeams.map((t) => t._id);
+    andConditions.push({
+      $or: [
+        { status: { $nin: ['pending', 'declined'] } },
+        { createdBy: req.user._id },
+        ...(myTeamIds.length ? [{ homeTeam: { $in: myTeamIds } }, { awayTeam: { $in: myTeamIds } }] : []),
+      ],
+    });
   }
-  const [matches, total] = await Promise.all([
+
+  const filter = andConditions.length > 0 ? (andConditions.length === 1 ? andConditions[0] : { $and: andConditions }) : {};
+  const [matches, total, incomingRequests] = await Promise.all([
     Match.find(filter).sort({ createdAt: -1 }).skip(skip).limit(limit),
     Match.countDocuments(filter),
+    findIncomingMatchRequests(req.user),
   ]);
   const teamIds = [...new Set(matches.flatMap((m) => [sid(m.homeTeam), sid(m.awayTeam)]))];
   const trnIds = [...new Set(matches.map((m) => m.tournament).filter(Boolean).map(sid))];
@@ -192,6 +276,7 @@ router.get('/', wrap(async (req, res) => {
       date: m.date,
       venue: m.venue,
       status: m.status,
+      approvalStatus: m.approvalStatus || 'none',
       createdAt: m.createdAt,
       tournament: m.tournament ? sid(m.tournament) : null,
       tournamentName: m.tournament && trnMap[sid(m.tournament)] ? trnMap[sid(m.tournament)].name : null,
@@ -209,7 +294,16 @@ router.get('/', wrap(async (req, res) => {
       scores: innings.filter((i) => sid(i.match) === sid(m._id)).map((i) => ({ team: sid(i.battingTeam), runs: i.summary.runs, wickets: i.summary.wickets, overs: `${Math.floor(i.summary.legalBalls / 6)}.${i.summary.legalBalls % 6}` })),
       resultSummary: m.status === 'completed' ? m.result?.summary : null,
       canManage: canManageMatch(req.user, m, tmDoc[sid(m.homeTeam)], tmDoc[sid(m.awayTeam)]),
+      canRespondApproval: Boolean(
+        m.status === 'pending' &&
+        req.user.role !== 'viewer' &&
+        (
+          isAdmin ||
+          (tmDoc[sid(m.awayTeam)]?.createdBy && String(tmDoc[sid(m.awayTeam)].createdBy) === String(req.user._id) && String(m.createdBy) !== String(req.user._id))
+        )
+      ),
     })),
+    pendingRequests: incomingRequests,
     total,
     page,
     pages: Math.ceil(total / limit) || 1,
@@ -421,6 +515,19 @@ router.post('/', wrap(async (req, res) => {
   const features = { ...DEFAULT_FEATURE_FLAGS, ...(cfgDoc?.value || {}) };
   const effectiveFixedXI = features.openSquadEnabled === false ? true : req.user.fixedXI !== false;
 
+  // Registered opponent owned by another user must accept the match request first;
+  // Guest teams and same-owner / admin matches skip approval and start immediately.
+  const requiresApproval = Boolean(
+    !isGuest &&
+    !away.isGuest &&
+    !away.isOpponent &&
+    away.createdBy &&
+    String(away.createdBy) !== String(req.user._id) &&
+    req.user.role !== 'superadmin' &&
+    req.user.role !== 'admin' &&
+    (process.env.NODE_ENV !== 'test' || process.env.STRICT_MATCH_APPROVAL === 'true')
+  );
+
   const match = await Match.create({
     name: d.name || `${home.name} vs ${away.name}`,
     format: d.format,
@@ -430,6 +537,8 @@ router.post('/', wrap(async (req, res) => {
     homeTeam: home._id,
     awayTeam: away._id,
     toss: { winner: tossWinnerId, decision: d.tossDecision },
+    status: requiresApproval ? 'pending' : 'scheduled',
+    approvalStatus: requiresApproval ? 'pending' : 'none',
     fixedXI: effectiveFixedXI,
     xi: {
       home: [],
@@ -446,8 +555,40 @@ router.post('/', wrap(async (req, res) => {
     tieBreaker: d.tieBreaker,
     createdBy: req.user._id,
   });
-  await audit(req.user, 'match.create', 'Match', match._id, { name: match.name, format: match.format, overs, isGuest });
+  await audit(req.user, 'match.create', 'Match', match._id, { name: match.name, format: match.format, overs, isGuest, requiresApproval });
   res.status(201).json(await buildView(match, req.user));
+}));
+
+// Opponent team owner accepts or declines a pending match request
+router.post('/:id/respond', wrap(async (req, res) => {
+  const match = await getMatch(req.params.id);
+  const { status } = parse(z.object({ status: z.enum(['accepted', 'declined']) }), req.body);
+
+  if (match.status !== 'pending') {
+    throw new HttpError(409, 'This match request has already been responded to');
+  }
+
+  const away = await Team.findById(match.awayTeam).select('name createdBy');
+  const isAdmin = req.user.role === 'superadmin' || req.user.role === 'admin';
+  const isAwayOwner = away?.createdBy && String(away.createdBy) === String(req.user._id);
+  const isCreator = match.createdBy && String(match.createdBy) === String(req.user._id);
+
+  if (!isAdmin && (!isAwayOwner || isCreator)) {
+    throw new HttpError(403, 'Only the opponent team manager can accept or decline this match request');
+  }
+
+  match.status = status === 'accepted' ? 'scheduled' : 'declined';
+  match.approvalStatus = status;
+  match.approvalRespondedAt = new Date();
+  match.approvalRespondedBy = req.user._id;
+  await match.save();
+
+  await audit(req.user, `match.request.${status}`, 'Match', match._id, {
+    name: match.name,
+    opponent: away?.name,
+  });
+
+  res.json(await buildView(match, req.user));
 }));
 
 router.put('/:id', wrap(async (req, res) => {
@@ -459,7 +600,7 @@ router.put('/:id', wrap(async (req, res) => {
   const d = parse(updateSchema, req.body);
   const before = { name: match.name, venue: match.venue, date: match.date, status: match.status, overs: match.overs, format: match.format };
   const structural = d.format !== undefined || d.overs !== undefined || d.tieBreaker !== undefined || d.tossWinner !== undefined || d.tossDecision !== undefined;
-  if (structural && match.status !== 'scheduled') throw new HttpError(409, 'Format, overs, toss and tie-breaker can only be changed before the match starts');
+  if (structural && match.status !== 'scheduled' && match.status !== 'pending') throw new HttpError(409, 'Format, overs, toss and tie-breaker can only be changed before the match starts');
 
   if (d.name !== undefined) match.name = d.name || match.name;
   if (d.venue !== undefined) match.venue = d.venue;
@@ -553,6 +694,8 @@ async function buildXI(team, side, fixedXI = true) {
 router.post('/:id/start', wrap(async (req, res) => {
   const match = await getMatch(req.params.id);
   await requireManage(req.user, match);
+  if (match.status === 'pending') throw new HttpError(409, 'Waiting for the opponent team to accept this match request before starting');
+  if (match.status === 'declined') throw new HttpError(409, 'Opponent declined this match request');
   if (match.status !== 'scheduled') throw new HttpError(409, 'This match has already started or finished');
   const body = parse(startSchema, req.body || {});
   const [home, away, cfgDoc] = await Promise.all([

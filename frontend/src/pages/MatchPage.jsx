@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, Crosshair, Loader2, Play, Trophy, Undo2, Crown, UserPlus, X, Volume2, VolumeX, Download, Image as ImageIcon, QrCode, Sparkles, FileText, Share2, Check, Copy } from 'lucide-react';
+import { ArrowLeft, Crosshair, Loader2, Play, Trophy, Undo2, Crown, UserPlus, X, Volume2, VolumeX, Download, Image as ImageIcon, QrCode, Sparkles, FileText, Share2, Check, Copy, Clock } from 'lucide-react';
 import { api } from '../api.js';
 import { useFetch } from '../useFetch.js';
 import { useAuth } from '../context/AuthContext.jsx';
@@ -178,7 +178,15 @@ export default function MatchPage() {
   const setData = isOffline ? setOfflineView : setServerData;
 
   useEffect(() => {
-    if (view) setPoll(view.canManage || view?.match?.status === 'completed' ? 0 : 4000);
+    if (!view) return;
+    const st = view?.match?.status;
+    if (st === 'pending') {
+      setPoll(4000);
+    } else if (view.canManage || st === 'completed' || st === 'declined' || st === 'abandoned') {
+      setPoll(0);
+    } else {
+      setPoll(4000);
+    }
   }, [view?.canManage, view?.match?.status]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Runs an API action, replaces the view with the server's answer, returns true on success.
@@ -240,6 +248,8 @@ export default function MatchPage() {
 
   let body;
   if (match.status === 'completed' || match.status === 'abandoned') body = <ResultView view={view} />;
+  else if (match.status === 'declined') body = <DeclinedView view={view} />;
+  else if (match.status === 'pending') body = <PendingApprovalView view={view} act={act} busy={busy} id={id} />;
   else if (match.status === 'scheduled') body = <SetupView view={view} act={act} busy={busy} id={id} />;
   else {
     const inn = view.innings[match.currentInnings - 1];
@@ -265,8 +275,104 @@ export default function MatchPage() {
 }
 
 const Banner = ({ tone = 'blue', children }) => (
-  <div className={`rounded-xl p-4 text-sm font-medium ${tone === 'green' ? 'bg-green-50 text-green-800 ring-1 ring-green-200' : tone === 'slate' ? 'bg-slate-200 text-slate-700' : 'bg-blue-50 text-blue-800 ring-1 ring-blue-200'}`}>{children}</div>
+  <div className={`rounded-xl p-4 text-sm font-medium ${tone === 'green' ? 'bg-green-50 text-green-800 ring-1 ring-green-200' : tone === 'amber' ? 'bg-amber-50 text-amber-900 ring-1 ring-amber-300' : tone === 'red' ? 'bg-rose-50 text-rose-800 ring-1 ring-rose-200' : tone === 'slate' ? 'bg-slate-200 text-slate-700' : 'bg-blue-50 text-blue-800 ring-1 ring-blue-200'}`}>{children}</div>
 );
+
+// ---------------------------------------------------------------- pending opponent approval
+function PendingApprovalView({ view, act, busy, id }) {
+  const { match } = view;
+  const tossTeam = match.toss.winner === match.homeTeam.id ? match.homeTeam : match.awayTeam;
+  return (
+    <div className="space-y-4">
+      <div className="card p-4">
+        <div className="flex items-center justify-around gap-2 text-center">
+          {[match.homeTeam, match.awayTeam].map((t, i) => (
+            <div key={t.id} className="flex flex-1 flex-col items-center gap-1">
+              <TeamLogo team={t} size={56} />
+              <span className="font-semibold text-slate-900">{t.name}</span>
+              <span className={`badge ${i === 0 ? 'bg-green-100 text-green-700' : 'bg-blue-100 text-blue-700'}`}>
+                {i === 0 ? 'Host / Challenger' : 'Opponent'}
+              </span>
+            </div>
+          ))}
+        </div>
+        <p className="mt-4 text-center text-sm text-slate-600">
+          {tossTeam.name} won the toss and chose to {match.toss.decision} first.
+        </p>
+      </div>
+
+      {view.canRespondApproval ? (
+        <section className="card border-2 border-amber-300 bg-amber-50/70 p-4 sm:p-5 space-y-3 shadow-xs">
+          <div className="flex items-start gap-2.5">
+            <Clock className="h-5 w-5 text-amber-600 shrink-0 mt-0.5 animate-pulse" />
+            <div>
+              <h2 className="font-black text-slate-900 text-sm sm:text-base">
+                Match Request from {match.homeTeam.name}
+              </h2>
+              <p className="text-xs text-slate-600 mt-0.5">
+                <strong>{match.homeTeam.name}</strong> has invited <strong>{match.awayTeam.name}</strong> to play a {match.format} ({match.overs} overs) match. Accept to confirm the fixture or decline if unavailable.
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-col sm:flex-row gap-2 pt-1">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => act(() => api(`/matches/${id}/respond`, { method: 'POST', body: { status: 'accepted' } }))}
+              className="btn btn-green flex-1 font-bold text-sm"
+            >
+              {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}
+              Accept Match Request
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => act(() => api(`/matches/${id}/respond`, { method: 'POST', body: { status: 'declined' } }))}
+              className="btn btn-outline flex-1 font-bold text-sm text-red-600 border-red-200 hover:bg-red-50"
+            >
+              <X className="h-4 w-4" /> Decline Match
+            </button>
+          </div>
+        </section>
+      ) : (
+        <Banner tone="amber">
+          <div className="flex items-start gap-2.5">
+            <Clock className="h-5 w-5 text-amber-600 shrink-0 mt-0.5 animate-pulse" />
+            <div>
+              <p className="font-bold text-amber-950">Upcoming · Waiting for Opponent Approval</p>
+              <p className="text-xs text-amber-800 mt-0.5">
+                A match request has been sent to <strong>{match.awayTeam.name}</strong>. Once they accept, you can choose the Playing XI and start live scoring.
+              </p>
+            </div>
+          </div>
+        </Banner>
+      )}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- opponent declined
+function DeclinedView({ view }) {
+  const { match } = view;
+  return (
+    <div className="space-y-4">
+      <div className="card p-5 text-center space-y-3 border border-rose-200 bg-rose-50/40">
+        <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-rose-100 text-rose-600">
+          <X className="h-6 w-6" />
+        </div>
+        <h2 className="text-lg font-black text-slate-900">Opponent Declined the Match</h2>
+        <p className="text-xs sm:text-sm text-slate-600 max-w-md mx-auto">
+          <strong>{match.awayTeam.name}</strong> declined this match request against <strong>{match.homeTeam.name}</strong>.
+        </p>
+        <div className="pt-2">
+          <Link to="/matches" className="btn btn-outline text-xs font-bold">
+            Back to Matches
+          </Link>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 // ---------------------------------------------------------------- scheduled: choose the playing XI
 const XI = 11;
@@ -1440,7 +1546,7 @@ function ManagerTools({ view, act, busy, id, nav }) {
   const [editOpen, setEditOpen] = useState(false);
   const [reason, setReason] = useState('');
   const items = [];
-  if (match.status === 'scheduled') items.push(['edit', 'Edit match details']);
+  if (match.status === 'scheduled' || match.status === 'pending') items.push(['edit', 'Edit match details']);
   if (match.status === 'scheduled' || match.status === 'live') items.push(['abandon', 'Abandon match']);
   if (match.status === 'completed') items.push(['reopen', 'Reopen to correct the score']);
   items.push(['delete', 'Delete match']);

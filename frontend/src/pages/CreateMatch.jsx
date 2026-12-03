@@ -217,6 +217,13 @@ export default function CreateMatch() {
     (combinedTeams || []).find((t) => t.id === f.awayTeam) ||
     connData?.connected?.map((c) => c.team).find((t) => t.id === f.awayTeam);
   const isOpponentGuest = f.awayTeam === 'guest' || Boolean(awayDoc?.isGuest);
+  const requiresOpponentApproval = Boolean(
+    f.mode !== 'offline' &&
+    awayDoc &&
+    !isOpponentGuest &&
+    !isAdmin &&
+    (!awayDoc.createdBy || String(awayDoc.createdBy) !== String(user?.id || user?._id || ''))
+  );
   const effectiveAway = isOpponentGuest
     ? {
         id: f.awayTeam === 'guest' ? 'guest' : awayDoc?.id,
@@ -878,6 +885,15 @@ export default function CreateMatch() {
           </div>
 
           {/* 5. BIG BOLD LAUNCH CTA */}
+          {requiresOpponentApproval && !activeLiveMatch && (
+            <div className="rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-[11px] font-semibold text-amber-900 flex items-center gap-2">
+              <Users className="h-4 w-4 text-amber-600 shrink-0" />
+              <span>
+                A match request will be sent to <strong>{awayDoc?.name}</strong>. Once they accept, you can select the Playing XI and start scoring.
+              </span>
+            </div>
+          )}
+
           {activeLiveMatch ? (
             <Link
               to={`/matches/${activeLiveMatch.id}`}
@@ -905,9 +921,11 @@ export default function CreateMatch() {
               )}
               <span>
                 {busy
-                  ? 'Launching match…'
+                  ? (requiresOpponentApproval ? 'Sending request…' : 'Launching match…')
                   : f.mode === 'offline'
                   ? '⚡ START OFFLINE MATCH (SAVED LOCALLY)'
+                  : requiresOpponentApproval
+                  ? '📩 SEND MATCH REQUEST'
                   : '⚡ START LIVE SCORING'}
               </span>
             </button>

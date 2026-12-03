@@ -18,7 +18,10 @@ import {
   Medal,
   Zap,
   Sparkles,
+  Clock,
+  X,
 } from 'lucide-react';
+import { api } from '../api.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useFetch } from '../useFetch.js';
 import { Empty, ErrorBox, StatusBadge, TeamLogo } from '../components/ui.jsx';
@@ -134,10 +137,26 @@ const Stat = ({ icon: Icon, label, value, sub, tone, borderTone }) => (
 );
 
 // User-specific Home View (Focuses on My Team, Live Match & Opponents)
-function UserHomeView({ data, user, myTeam, t, isViewer }) {
+function UserHomeView({ data, user, myTeam, t, isViewer, reload }) {
   const [copied, setCopied] = useState(false);
+  const [reqBusyId, setReqBusyId] = useState(null);
+  const [reqErr, setReqErr] = useState('');
   const record = data.myTeamRecord || { played: 0, won: 0, lost: 0, tied: 0, winRate: 0, playerCount: 0 };
   const liveMatch = data.activeLiveMatch;
+  const pendingMatchRequests = data.pendingMatchRequests || [];
+
+  const respondMatchRequest = async (matchId, status) => {
+    setReqBusyId(matchId);
+    setReqErr('');
+    try {
+      await api(`/matches/${matchId}/respond`, { method: 'POST', body: { status } });
+      if (reload) reload();
+    } catch (e) {
+      setReqErr(e.message || 'Failed to respond to match request');
+    } finally {
+      setReqBusyId(null);
+    }
+  };
 
   const copyCode = (code) => {
     if (!code) return;
@@ -157,6 +176,57 @@ function UserHomeView({ data, user, myTeam, t, isViewer }) {
 
   return (
     <div className="space-y-3.5 sm:space-y-4">
+      {/* 🔔 Incoming Match Requests Banner */}
+      {!isViewer && pendingMatchRequests.length > 0 && (
+        <section className="rounded-2xl border-2 border-amber-300 bg-amber-50/90 p-3 sm:p-3.5 shadow-xs space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-amber-950 font-extrabold text-xs sm:text-sm">
+              <Clock className="h-4 w-4 text-amber-600 shrink-0 animate-pulse" />
+              <span>Incoming Match Requests ({pendingMatchRequests.length})</span>
+            </div>
+            <Link to="/matches" className="text-[11px] font-bold text-amber-800 hover:underline">
+              View All
+            </Link>
+          </div>
+          {reqErr && <p className="text-xs font-semibold text-red-600">{reqErr}</p>}
+          <div className="space-y-2">
+            {pendingMatchRequests.map((m) => (
+              <div key={m.id} className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-xl border border-amber-200 bg-white p-2.5 shadow-2xs">
+                <Link to={`/matches/${m.id}`} className="flex items-center gap-2.5 min-w-0 flex-1">
+                  <TeamLogo team={m.homeTeam} size={34} />
+                  <div className="min-w-0">
+                    <div className="text-xs sm:text-sm font-bold text-slate-900 truncate">
+                      {m.homeTeam?.name} <span className="text-slate-400 font-normal">wants to play</span> {m.awayTeam?.name}
+                    </div>
+                    <div className="text-[10.5px] text-slate-500 truncate">
+                      {m.format} · {m.overs} overs{m.venue ? ` · ${m.venue}` : ''}
+                    </div>
+                  </div>
+                </Link>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    disabled={reqBusyId === m.id}
+                    onClick={() => respondMatchRequest(m.id, 'accepted')}
+                    className="btn btn-green flex-1 sm:flex-none text-xs !py-1.5 !px-3 font-bold"
+                  >
+                    <Check className="h-3.5 w-3.5" /> Accept
+                  </button>
+                  <button
+                    type="button"
+                    disabled={reqBusyId === m.id}
+                    onClick={() => respondMatchRequest(m.id, 'declined')}
+                    className="btn btn-outline flex-1 sm:flex-none text-xs !py-1.5 !px-3 text-red-600 hover:bg-red-50 hover:border-red-200 font-bold"
+                  >
+                    <X className="h-3.5 w-3.5" /> Decline
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
       {/* 🛡️ My Team Showcase Banner */}
       {myTeam ? (
         <section className="rounded-2xl bg-gradient-to-br from-navy-950 via-navy-900 to-navy-850 p-3.5 sm:p-4 text-white shadow-md border border-navy-700/60 relative overflow-hidden">
@@ -585,7 +655,7 @@ export default function Dashboard() {
       {isAdmin ? (
         <AdminDashboardView data={data} user={user} t={t} myTeam={myTeam} />
       ) : (
-        <UserHomeView data={data} user={user} myTeam={myTeam} t={t} isViewer={isViewer} />
+        <UserHomeView data={data} user={user} myTeam={myTeam} t={t} isViewer={isViewer} reload={reload} />
       )}
     </div>
   );

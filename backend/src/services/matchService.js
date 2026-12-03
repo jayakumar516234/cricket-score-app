@@ -202,6 +202,17 @@ export async function buildView(match, user) {
   const plain = match.toObject();
   const xiOut = (list) => list.map((p) => ({ id: sid(p.player), name: p.name, role: p.role, jerseyNumber: p.jerseyNumber, guest: !!p.guest }));
   const teamDoc = (id) => teams.find((x) => sid(x._id) === sid(id));
+  const awayTeamDoc = teamDoc(match.awayTeam);
+  const canRespondApproval = Boolean(
+    match.status === 'pending' &&
+    user &&
+    user.role !== 'viewer' &&
+    (
+      user.role === 'superadmin' ||
+      user.role === 'admin' ||
+      (awayTeamDoc?.createdBy && String(awayTeamDoc.createdBy) === String(user._id) && String(match.createdBy) !== String(user._id))
+    )
+  );
   return {
     match: {
       id: sid(match._id),
@@ -211,6 +222,8 @@ export async function buildView(match, user) {
       date: match.date,
       venue: match.venue,
       status: match.status,
+      approvalStatus: match.approvalStatus || 'none',
+      approvalRespondedAt: match.approvalRespondedAt || null,
       fixedXI: effectiveFixedXI,
       openSquadEnabled,
       tournament: match.tournament ? sid(match.tournament) : null,
@@ -231,7 +244,8 @@ export async function buildView(match, user) {
     },
     innings: views,
     scorecard: scorecard ? { innings: scorecard.innings, result: scorecard.result, playerOfMatch: scorecard.playerOfMatch } : null,
-    canManage: canManageMatch(user, match, teamDoc(match.homeTeam), teamDoc(match.awayTeam)),
+    canManage: canManageMatch(user, match, teamDoc(match.homeTeam), awayTeamDoc),
+    canRespondApproval,
     // true when the signed-in user owns that team, so new players can be saved into it
     canEditTeams: { home: !!teamDoc(match.homeTeam) && canManageTeam(user, teamDoc(match.homeTeam)), away: !!teamDoc(match.awayTeam) && canManageTeam(user, teamDoc(match.awayTeam)) },
   };

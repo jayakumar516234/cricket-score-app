@@ -146,6 +146,7 @@ router.get('/stats', requireAuth, wrap(async (req, res) => {
     completedUserMatches,
     liveMatches,
     conns,
+    pendingMatchDocs,
   ] = await Promise.all([
     Player.countDocuments({ team: targetTeamId }).lean(),
     Match.find(teamMatchFilter).sort({ createdAt: -1 }).limit(5).lean(),
@@ -159,6 +160,15 @@ router.get('/stats', requireAuth, wrap(async (req, res) => {
       .sort({ updatedAt: -1 })
       .limit(6)
       .lean(),
+    isView
+      ? Promise.resolve([])
+      : Match.find({
+          status: 'pending',
+          awayTeam: targetTeamId,
+          createdBy: { $ne: req.user._id },
+        })
+          .sort({ createdAt: -1 })
+          .lean(),
   ]);
 
   // Compute team record
@@ -182,7 +192,7 @@ router.get('/stats', requireAuth, wrap(async (req, res) => {
     matchSet.push(liveMatchDoc);
   }
 
-  const allTeamIds = [...new Set(matchSet.flatMap((m) => [m.homeTeam, m.awayTeam]).map(sid))];
+  const allTeamIds = [...new Set([...matchSet, ...pendingMatchDocs].flatMap((m) => [m.homeTeam, m.awayTeam]).map(sid))];
   const allMatchIds = matchSet.map((m) => m._id);
 
   const [teamDocs, inningsDocs] = await Promise.all([
@@ -207,6 +217,18 @@ router.get('/stats', requireAuth, wrap(async (req, res) => {
 
   const recentMatches = recentMatchDocs.map(formatMatch);
   const formattedLiveMatch = liveMatchDoc ? formatMatch(liveMatchDoc) : null;
+  const pendingMatchRequests = pendingMatchDocs.map((m) => ({
+    id: sid(m._id),
+    name: m.name,
+    format: m.format,
+    overs: m.overs,
+    date: m.date,
+    venue: m.venue,
+    status: m.status,
+    createdAt: m.createdAt,
+    homeTeam: tm[sid(m.homeTeam)] || { id: sid(m.homeTeam), name: 'Opponent' },
+    awayTeam: tm[sid(m.awayTeam)] || { id: sid(m.awayTeam), name: myTeam?.name || 'Your Team' },
+  }));
 
   // Opponents list from connections
   const recentOpponents = conns
@@ -234,6 +256,7 @@ router.get('/stats', requireAuth, wrap(async (req, res) => {
       completed: completedUserMatches.length,
     },
     recentMatches,
+    pendingMatchRequests,
     activeLiveMatch: formattedLiveMatch,
     myTeamRecord: userTeamRecord,
     recentOpponents,

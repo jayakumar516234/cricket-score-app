@@ -49,9 +49,15 @@ export default function Layout() {
   const { data: notifData } = useFetch(user && !isViewer ? '/teams/pending-requests-count' : null, { poll: 20000 });
   const pendingCount = notifData?.count || 0;
 
+  // Poll for incoming match requests from registered opponents
+  const { data: matchNotifData } = useFetch(user && !isViewer ? '/matches/pending-requests-count' : null, { poll: 15000 });
+  const pendingMatchCount = matchNotifData?.count || 0;
+
   // Poll for pending tournament join requests (organizer only)
   const { data: trnNotifData } = useFetch(user && (isAdmin || user?.role === 'user') ? '/tournaments/pending-join-count' : null, { poll: 25000 });
   const pendingTrnCount = trnNotifData?.count || 0;
+
+  const totalPendingNotifs = pendingCount + pendingMatchCount + pendingTrnCount;
 
   // Poll for global feature flags (e.g. tournamentsEnabled, offlineModeEnabled)
   const { data: featData } = useFetch('/config/features/public', { poll: 30000 });
@@ -162,6 +168,11 @@ export default function Layout() {
                   {pendingCount}
                 </span>
               )}
+              {key === 'matches' && pendingMatchCount > 0 && (
+                <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-amber-500 px-1.5 text-[10px] font-black text-white shadow-xs animate-pulse">
+                  {pendingMatchCount}
+                </span>
+              )}
               {key === 'tournaments' && pendingTrnCount > 0 && (
                 <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-amber-500 px-1.5 text-[10px] font-black text-white shadow-xs animate-pulse">
                   {pendingTrnCount}
@@ -265,23 +276,29 @@ export default function Layout() {
           <div className="ml-auto flex items-center gap-2">
             {!isViewer && (
               <Link
-                to={pendingTrnCount > 0 && pendingCount === 0 ? "/tournaments" : "/teams?tab=opponents"}
+                to={
+                  pendingMatchCount > 0 && pendingCount === 0
+                    ? '/matches'
+                    : pendingTrnCount > 0 && pendingCount === 0 && pendingMatchCount === 0
+                    ? '/tournaments'
+                    : '/teams?tab=opponents'
+                }
                 className={`relative flex h-8 w-8 items-center justify-center rounded-xl border transition shadow-2xs ${
-                  (pendingCount + pendingTrnCount) > 0
+                  totalPendingNotifs > 0
                     ? 'bg-amber-500/20 border-amber-500/40 text-amber-300 hover:bg-amber-500/30'
                     : 'bg-navy-900/80 border-navy-700/60 text-slate-300 hover:bg-navy-800 hover:text-white'
                 }`}
                 title={
-                  (pendingCount + pendingTrnCount) > 0
-                    ? `${pendingCount + pendingTrnCount} Notification(s) waiting!`
+                  totalPendingNotifs > 0
+                    ? `${totalPendingNotifs} Notification(s) waiting!`
                     : 'Notifications'
                 }
                 aria-label="Notifications"
               >
-                <Bell className={`h-4 w-4 ${(pendingCount + pendingTrnCount) > 0 ? 'text-amber-400 animate-pulse' : ''}`} />
-                {(pendingCount + pendingTrnCount) > 0 && (
+                <Bell className={`h-4 w-4 ${totalPendingNotifs > 0 ? 'text-amber-400 animate-pulse' : ''}`} />
+                {totalPendingNotifs > 0 && (
                   <span className="absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-red-500 px-1 text-[9px] font-black text-white shadow-xs animate-bounce">
-                    {pendingCount + pendingTrnCount}
+                    {totalPendingNotifs}
                   </span>
                 )}
               </Link>
@@ -358,6 +375,11 @@ export default function Layout() {
                     {to === '/teams' && pendingCount > 0 && (
                       <span className="absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-red-500 px-1 text-[9px] font-black text-white shadow-xs animate-bounce">
                         {pendingCount}
+                      </span>
+                    )}
+                    {to === '/matches' && pendingMatchCount > 0 && (
+                      <span className="absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-500 px-1 text-[9px] font-black text-white shadow-xs animate-bounce">
+                        {pendingMatchCount}
                       </span>
                     )}
                     {isActive && (

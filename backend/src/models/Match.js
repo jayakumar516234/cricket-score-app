@@ -30,7 +30,10 @@ const matchSchema = new Schema(
     xi: { home: [xiEntry], away: [xiEntry] },
     fixedXI: { type: Boolean, default: true }, // true = only selected 11 play; false = any squad player up to 25 can bat & bowl
     tieBreaker: { type: String, enum: ['tie', 'manual'], default: 'tie' },
-    status: { type: String, enum: ['scheduled', 'live', 'completed', 'abandoned'], default: 'scheduled', index: true },
+    status: { type: String, enum: ['pending', 'scheduled', 'live', 'completed', 'abandoned', 'declined'], default: 'scheduled', index: true },
+    approvalStatus: { type: String, enum: ['none', 'pending', 'accepted', 'declined'], default: 'none' },
+    approvalRespondedAt: Date,
+    approvalRespondedBy: { type: Schema.Types.ObjectId, ref: 'User' },
     currentInnings: { type: Number, default: 0 },
     result: {
       winner: { type: Schema.Types.ObjectId, ref: 'Team' },

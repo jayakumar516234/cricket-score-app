@@ -15,6 +15,7 @@ import {
   Clock,
   Sparkles,
   WifiOff,
+  X,
 } from 'lucide-react';
 import { api, qs } from '../api.js';
 import { useFetch } from '../useFetch.js';
@@ -89,6 +90,7 @@ export default function Matches() {
   const [page, setPage] = useState(1);
   const [del, setDel] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [respondBusyId, setRespondBusyId] = useState(null);
   const [actionError, setActionError] = useState('');
   const [copiedId, setCopiedId] = useState(null);
   const [offlineTick, setOfflineTick] = useState(0);
@@ -155,6 +157,19 @@ export default function Matches() {
       setActionError(e.message);
     } finally {
       setBusy(false);
+    }
+  };
+
+  const respondMatchRequest = async (matchId, nextStatus) => {
+    setRespondBusyId(matchId);
+    setActionError('');
+    try {
+      await api(`/matches/${matchId}/respond`, { method: 'POST', body: { status: nextStatus } });
+      reload();
+    } catch (e) {
+      setActionError(e.message || 'Failed to respond to match request');
+    } finally {
+      setRespondBusyId(null);
     }
   };
 
@@ -288,8 +303,9 @@ export default function Matches() {
             options={[
               { value: '', label: 'All statuses' },
               { value: 'live', label: 'Live' },
-              { value: 'scheduled', label: 'Scheduled' },
+              { value: 'scheduled', label: 'Upcoming / Scheduled' },
               { value: 'completed', label: 'Completed' },
+              { value: 'declined', label: 'Opponent Declined' },
               { value: 'abandoned', label: 'Abandoned' },
             ]}
             placeholder="All statuses"
@@ -300,6 +316,54 @@ export default function Matches() {
       <div className="empty:hidden">
         {actionError && <ErrorBox message={actionError} />}
       </div>
+
+      {/* ─── Incoming Match Requests Alert ─── */}
+      {(data?.pendingRequests?.length ?? 0) > 0 && (
+        <section className="rounded-2xl border-2 border-amber-300 bg-amber-50/90 p-3 sm:p-3.5 shadow-xs space-y-2">
+          <div className="flex items-center gap-2 text-amber-950 font-extrabold text-xs sm:text-sm">
+            <Clock className="h-4 w-4 text-amber-600 shrink-0 animate-pulse" />
+            <span>Incoming Match Requests ({data.pendingRequests.length})</span>
+          </div>
+          <p className="text-[11px] text-amber-800">
+            An opponent team has invited your team to a match. Accept to confirm or decline the match request.
+          </p>
+          <div className="space-y-2">
+            {data.pendingRequests.map((req) => (
+              <div key={req.id} className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-xl border border-amber-200 bg-white p-2.5 shadow-2xs">
+                <Link to={`/matches/${req.id}`} className="flex items-center gap-2.5 min-w-0 flex-1">
+                  <TeamLogo team={req.homeTeam} size={34} />
+                  <div className="min-w-0">
+                    <div className="text-xs sm:text-sm font-bold text-slate-900 truncate">
+                      {req.homeTeam?.name} vs {req.awayTeam?.name}
+                    </div>
+                    <div className="text-[10.5px] text-slate-500 truncate">
+                      {req.format} · {req.overs} overs{req.venue ? ` · ${req.venue}` : ''}
+                    </div>
+                  </div>
+                </Link>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    disabled={respondBusyId === req.id}
+                    onClick={() => respondMatchRequest(req.id, 'accepted')}
+                    className="btn btn-green flex-1 sm:flex-none text-xs !py-1.5 !px-3 font-bold"
+                  >
+                    <Check className="h-3.5 w-3.5" /> Accept
+                  </button>
+                  <button
+                    type="button"
+                    disabled={respondBusyId === req.id}
+                    onClick={() => respondMatchRequest(req.id, 'declined')}
+                    className="btn btn-outline flex-1 sm:flex-none text-xs !py-1.5 !px-3 text-red-600 hover:bg-red-50 hover:border-red-200 font-bold"
+                  >
+                    <X className="h-3.5 w-3.5" /> Decline
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* ─── Matches List ─── */}
       {loading && !data && combinedItems.length === 0 ? (
@@ -343,11 +407,17 @@ export default function Matches() {
             {combinedItems.map((m) => {
               const isLive = m.status === 'live';
               const isCompleted = m.status === 'completed';
+              const isPending = m.status === 'pending';
+              const isDeclined = m.status === 'declined';
               const isScheduled = m.status === 'scheduled';
               const isAbandoned = m.status === 'abandoned';
 
               const borderAccent = isLive
                 ? 'border-2 border-amber-400/90 bg-gradient-to-r from-amber-50/50 via-white to-white shadow-xs'
+                : isPending
+                ? 'border-2 border-amber-300/80 bg-amber-50/30 hover:border-amber-400 shadow-2xs'
+                : isDeclined
+                ? 'border border-rose-200 bg-rose-50/30 shadow-2xs'
                 : isCompleted
                 ? 'border border-slate-200/90 bg-white hover:border-emerald-300 shadow-2xs'
                 : isAbandoned
@@ -427,6 +497,45 @@ export default function Matches() {
                               <FileText className="h-4 w-4 text-rose-600" />
                               <span>Scorecard & PDF</span>
                             </button>
+                          )}
+
+                          {/* Pending Opponent Approval actions */}
+                          {isPending && m.canRespondApproval && (
+                            <>
+                              <button
+                                type="button"
+                                disabled={respondBusyId === m.id}
+                                onClick={() => respondMatchRequest(m.id, 'accepted')}
+                                className="btn btn-green min-h-[38px] text-xs sm:text-sm !py-1.5 !px-3.5 font-bold rounded-xl"
+                              >
+                                <Check className="h-3.5 w-3.5" /> Accept
+                              </button>
+                              <button
+                                type="button"
+                                disabled={respondBusyId === m.id}
+                                onClick={() => respondMatchRequest(m.id, 'declined')}
+                                className="btn btn-outline min-h-[38px] text-xs sm:text-sm !py-1.5 !px-3.5 font-bold text-red-600 border-red-200 hover:bg-red-50 rounded-xl"
+                              >
+                                <X className="h-3.5 w-3.5" /> Decline
+                              </button>
+                            </>
+                          )}
+                          {isPending && !m.canRespondApproval && (
+                            <Link
+                              to={`/matches/${m.id}`}
+                              className="inline-flex items-center gap-1.5 rounded-xl bg-amber-100/80 border border-amber-300 px-3 py-2 text-xs font-bold text-amber-900"
+                            >
+                              <Clock className="h-3.5 w-3.5 text-amber-700" />
+                              <span>Waiting for {m.awayTeam?.name || 'Opponent'}</span>
+                            </Link>
+                          )}
+
+                          {/* Declined status note */}
+                          {isDeclined && (
+                            <span className="inline-flex items-center gap-1.5 rounded-xl bg-rose-100/80 border border-rose-200 px-3 py-2 text-xs font-bold text-rose-800">
+                              <X className="h-3.5 w-3.5 text-rose-600" />
+                              <span>Opponent declined the match</span>
+                            </span>
                           )}
 
                           {/* Scheduled Match action */}

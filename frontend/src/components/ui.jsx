@@ -747,11 +747,23 @@ const STATUS_CONFIGS = {
     pulse: false,
     label: 'COMPLETED',
   },
+  pending: {
+    className: 'bg-amber-500/15 text-amber-800 border border-amber-400/50 shadow-xs',
+    dot: 'bg-amber-500',
+    pulse: false,
+    label: 'UPCOMING · PENDING',
+  },
   scheduled: {
     className: 'bg-blue-500/10 text-blue-700 border border-blue-500/30 shadow-xs',
     dot: 'bg-blue-600',
     pulse: false,
     label: 'UPCOMING',
+  },
+  declined: {
+    className: 'bg-rose-500/10 text-rose-700 border border-rose-300 shadow-xs',
+    dot: 'bg-rose-600',
+    pulse: false,
+    label: 'OPPONENT DECLINED',
   },
   abandoned: {
     className: 'bg-slate-500/10 text-slate-600 border border-slate-300',
