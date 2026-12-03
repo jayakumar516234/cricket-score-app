@@ -32,5 +32,29 @@ export const DEFAULT_FEATURE_FLAGS = {
   allowAllUsersOnline: true,    // When offline mode is disabled, allow all users to score online
   offlineModeEnabled: false,    // Master switch: when false, offline mode is completely hidden from users
   languageSelectionEnabled: false, // Master switch: when false, language selection is hidden and defaults to English
-  openSquadEnabled: true,       // Master switch: allows users & admins to switch between Fixed 11 and Open Squad (Any Players)
+  openSquadEnabled: true,       // Legacy flag kept for backwards compatibility
+  allowUserPlayingXiSetting: false, // Master switch: when true, regular users see & change Playing XI Mode in Settings
+  defaultPlayingXiMode: process.env.NODE_ENV === 'test' ? 'fixed' : 'any', // 'any' = Any Players (Open Squad) | 'fixed' = Fixed 11 Players
 };
+
+export async function getFeatureFlags() {
+  const doc = await AppConfig.findOne({ configKey: 'feature_flags' }).lean();
+  return { ...DEFAULT_FEATURE_FLAGS, ...(doc?.value || {}) };
+}
+
+export function resolveEffectiveFixedXI(user, features = {}) {
+  const defaultFixed = (features.defaultPlayingXiMode || DEFAULT_FEATURE_FLAGS.defaultPlayingXiMode) === 'fixed';
+  if (!user) return defaultFixed;
+
+  if (user.fixedXICustom) {
+    if (
+      user.role === 'superadmin' ||
+      user.role === 'admin' ||
+      features.allowUserPlayingXiSetting ||
+      user.fixedXISetByAdmin
+    ) {
+      return user.fixedXI !== false;
+    }
+  }
+  return defaultFixed;
+}

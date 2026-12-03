@@ -2,9 +2,10 @@ import { Innings } from '../models/Innings.js';
 import { Delivery } from '../models/Delivery.js';
 import { Team } from '../models/Team.js';
 import { Player } from '../models/Player.js';
+import { User } from '../models/User.js';
 import { Tournament } from '../models/Tournament.js';
 import { Scorecard } from '../models/Scorecard.js';
-import { AppConfig, DEFAULT_FEATURE_FLAGS } from '../models/AppConfig.js';
+import { AppConfig, DEFAULT_FEATURE_FLAGS, getFeatureFlags, resolveEffectiveFixedXI } from '../models/AppConfig.js';
 import { computeInnings } from '../engine/scoring.js';
 import { canManageMatch, canManageTeam } from '../utils/permissions.js';
 
@@ -178,17 +179,23 @@ export async function buildView(match, user) {
       : (match.name?.includes(' vs ') ? match.name.split(' vs ')[0]?.trim() : 'Home Team');
     return { id: sid(id), name: parsedName || 'Opponent', logo: '', isGuest: isAway };
   };
-  const [resolvedXI, cfgDoc] = await Promise.all([
+  const [resolvedXI, features] = await Promise.all([
     resolveMatchXI(match),
-    AppConfig.findOne({ configKey: 'feature_flags' }).lean(),
+    getFeatureFlags(),
   ]);
-  const features = { ...DEFAULT_FEATURE_FLAGS, ...(cfgDoc?.value || {}) };
-  const openSquadEnabled = features.openSquadEnabled !== false;
-  const effectiveFixedXI = !openSquadEnabled
-    ? true
-    : match.status === 'scheduled' && user && String(match.createdBy) === String(user._id)
-    ? user.fixedXI !== false
-    : match.fixedXI !== false;
+  let effectiveFixedXI;
+  if (match.status === 'scheduled' || match.status === 'pending') {
+    if (user && String(match.createdBy) === String(user._id)) {
+      effectiveFixedXI = resolveEffectiveFixedXI(user, features);
+    } else if (match.createdBy) {
+      const creator = await User.findById(match.createdBy).select('role fixedXI fixedXICustom fixedXISetByAdmin').lean();
+      effectiveFixedXI = resolveEffectiveFixedXI(creator, features);
+    } else {
+      effectiveFixedXI = (features.defaultPlayingXiMode || DEFAULT_FEATURE_FLAGS.defaultPlayingXiMode) === 'fixed';
+    }
+  } else {
+    effectiveFixedXI = match.fixedXI !== false;
+  }
 
   const names = playerNames(match, resolvedXI);
   const innings = await Innings.find({ match: match._id }).sort({ number: 1 });
@@ -225,6 +232,7 @@ export async function buildView(match, user) {
       approvalStatus: match.approvalStatus || 'none',
       approvalRespondedAt: match.approvalRespondedAt || null,
       fixedXI: effectiveFixedXI,
+      allowUserPlayingXiSetting: Boolean(features.allowUserPlayingXiSetting),
       openSquadEnabled,
       tournament: match.tournament ? sid(match.tournament) : null,
       tournamentName: tournamentDoc?.name || null,

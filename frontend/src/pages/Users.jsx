@@ -6,7 +6,7 @@ import { useFetch } from '../useFetch.js';
 import { Link, useNavigate } from 'react-router-dom';
 import { ConfirmDialog, DropdownSelect, Empty, ErrorBox, Field, Modal, Pagination, Spinner, SkeletonList, SkeletonUsersPage, fmtDate } from '../components/ui.jsx';
 
-const blank = { name: '', username: '', phone: '', password: '', role: 'user', fixedXI: true, viewTeam: '', assignTeam: '', active: true };
+const blank = { name: '', username: '', phone: '', password: '', role: 'user', fixedXI: null, viewTeam: '', assignTeam: '', active: true };
 
 function timeAgo(date) {
   if (!date) return 'Never';
@@ -82,7 +82,7 @@ export default function UsersPage() {
         username: form.username.trim().toLowerCase(),
         phone: cleanPhone,
         role: form.role,
-        ...(form.role !== 'viewer' ? { fixedXI: form.fixedXI !== false } : {}),
+        ...(form.role !== 'viewer' ? { fixedXI: form.fixedXI === undefined ? null : form.fixedXI } : {}),
         viewTeam: form.role === 'viewer' ? form.viewTeam : null,
         assignTeam: (form.role === 'user' || form.role === 'teamadmin') && form.assignTeam ? form.assignTeam : null,
         ...(form.password ? { password: form.password } : {}),
@@ -349,7 +349,7 @@ export default function UsersPage() {
                             username: u.username || '',
                             phone: u.phone || '',
                             role: u.role || 'user',
-                            fixedXI: u.fixedXI !== false,
+                            fixedXI: u.fixedXICustom ? (u.fixedXIRaw ?? u.fixedXI) : null,
                             viewTeam: u.viewTeam || '',
                             assignTeam: u.teams?.[0]?.id || '',
                             password: '',
@@ -520,7 +520,7 @@ export default function UsersPage() {
                                   username: u.username || '',
                                   phone: u.phone || '',
                                   role: u.role || 'user',
-                                  fixedXI: u.fixedXI !== false,
+                                  fixedXI: u.fixedXICustom ? (u.fixedXIRaw ?? u.fixedXI) : null,
                                   viewTeam: u.viewTeam || '',
                                   assignTeam: u.teams?.[0]?.id || '',
                                   password: '',
@@ -677,25 +677,34 @@ export default function UsersPage() {
             </Field>
 
             {form.role !== 'viewer' && (
-              <Field label="Playing XI Mode" hint="Control whether user must lock 11 players or can play with any squad player (up to 25)">
+              <Field label="Playing XI Mode" hint="Default follows Super Admin global setting, or override for this user">
                 <div className="flex items-center gap-1.5 rounded-xl bg-slate-100 p-1">
                   <button
                     type="button"
-                    onClick={() => setForm({ ...form, fixedXI: true })}
-                    className={`flex-1 rounded-lg py-1.5 px-2.5 text-xs font-bold transition ${
-                      form.fixedXI !== false ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                    onClick={() => setForm({ ...form, fixedXI: null })}
+                    className={`flex-1 rounded-lg py-1.5 px-2 text-xs font-bold transition ${
+                      form.fixedXI === null || form.fixedXI === undefined ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
                     }`}
                   >
-                    Fixed 11 Players
+                    App Default
                   </button>
                   <button
                     type="button"
                     onClick={() => setForm({ ...form, fixedXI: false })}
-                    className={`flex-1 rounded-lg py-1.5 px-2.5 text-xs font-bold transition ${
+                    className={`flex-1 rounded-lg py-1.5 px-2 text-xs font-bold transition ${
                       form.fixedXI === false ? 'bg-emerald-600 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'
                     }`}
                   >
-                    Any Players (Open Squad)
+                    Any Players
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setForm({ ...form, fixedXI: true })}
+                    className={`flex-1 rounded-lg py-1.5 px-2 text-xs font-bold transition ${
+                      form.fixedXI === true ? 'bg-blue-600 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    Fixed 11
                   </button>
                 </div>
               </Field>

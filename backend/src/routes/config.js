@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { requireAuth, requireRole } from '../middleware/auth.js';
 import { wrap } from '../utils/http.js';
-import { AppConfig, DEFAULT_MENU_VISIBILITY, ALL_MENU_KEYS, DEFAULT_FEATURE_FLAGS } from '../models/AppConfig.js';
+import { AppConfig, DEFAULT_MENU_VISIBILITY, ALL_MENU_KEYS, DEFAULT_FEATURE_FLAGS, getFeatureFlags } from '../models/AppConfig.js';
 import { audit } from '../utils/audit.js';
 
 const router = Router();
@@ -58,15 +58,27 @@ router.get('/menu-visibility/public', requireAuth, wrap(async (req, res) => {
 
 // GET /api/config/features — get feature flags (Super Admin)
 router.get('/features', requireAuth, requireRole('superadmin'), wrap(async (req, res) => {
-  const doc = await AppConfig.findOne({ configKey: 'feature_flags' }).lean();
-  const features = { ...DEFAULT_FEATURE_FLAGS, ...(doc?.value || {}) };
+  const features = await getFeatureFlags();
   res.json({ features });
 }));
 
 // PUT /api/config/features — update feature flags (Super Admin only)
 router.put('/features', requireAuth, requireRole('superadmin'), wrap(async (req, res) => {
-  const { liveMatchEnabled, liveChatEnabled, tournamentsEnabled, allowAllUsersOnline, offlineModeEnabled, languageSelectionEnabled, openSquadEnabled } = req.body;
-  const current = (await AppConfig.findOne({ configKey: 'feature_flags' }).lean())?.value || DEFAULT_FEATURE_FLAGS;
+  const {
+    liveMatchEnabled,
+    liveChatEnabled,
+    tournamentsEnabled,
+    allowAllUsersOnline,
+    offlineModeEnabled,
+    languageSelectionEnabled,
+    openSquadEnabled,
+    allowUserPlayingXiSetting,
+    defaultPlayingXiMode,
+  } = req.body;
+  const current = await getFeatureFlags();
+  const nextDefaultMode = defaultPlayingXiMode === 'fixed' || defaultPlayingXiMode === 'any'
+    ? defaultPlayingXiMode
+    : current.defaultPlayingXiMode;
   const updated = {
     liveMatchEnabled: typeof liveMatchEnabled === 'boolean' ? liveMatchEnabled : current.liveMatchEnabled,
     liveChatEnabled: typeof liveChatEnabled === 'boolean' ? liveChatEnabled : current.liveChatEnabled,
@@ -75,6 +87,8 @@ router.put('/features', requireAuth, requireRole('superadmin'), wrap(async (req,
     offlineModeEnabled: typeof offlineModeEnabled === 'boolean' ? offlineModeEnabled : (current.offlineModeEnabled ?? false),
     languageSelectionEnabled: typeof languageSelectionEnabled === 'boolean' ? languageSelectionEnabled : (current.languageSelectionEnabled ?? false),
     openSquadEnabled: typeof openSquadEnabled === 'boolean' ? openSquadEnabled : (current.openSquadEnabled ?? true),
+    allowUserPlayingXiSetting: typeof allowUserPlayingXiSetting === 'boolean' ? allowUserPlayingXiSetting : (current.allowUserPlayingXiSetting ?? false),
+    defaultPlayingXiMode: nextDefaultMode,
   };
   await AppConfig.findOneAndUpdate(
     { configKey: 'feature_flags' },
@@ -87,8 +101,7 @@ router.put('/features', requireAuth, requireRole('superadmin'), wrap(async (req,
 
 // GET /api/config/features/public — any user or spectator (no login required)
 router.get('/features/public', wrap(async (req, res) => {
-  const doc = await AppConfig.findOne({ configKey: 'feature_flags' }).lean();
-  const features = { ...DEFAULT_FEATURE_FLAGS, ...(doc?.value || {}) };
+  const features = await getFeatureFlags();
   res.json({ features });
 }));
 

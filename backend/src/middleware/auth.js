@@ -1,6 +1,7 @@
 import jwt from 'jsonwebtoken';
 import { config } from '../config.js';
 import { User } from '../models/User.js';
+import { resolveEffectiveFixedXI } from '../models/AppConfig.js';
 import { HttpError, wrap } from '../utils/http.js';
 
 export const signToken = (user, sessionToken) => {
@@ -80,7 +81,7 @@ export const requireRole = (...roles) => (req, _res, next) => {
   next();
 };
 
-export const publicUser = (u) => {
+export const publicUser = (u, features = {}) => {
   const lastActive = u.lastActiveAt ? new Date(u.lastActiveAt) : null;
   // Consider user "online" if active within the last 5 minutes
   const isOnline = !!lastActive && (Date.now() - lastActive.getTime() < 5 * 60 * 1000);
@@ -92,7 +93,9 @@ export const publicUser = (u) => {
     email: u.email || null,
     role: u.role,
     active: u.active,
-    fixedXI: u.fixedXI !== false,
+    fixedXI: resolveEffectiveFixedXI(u, features),
+    fixedXICustom: Boolean(u.fixedXICustom),
+    fixedXIRaw: u.fixedXI === null || u.fixedXI === undefined ? null : Boolean(u.fixedXI),
     viewTeam: u.viewTeam ? String(u.viewTeam) : null,
     tournamentId: u.tournamentId ? String(u.tournamentId) : null,
     lastActiveAt: u.lastActiveAt || null,

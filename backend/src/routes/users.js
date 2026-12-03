@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { User } from '../models/User.js';
 import { Team } from '../models/Team.js';
 import { Match } from '../models/Match.js';
+import { getFeatureFlags } from '../models/AppConfig.js';
 import { requireAuth, requireRole, publicUser, signImpersonationToken } from '../middleware/auth.js';
 import { HttpError, parse, wrap, escapeRegex, pageParams } from '../utils/http.js';
 import { audit } from '../utils/audit.js';
@@ -17,7 +18,7 @@ router.use(requireAuth, requireRole('superadmin', 'admin'));
 const createSchema = z.object({
   ...signupFields,
   role: z.enum(['admin', 'teamadmin', 'user', 'viewer']).optional().default('user'),
-  fixedXI: z.boolean().optional(),
+  fixedXI: z.boolean().nullable().optional(),
   viewTeam: z.string().optional().nullable(),
   assignTeam: z.string().optional().nullable(),
 });
@@ -29,7 +30,7 @@ const updateSchema = z.object({
   password: signupFields.password.optional(),
   role: z.enum(['admin', 'teamadmin', 'user', 'viewer']).optional(),
   active: z.boolean().optional(),
-  fixedXI: z.boolean().optional(),
+  fixedXI: z.boolean().nullable().optional(),
   viewTeam: z.string().optional().nullable(),
   assignTeam: z.string().optional().nullable(),
 });
@@ -63,10 +64,11 @@ router.get('/', wrap(async (req, res) => {
     filter.lastActiveAt = { $gte: new Date(Date.now() - 5 * 60 * 1000) };
   }
   const fiveMinAgo = new Date(Date.now() - 5 * 60 * 1000);
-  const [items, total, onlineTotal] = await Promise.all([
+  const [items, total, onlineTotal, features] = await Promise.all([
     User.find(filter).sort({ lastActiveAt: -1, createdAt: -1 }).skip(skip).limit(limit),
     User.countDocuments(filter),
     User.countDocuments({ lastActiveAt: { $gte: fiveMinAgo } }),
+    getFeatureFlags(),
   ]);
   const ids = items.map((u) => u._id);
   const owned = await Team.find({ createdBy: { $in: ids } }).select('name createdBy').sort({ name: 1 });
@@ -76,7 +78,7 @@ router.get('/', wrap(async (req, res) => {
   const vm = Object.fromEntries(viewTeams.map((t) => [String(t._id), { id: String(t._id), name: t.name, code: t.code }]));
   res.json({
     items: items.map((u) => ({
-      ...publicUser(u),
+      ...publicUser(u, features),
       teams: byOwner[String(u._id)] || [],
       teamCount: (byOwner[String(u._id)] || []).length,
       viewTeamInfo: u.viewTeam ? vm[String(u.viewTeam)] || null : null,
@@ -94,13 +96,16 @@ router.post('/', wrap(async (req, res) => {
     throw new HttpError(403, 'Only Super Admin can create Admin accounts');
   }
   await assertUnique(data);
+  const hasCustomXi = typeof data.fixedXI === 'boolean';
   const user = await User.create({
     name: data.name,
     username: data.username,
     phone: data.phone,
     passwordHash: await bcrypt.hash(data.password, 10),
     role: data.role || 'user',
-    fixedXI: typeof data.fixedXI === 'boolean' ? data.fixedXI : true,
+    fixedXI: hasCustomXi ? data.fixedXI : null,
+    fixedXICustom: hasCustomXi,
+    fixedXISetByAdmin: hasCustomXi,
     viewTeam: data.role === 'viewer' && data.viewTeam ? data.viewTeam : null,
   });
 
@@ -114,8 +119,9 @@ router.post('/', wrap(async (req, res) => {
     });
   }
 
+  const features = await getFeatureFlags();
   await audit(req.user, 'user.create', 'User', user._id, { username: user.username, phone: user.phone, role: user.role });
-  res.status(201).json({ user: publicUser(user) });
+  res.status(201).json({ user: publicUser(user, features) });
 }));
 
 router.put('/:id', wrap(async (req, res) => {
@@ -140,15 +146,27 @@ router.put('/:id', wrap(async (req, res) => {
   if (data.name !== undefined) user.name = data.name;
   if (data.role !== undefined) user.role = data.role;
   if (data.active !== undefined) user.active = data.active;
-  if (typeof data.fixedXI === 'boolean') user.fixedXI = data.fixedXI;
+  if (data.fixedXI === null) {
+    user.fixedXI = null;
+    user.fixedXICustom = false;
+    user.fixedXISetByAdmin = false;
+  } else if (typeof data.fixedXI === 'boolean') {
+    user.fixedXI = data.fixedXI;
+    user.fixedXICustom = true;
+    user.fixedXISetByAdmin = true;
+  }
   if (data.password) user.passwordHash = await bcrypt.hash(data.password, 10);
   if (data.viewTeam !== undefined) {
     user.viewTeam = data.viewTeam || null;
   }
   await user.save();
 
-  if (typeof data.fixedXI === 'boolean') {
-    await Match.updateMany({ createdBy: user._id, status: 'scheduled' }, { $set: { fixedXI: data.fixedXI } });
+  const features = await getFeatureFlags();
+  if (data.fixedXI !== undefined) {
+    const effFixed = user.fixedXICustom
+      ? user.fixedXI !== false
+      : (features.defaultPlayingXiMode || 'any') === 'fixed';
+    await Match.updateMany({ createdBy: user._id, status: 'scheduled' }, { $set: { fixedXI: effFixed } });
   }
 
   if (data.assignTeam && (user.role === 'user' || user.role === 'teamadmin')) {
@@ -161,7 +179,7 @@ router.put('/:id', wrap(async (req, res) => {
 
   const { password, ...safe } = data;
   await audit(req.user, 'user.update', 'User', user._id, { ...safe, passwordChanged: !!password });
-  res.json({ user: publicUser(user) });
+  res.json({ user: publicUser(user, features) });
 }));
 
 // Super Admin only: log in directly as a selected user without affecting the user's real session
@@ -175,14 +193,17 @@ router.post('/:id/impersonate', requireRole('superadmin'), wrap(async (req, res)
     await ensureDefaultTeamForUser(target).catch(() => {});
   }
 
-  const token = signImpersonationToken(target, req.user);
+  const [token, features] = await Promise.all([
+    Promise.resolve(signImpersonationToken(target, req.user)),
+    getFeatureFlags(),
+  ]);
   await audit(req.user, 'user.impersonate', 'User', target._id, {
     username: target.username,
     name: target.name,
     role: target.role,
   });
 
-  res.json({ token, user: publicUser(target) });
+  res.json({ token, user: publicUser(target, features) });
 }));
 
 router.delete('/:id', wrap(async (req, res) => {

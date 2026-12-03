@@ -10,7 +10,7 @@ import { Innings } from '../models/Innings.js';
 import { Delivery } from '../models/Delivery.js';
 import { Scorecard } from '../models/Scorecard.js';
 import { MatchMessage } from '../models/MatchMessage.js';
-import { AppConfig, DEFAULT_FEATURE_FLAGS } from '../models/AppConfig.js';
+import { AppConfig, DEFAULT_FEATURE_FLAGS, getFeatureFlags, resolveEffectiveFixedXI } from '../models/AppConfig.js';
 import { requireAuth, requireRole } from '../middleware/auth.js';
 import { HttpError, parse, wrap, escapeRegex, pageParams } from '../utils/http.js';
 import { audit } from '../utils/audit.js';
@@ -511,9 +511,8 @@ router.post('/', wrap(async (req, res) => {
     throw new HttpError(400, 'The toss winner must be one of the two teams');
   }
 
-  const cfgDoc = await AppConfig.findOne({ configKey: 'feature_flags' }).lean();
-  const features = { ...DEFAULT_FEATURE_FLAGS, ...(cfgDoc?.value || {}) };
-  const effectiveFixedXI = features.openSquadEnabled === false ? true : req.user.fixedXI !== false;
+  const features = await getFeatureFlags();
+  const effectiveFixedXI = resolveEffectiveFixedXI(req.user, features);
 
   // Registered opponent owned by another user must accept the match request first;
   // Guest teams and same-owner / admin matches skip approval and start immediately.
@@ -698,20 +697,17 @@ router.post('/:id/start', wrap(async (req, res) => {
   if (match.status === 'declined') throw new HttpError(409, 'Opponent declined this match request');
   if (match.status !== 'scheduled') throw new HttpError(409, 'This match has already started or finished');
   const body = parse(startSchema, req.body || {});
-  const [home, away, cfgDoc] = await Promise.all([
+  const [home, away, features] = await Promise.all([
     Team.findById(match.homeTeam),
     Team.findById(match.awayTeam),
-    AppConfig.findOne({ configKey: 'feature_flags' }).lean(),
+    getFeatureFlags(),
   ]);
   if (!home || !away) throw new HttpError(404, 'One of the teams no longer exists');
 
-  const features = { ...DEFAULT_FEATURE_FLAGS, ...(cfgDoc?.value || {}) };
-  const openSquadAllowed = features.openSquadEnabled !== false;
-  const effectiveFixedXI = !openSquadAllowed
-    ? true
-    : typeof body.fixedXI === 'boolean'
+  const userCanPickXiMode = Boolean(features.allowUserPlayingXiSetting) || req.user.role === 'superadmin';
+  const effectiveFixedXI = userCanPickXiMode && typeof body.fixedXI === 'boolean'
     ? body.fixedXI
-    : req.user.fixedXI !== false;
+    : resolveEffectiveFixedXI(req.user, features);
 
   if (body.home.playerIds.length === 0 && body.home.guests.length === 0) {
     const homePlayers = await Player.find({ team: home._id }).sort({ createdAt: 1, _id: 1 });

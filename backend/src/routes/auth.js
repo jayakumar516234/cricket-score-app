@@ -7,7 +7,7 @@ import mongoose from 'mongoose';
 import { User } from '../models/User.js';
 import { Team } from '../models/Team.js';
 import { Match } from '../models/Match.js';
-import { AppConfig, DEFAULT_FEATURE_FLAGS } from '../models/AppConfig.js';
+import { AppConfig, DEFAULT_FEATURE_FLAGS, getFeatureFlags, resolveEffectiveFixedXI } from '../models/AppConfig.js';
 import { requireAuth, signToken, publicUser } from '../middleware/auth.js';
 import { HttpError, parse, wrap } from '../utils/http.js';
 import { normalizePhone, isValidPhone, USERNAME_RE } from '../utils/identity.js';
@@ -74,7 +74,8 @@ router.post('/login', limiter, wrap(async (req, res) => {
     await ensureDefaultTeamForUser(user).catch(() => {});
   }
 
-  res.json({ token: signToken(user, sessionToken), user: publicUser(user) });
+  const features = await getFeatureFlags();
+  res.json({ token: signToken(user, sessionToken), user: publicUser(user, features) });
 }));
 
 // Anyone can sign up. Every public sign-up is a normal "user" (never an admin).
@@ -86,7 +87,8 @@ router.post('/register', limiter, wrap(async (req, res) => {
   await ensureDefaultTeamForUser(user).catch((err) => {
     console.warn('Could not auto-create default team on register:', err?.message);
   });
-  res.status(201).json({ token: signToken(user, sessionToken), user: publicUser(user) });
+  const features = await getFeatureFlags();
+  res.status(201).json({ token: signToken(user, sessionToken), user: publicUser(user, features) });
 }));
 
 // Direct view access via team code or team ID (auto-logs in as viewer for that team)
@@ -138,28 +140,37 @@ router.get('/me', requireAuth, wrap(async (req, res) => {
   if ((req.user.role === 'user' || req.user.role === 'teamadmin') && !req.user.defaultTeamProvisioned) {
     await ensureDefaultTeamForUser(req.user).catch(() => {});
   }
-  res.json({ user: publicUser(req.user) });
+  const features = await getFeatureFlags();
+  res.json({ user: publicUser(req.user, features) });
 }));
 
 // Update user scoring preferences (e.g. Fixed XI vs Open Squad)
 const updatePrefsSchema = z.object({
-  fixedXI: z.boolean(),
+  fixedXI: z.boolean().nullable(),
 });
 
 router.put('/preferences', requireAuth, wrap(async (req, res) => {
   const data = parse(updatePrefsSchema, req.body);
-  const cfgDoc = await AppConfig.findOne({ configKey: 'feature_flags' }).lean();
-  const features = { ...DEFAULT_FEATURE_FLAGS, ...(cfgDoc?.value || {}) };
-  if (features.openSquadEnabled === false && data.fixedXI === false && req.user.role !== 'superadmin') {
-    throw new HttpError(403, 'Open Squad mode is currently disabled by Super Admin');
+  const features = await getFeatureFlags();
+  if (!features.allowUserPlayingXiSetting && req.user.role !== 'superadmin') {
+    throw new HttpError(403, 'Playing XI mode setting is controlled by Super Admin');
   }
   const user = await User.findById(req.user._id);
   if (!user) throw new HttpError(404, 'User not found');
-  user.fixedXI = data.fixedXI;
+  if (data.fixedXI === null) {
+    user.fixedXI = null;
+    user.fixedXICustom = false;
+    user.fixedXISetByAdmin = false;
+  } else {
+    user.fixedXI = data.fixedXI;
+    user.fixedXICustom = true;
+    user.fixedXISetByAdmin = req.user.role === 'superadmin';
+  }
   await user.save();
-  await Match.updateMany({ createdBy: user._id, status: 'scheduled' }, { $set: { fixedXI: data.fixedXI } });
-  await audit(req.user, 'user.preferences.update', 'User', user._id, { fixedXI: user.fixedXI });
-  res.json({ user: publicUser(user) });
+  const effectiveFixed = resolveEffectiveFixedXI(user, features);
+  await Match.updateMany({ createdBy: user._id, status: 'scheduled' }, { $set: { fixedXI: effectiveFixed } });
+  await audit(req.user, 'user.preferences.update', 'User', user._id, { fixedXI: effectiveFixed, custom: user.fixedXICustom });
+  res.json({ user: publicUser(user, features) });
 }));
 
 // Update logged in user profile (name, username, phone)

@@ -413,7 +413,7 @@ function SetupView({ view, act, busy, id }) {
                   ? `Fixed 11 Mode: Choose the playing ${XI} for both teams, then start the match. Need someone who is not in the list? Use "Add new player".`
                   : 'Open Squad Mode: Any squad player (up to 25) can bat and bowl freely. All squad members are selected by default — adjust if needed and start!'}
               </span>
-              {match.openSquadEnabled !== false && (
+              {match.allowUserPlayingXiSetting && (
                 <Link to="/settings" className="text-xs font-bold underline shrink-0">
                   Change in Settings
                 </Link>

@@ -41,9 +41,9 @@ export default function Settings() {
   const { features } = useMenuConfig() || {};
   const showOfflineFeature = Boolean(features?.offlineModeEnabled);
   const showLanguageFeature = Boolean(features?.languageSelectionEnabled) || Boolean(user?.role === 'superadmin');
-  const showOpenSquadFeature = features?.openSquadEnabled !== false || user?.role === 'superadmin';
+  const showPlayingXiSetting = Boolean(features?.allowUserPlayingXiSetting) || Boolean(user?.role === 'superadmin');
   const isViewerUser = user?.role === 'viewer';
-  const fixedXI = user?.fixedXI !== false;
+  const fixedXI = user?.fixedXI !== undefined ? Boolean(user.fixedXI) : (features?.defaultPlayingXiMode || 'any') === 'fixed';
   const [xiBusy, setXiBusy] = useState(false);
   const [xiError, setXiError] = useState('');
   const { t, i18n } = useTranslation();
@@ -496,55 +496,49 @@ export default function Settings() {
             </button>
           </div>
 
-          {/* Playing XI Mode: Fixed 11 vs Open Squad (Any Players) */}
-          {!isViewerUser && (
+          {/* Playing XI Mode: Fixed 11 vs Any Players (Only shown when Super Admin grants permission) */}
+          {!isViewerUser && showPlayingXiSetting && (
             <div className="pt-2.5 space-y-1.5">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
                 <div className="flex items-center gap-2">
-                  <Users className={`h-4 w-4 shrink-0 ${!fixedXI && showOpenSquadFeature ? 'text-emerald-600' : 'text-pitch-600'}`} />
+                  <Users className={`h-4 w-4 shrink-0 ${!fixedXI ? 'text-emerald-600' : 'text-pitch-600'}`} />
                   <div>
                     <span className="text-xs sm:text-sm font-bold text-slate-800 block leading-tight">
                       Playing XI Mode
                     </span>
                     <span className="text-[10px] text-slate-400 block">
-                      {!showOpenSquadFeature
-                        ? 'Fixed 11 Players (Controlled by Super Admin)'
-                        : fixedXI
+                      {fixedXI
                         ? 'Fixed 11: Pick 11 players before match; only those 11 play'
-                        : 'Open Squad: Any player in squad (up to 25) can bat & bowl'}
+                        : 'Any Players: Any player in squad (up to 25) can bat & bowl'}
                     </span>
                   </div>
                 </div>
-                {showOpenSquadFeature ? (
-                  <div className="flex items-center gap-1 rounded-xl bg-slate-100 p-1 shrink-0 self-start sm:self-auto">
-                    <button
-                      type="button"
-                      disabled={xiBusy}
-                      onClick={() => handleFixedXIChange(true)}
-                      className={`px-2.5 py-1 rounded-lg text-xs font-bold transition ${
-                        fixedXI
-                          ? 'bg-white text-slate-900 shadow-xs'
-                          : 'text-slate-600 hover:text-slate-900'
-                      }`}
-                    >
-                      Fixed 11
-                    </button>
-                    <button
-                      type="button"
-                      disabled={xiBusy}
-                      onClick={() => handleFixedXIChange(false)}
-                      className={`px-2.5 py-1 rounded-lg text-xs font-bold transition ${
-                        !fixedXI
-                          ? 'bg-emerald-600 text-white shadow-xs'
-                          : 'text-slate-600 hover:text-slate-900'
-                      }`}
-                    >
-                      Any Players
-                    </button>
-                  </div>
-                ) : (
-                  <span className="badge bg-slate-100 text-slate-600 text-[10px] font-bold">Fixed 11</span>
-                )}
+                <div className="flex items-center gap-1 rounded-xl bg-slate-100 p-1 shrink-0 self-start sm:self-auto">
+                  <button
+                    type="button"
+                    disabled={xiBusy}
+                    onClick={() => handleFixedXIChange(true)}
+                    className={`px-2.5 py-1 rounded-lg text-xs font-bold transition ${
+                      fixedXI
+                        ? 'bg-white text-slate-900 shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    Fixed 11
+                  </button>
+                  <button
+                    type="button"
+                    disabled={xiBusy}
+                    onClick={() => handleFixedXIChange(false)}
+                    className={`px-2.5 py-1 rounded-lg text-xs font-bold transition ${
+                      !fixedXI
+                        ? 'bg-emerald-600 text-white shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    Any Players
+                  </button>
+                </div>
               </div>
               {xiError && <p className="text-[11px] font-semibold text-red-600">{xiError}</p>}
             </div>
