@@ -25,6 +25,20 @@ export function useBallQueue({ matchId, view, setData, setActError, act }) {
   }, [view]);
 
   const isProcessingRef = useRef(false);
+  const retryTimerRef = useRef(null);
+  const waitersRef = useRef([]);
+
+  const resolveWaiters = (result) => {
+    const waiters = waitersRef.current.splice(0, waitersRef.current.length);
+    waiters.forEach((resolve) => resolve(result));
+  };
+
+  useEffect(() => {
+    return () => {
+      if (retryTimerRef.current) clearTimeout(retryTimerRef.current);
+      resolveWaiters({ ok: false, error: 'Cancelled' });
+    };
+  }, [matchId]);
 
   const saveQueue = (q) => {
     queueRef.current = q;
@@ -41,9 +55,21 @@ export function useBallQueue({ matchId, view, setData, setActError, act }) {
   };
 
   const processQueue = async () => {
-    if (isProcessingRef.current || queueRef.current.length === 0) return;
+    if (isProcessingRef.current || queueRef.current.length === 0) {
+      if (!isProcessingRef.current && queueRef.current.length === 0) {
+        resolveWaiters({ ok: true });
+      }
+      return;
+    }
+    if (retryTimerRef.current) {
+      clearTimeout(retryTimerRef.current);
+      retryTimerRef.current = null;
+    }
     isProcessingRef.current = true;
     setSyncStatus('syncing');
+
+    let shouldScheduleRetry = false;
+    let lastErrMessage = '';
 
     while (queueRef.current.length > 0) {
       const item = queueRef.current[0];
@@ -69,13 +95,14 @@ export function useBallQueue({ matchId, view, setData, setActError, act }) {
         }
       } catch (err) {
         console.error('Ball queue sync error:', err);
+        lastErrMessage = err.message || 'Sync error';
 
         // If client is offline or fetch failed (network down)
         const isNetwork = !navigator.onLine || err.message?.includes('network') || err.message?.includes('Failed to fetch');
         if (isNetwork) {
           setSyncStatus('offline');
-          // Wait 4 seconds before next retry
-          await new Promise((r) => setTimeout(r, 4000));
+          shouldScheduleRetry = true;
+          break;
         } else if (err.status >= 400 && err.status < 500) {
           // Validation conflict (e.g. state was already modified on another device)
           if (setActError) setActError(`Scoring error: ${err.message}`);
@@ -83,19 +110,39 @@ export function useBallQueue({ matchId, view, setData, setActError, act }) {
           // Remove the invalid item so it does not block subsequent balls
           const remaining = queueRef.current.slice(1);
           saveQueue(remaining);
+          // Continue processing any remaining valid balls
         } else {
           setSyncStatus('error');
-          if (setActError) setActError(`Sync issue: ${err.message}. Retrying in background...`);
-          await new Promise((r) => setTimeout(r, 3000));
+          shouldScheduleRetry = true;
+          break;
         }
-        break;
       }
     }
 
     isProcessingRef.current = false;
     if (queueRef.current.length === 0) {
       setSyncStatus('synced');
+      resolveWaiters({ ok: true });
+    } else if (shouldScheduleRetry) {
+      resolveWaiters({ ok: false, error: lastErrMessage || 'Still syncing pending balls. Please wait and try again.' });
+      retryTimerRef.current = setTimeout(() => {
+        processQueue();
+      }, 3000);
     }
+  };
+
+  /**
+   * Waits until all queued balls have finished syncing to the server.
+   * Useful before transitioning innings (POST /continue) or finishing match (POST /finish).
+   */
+  const flushQueue = () => {
+    if (queueRef.current.length === 0 && !isProcessingRef.current) {
+      return Promise.resolve({ ok: true });
+    }
+    return new Promise((resolve) => {
+      waitersRef.current.push(resolve);
+      processQueue();
+    });
   };
 
   // Listen to browser coming online to resume queue sync
@@ -181,5 +228,6 @@ export function useBallQueue({ matchId, view, setData, setActError, act }) {
     syncStatus,
     sendBall,
     undoBall,
+    flushQueue,
   };
 }

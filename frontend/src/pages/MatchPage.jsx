@@ -236,6 +236,7 @@ export default function MatchPage() {
           return false;
         }
       },
+      flushQueue: () => Promise.resolve({ ok: true }),
     };
   }, [isOffline, id]);
 
@@ -564,6 +565,40 @@ function TargetView({ view, act, busy, id, queueProps }) {
   const chasing = teamOf(view, first.bowlingTeam);
   const target = s.runs + 1;
   const [undoOpen, setUndoOpen] = useState(false);
+  const [continuing, setContinuing] = useState(false);
+  const [syncWaitMsg, setSyncWaitMsg] = useState('');
+
+  const queue = queueProps?.queue || [];
+  const syncStatus = queueProps?.syncStatus || 'synced';
+  const isSyncing = !view.isOffline && (queue.length > 0 || syncStatus === 'syncing');
+
+  const handleStartSecondInnings = async () => {
+    if (view.isOffline) {
+      const m = getOfflineMatch(id);
+      if (m) {
+        m.currentInnings = 2;
+        saveOfflineMatch(m);
+        if (act) act(() => Promise.resolve());
+      }
+      return;
+    }
+
+    setContinuing(true);
+    setSyncWaitMsg('');
+    try {
+      if (queueProps?.flushQueue) {
+        const synced = await queueProps.flushQueue();
+        if (!synced?.ok) {
+          setSyncWaitMsg(synced?.error || 'Updating last balls to server… Please wait a moment and try again.');
+          return;
+        }
+      }
+      await act(() => api(`/matches/${id}/continue`, { method: 'POST' }));
+    } finally {
+      setContinuing(false);
+    }
+  };
+
   return (
     <div className="mx-auto max-w-md space-y-4">
       <div className="rounded-2xl bg-gradient-to-b from-navy-900 to-navy-700 p-5 text-center text-white">
@@ -576,27 +611,45 @@ function TargetView({ view, act, busy, id, queueProps }) {
         <p className="text-6xl font-extrabold text-slate-900">{target}</p>
         <p className="text-lg font-semibold text-slate-700">Runs</p>
         <p className="mt-3 text-slate-600"><span className="font-semibold">{chasing.name}</span> need {target} runs in {match.overs} overs</p>
+
+        {isSyncing && (
+          <div className="mt-3 flex items-center justify-center gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-900">
+            <Loader2 className="h-4 w-4 animate-spin text-amber-600 shrink-0" />
+            <span>
+              Updating last {queue.length || 1} ball{queue.length === 1 ? '' : 's'} to live server… Please wait
+            </span>
+          </div>
+        )}
+
+        {syncWaitMsg && !isSyncing && (
+          <p className="mt-2 text-xs font-semibold text-amber-700">{syncWaitMsg}</p>
+        )}
+
         {view.canManage ? (
           <>
             <button
               className="btn btn-green mt-5 w-full text-base font-bold shadow-md"
-              disabled={busy}
-              onClick={async () => {
-                if (view.isOffline) {
-                  const m = getOfflineMatch(id);
-                  if (m) {
-                    m.currentInnings = 2;
-                    saveOfflineMatch(m);
-                    if (act) act(() => Promise.resolve());
-                  }
-                } else {
-                  act(() => api(`/matches/${id}/continue`, { method: 'POST' }));
-                }
-              }}
+              disabled={busy || continuing}
+              onClick={handleStartSecondInnings}
             >
-              {busy ? <Loader2 className="h-5 w-5 animate-spin" /> : <Play className="h-5 w-5" />} Start 2nd Innings / Continue Scoring
+              {continuing || busy ? (
+                <>
+                  <Loader2 className="h-5 w-5 animate-spin" />
+                  <span>{isSyncing ? 'Updating last balls… Please wait' : 'Starting 2nd Innings…'}</span>
+                </>
+              ) : isSyncing ? (
+                <>
+                  <Loader2 className="h-5 w-5 animate-spin" />
+                  <span>Wait for update ({queue.length || 1}) & Start 2nd Innings</span>
+                </>
+              ) : (
+                <>
+                  <Play className="h-5 w-5" />
+                  <span>Start 2nd Innings / Continue Scoring</span>
+                </>
+              )}
             </button>
-            <button className="btn btn-ghost mt-2 w-full" onClick={() => setUndoOpen(true)}><Undo2 className="h-4 w-4" /> Undo last ball</button>
+            <button className="btn btn-ghost mt-2 w-full" disabled={continuing || busy} onClick={() => setUndoOpen(true)}><Undo2 className="h-4 w-4" /> Undo last ball</button>
           </>
         ) : <p className="mt-4 text-sm text-slate-500">Waiting for the second innings to start.</p>}
       </div>
@@ -739,7 +792,15 @@ function LiveView({ view, act, busy, id, queueProps }) {
 
   const endMatch = async () => {
     const winnerToSend = isTied && tieDecision === 'super_over' ? tieWinner : undefined;
-    const r = await act(() => api(`/matches/${id}/finish`, { method: 'POST', body: { force: endForce || undefined, tieBreakWinner: winnerToSend } }));
+    const r = await act(async () => {
+      if (!view.isOffline && queueProps?.flushQueue) {
+        const synced = await queueProps.flushQueue();
+        if (!synced?.ok) {
+          throw new Error(synced?.error || 'Updating last balls to server… Please wait a moment and try again.');
+        }
+      }
+      return api(`/matches/${id}/finish`, { method: 'POST', body: { force: endForce || undefined, tieBreakWinner: winnerToSend } });
+    });
     if (r.ok) setEndOpen(false);
   };
 
