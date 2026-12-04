@@ -462,7 +462,7 @@ export default function Teams() {
                     </div>
                   </Link>
                   <div className="flex items-center gap-1">
-                    {activeLiveMatch ? (
+                    {activeLiveMatch && !isSuper ? (
                       <Link
                         to={`/matches/${activeLiveMatch.id}`}
                         className="btn bg-gradient-to-r from-amber-500 to-orange-500 text-[11px] !py-1 !px-2 font-bold text-white shadow-2xs flex items-center gap-1"
@@ -673,7 +673,7 @@ export default function Teams() {
                     <div className="flex items-center gap-1.5 ml-auto sm:ml-0">
                       {/* Play Match Button for Connected Opponents / Guest Teams */}
                       {t.isConnectedOpponent && myTeamId && !t.isOwn && (
-                        activeLiveMatch ? (
+                        activeLiveMatch && !isSuper ? (
                           <Link
                             to={`/matches/${activeLiveMatch.id}`}
                             className="btn bg-gradient-to-r from-amber-500 via-orange-500 to-amber-600 hover:from-amber-600 hover:to-orange-600 text-xs !py-1.5 !px-3 font-bold text-white shadow-xs flex items-center gap-1 rounded-xl"

@@ -18,6 +18,7 @@ import {
   X,
 } from 'lucide-react';
 import { api, qs } from '../api.js';
+import { useAuth } from '../context/AuthContext.jsx';
 import { useFetch } from '../useFetch.js';
 import { getOfflineMatches, deleteOfflineMatch } from '../utils/offlineStorage.js';
 import { useMenuConfig } from '../context/MenuConfigContext.jsx';
@@ -82,6 +83,7 @@ export function MatchScoreLine({ match }) {
 
 export default function Matches() {
   const nav = useNavigate();
+  const { isSuper } = useAuth();
   const { features } = useMenuConfig() || {};
   const showOfflineFeature = Boolean(features?.offlineModeEnabled);
   const [search, setSearch] = useState('');
@@ -228,7 +230,7 @@ export default function Matches() {
         </div>
 
         <div className="flex items-center gap-1.5 flex-wrap">
-          {currentLiveMatch ? (
+          {currentLiveMatch && (
             <Link
               to={`/matches/${currentLiveMatch.id}`}
               className="btn bg-gradient-to-r from-amber-500 via-orange-500 to-amber-600 hover:from-amber-600 hover:to-orange-600 text-white font-black shadow-xs text-xs !py-1.5 !px-3.5 inline-flex items-center gap-1.5 rounded-xl border border-amber-400/30"
@@ -236,15 +238,16 @@ export default function Matches() {
               <Radio className="h-3.5 w-3.5 animate-pulse text-amber-100" />
               <span>Update Match</span>
             </Link>
-          ) : data?.canCreate ? (
+          )}
+          {data?.canCreate && (!currentLiveMatch || isSuper) && (
             <Link
               to="/matches/new"
               className="btn btn-green bg-emerald-600 hover:bg-emerald-700 text-white font-bold shadow-xs text-xs !py-1.5 !px-3.5 inline-flex items-center gap-1.5 rounded-xl"
             >
               <Plus className="h-3.5 w-3.5" />
-              <span>Start Match</span>
+              <span>{currentLiveMatch ? 'Create New Match' : 'Start Match'}</span>
             </Link>
-          ) : null}
+          )}
         </div>
       </div>
 
@@ -380,25 +383,27 @@ export default function Matches() {
               : 'Create a match between two teams to begin live scoring.'
           }
           action={
-            currentLiveMatch ? (
-              <Link
-                to={`/matches/${currentLiveMatch.id}`}
-                className="btn bg-gradient-to-r from-amber-500 to-orange-500 text-white font-bold shadow-xs text-xs !py-1.5 !px-3.5 inline-flex items-center gap-1.5 rounded-xl"
-              >
-                <Radio className="h-3.5 w-3.5 animate-pulse text-amber-100" /> Update Live Match
-              </Link>
-            ) : (
-              !q &&
-              !status &&
-              data?.canCreate && (
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              {currentLiveMatch && (
                 <Link
-                  to="/matches/new"
-                  className="btn btn-green bg-emerald-600 hover:bg-emerald-700 text-white font-bold shadow-xs text-xs !py-1.5 !px-3.5 inline-flex items-center gap-1.5"
+                  to={`/matches/${currentLiveMatch.id}`}
+                  className="btn bg-gradient-to-r from-amber-500 to-orange-500 text-white font-bold shadow-xs text-xs !py-1.5 !px-3.5 inline-flex items-center gap-1.5 rounded-xl"
                 >
-                  <Plus className="h-3.5 w-3.5" /> Start First Match
+                  <Radio className="h-3.5 w-3.5 animate-pulse text-amber-100" /> Update Live Match
                 </Link>
-              )
-            )
+              )}
+              {!q &&
+                !status &&
+                data?.canCreate &&
+                (!currentLiveMatch || isSuper) && (
+                  <Link
+                    to="/matches/new"
+                    className="btn btn-green bg-emerald-600 hover:bg-emerald-700 text-white font-bold shadow-xs text-xs !py-1.5 !px-3.5 inline-flex items-center gap-1.5"
+                  >
+                    <Plus className="h-3.5 w-3.5" /> {currentLiveMatch ? 'Create New Match' : 'Start First Match'}
+                  </Link>
+                )}
+            </div>
           }
         />
       ) : (

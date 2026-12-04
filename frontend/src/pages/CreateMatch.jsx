@@ -40,6 +40,7 @@ export default function CreateMatch() {
 
   const { data, loading, error } = useFetch('/teams?limit=100');
   const activeLiveMatch = data?.activeLiveMatch;
+  const liveMatchBlocked = Boolean(activeLiveMatch && !isSuper);
 
   const [f, setF] = useState({
     name: '',
@@ -345,7 +346,7 @@ export default function CreateMatch() {
     setBusy(true);
 
     try {
-      if (activeLiveMatch && !isAdmin) {
+      if (liveMatchBlocked) {
         setFormError(`You currently have a live match in progress ("${activeLiveMatch.name}"). Please complete or finish that match before creating a new one.`);
         setBusy(false);
         return;
@@ -467,8 +468,8 @@ export default function CreateMatch() {
             </button>
           </div>
 
-          {/* ⚠️ LIVE MATCH ACTIVE WARNING BANNER */}
-          {activeLiveMatch && (
+          {/* ⚠️ LIVE MATCH ACTIVE WARNING BANNER (for non-superadmin users) */}
+          {liveMatchBlocked && (
             <div className="mt-3 rounded-2xl border border-amber-400/80 bg-amber-500/15 p-3.5 backdrop-blur-md text-left">
               <div className="flex items-start gap-2.5">
                 <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-amber-400 text-navy-950 font-black">
@@ -885,7 +886,7 @@ export default function CreateMatch() {
           </div>
 
           {/* 5. BIG BOLD LAUNCH CTA */}
-          {requiresOpponentApproval && !activeLiveMatch && (
+          {requiresOpponentApproval && !liveMatchBlocked && (
             <div className="rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-[11px] font-semibold text-amber-900 flex items-center gap-2">
               <Users className="h-4 w-4 text-amber-600 shrink-0" />
               <span>
@@ -894,7 +895,7 @@ export default function CreateMatch() {
             </div>
           )}
 
-          {activeLiveMatch ? (
+          {liveMatchBlocked ? (
             <Link
               to={`/matches/${activeLiveMatch.id}`}
               className="w-full relative overflow-hidden inline-flex items-center justify-center gap-2 rounded-2xl py-3.5 sm:py-4 text-sm sm:text-base font-black text-white shadow-lg bg-gradient-to-r from-amber-500 via-orange-500 to-amber-600 hover:from-amber-400 hover:to-orange-500 shadow-amber-900/30 transition-all min-h-[52px]"

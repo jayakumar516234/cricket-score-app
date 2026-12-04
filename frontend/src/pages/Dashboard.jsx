@@ -502,22 +502,25 @@ function AdminDashboardView({ data, user, t, myTeam }) {
               </Link>
             )}
             {data.can?.createMatch && (
-              adminLiveMatch ? (
-                <Link
-                  to={`/matches/${adminLiveMatch.id}`}
-                  className="relative inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-amber-500 via-orange-500 to-amber-600 hover:from-amber-400 hover:to-orange-500 px-3.5 py-1.5 text-xs font-black text-white shadow-md shadow-amber-900/30 transition-all hover:scale-105 active:scale-95"
-                >
-                  <Radio className="h-3.5 w-3.5 animate-pulse text-amber-100" />
-                  <span>Update Match</span>
-                </Link>
-              ) : (
-                <Link
-                  to="/matches/new"
-                  className="relative inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-emerald-500 to-emerald-600 hover:from-emerald-400 hover:to-emerald-500 px-4 py-1.5 text-xs font-black text-white shadow-md shadow-emerald-900/40 transition-all hover:scale-105 active:scale-95"
-                >
-                  <Zap className="h-3.5 w-3.5" /> {t('dashboard.createMatch')}
-                </Link>
-              )
+              <>
+                {adminLiveMatch && (
+                  <Link
+                    to={`/matches/${adminLiveMatch.id}`}
+                    className="relative inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-amber-500 via-orange-500 to-amber-600 hover:from-amber-400 hover:to-orange-500 px-3.5 py-1.5 text-xs font-black text-white shadow-md shadow-amber-900/30 transition-all hover:scale-105 active:scale-95"
+                  >
+                    <Radio className="h-3.5 w-3.5 animate-pulse text-amber-100" />
+                    <span>Update Match</span>
+                  </Link>
+                )}
+                {(!adminLiveMatch || user?.role === 'superadmin') && (
+                  <Link
+                    to="/matches/new"
+                    className="relative inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-emerald-500 to-emerald-600 hover:from-emerald-400 hover:to-emerald-500 px-4 py-1.5 text-xs font-black text-white shadow-md shadow-emerald-900/40 transition-all hover:scale-105 active:scale-95"
+                  >
+                    <Zap className="h-3.5 w-3.5" /> {t('dashboard.createMatch')}
+                  </Link>
+                )}
+              </>
             )}
           </div>
         </div>
