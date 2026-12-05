@@ -137,7 +137,7 @@ router.get('/', wrap(async (req, res) => {
   const guestPrivacyCondition = {
     $or: [
       { isGuest: { $ne: true }, isOpponent: { $ne: true } }, // Registered official team
-      { createdBy: req.user._id }, // OR guest team created by the current user
+      { createdBy: req.user._id, tournamentId: null }, // OR non-tournament guest team created by the current user
     ],
   };
 
@@ -182,9 +182,10 @@ router.get('/', wrap(async (req, res) => {
       }
     }
 
-    // Include all guest teams created by this user
+    // Include all non-tournament guest teams created by this user
     const myGuestTeamIds = await Team.find({
       createdBy: req.user._id,
+      tournamentId: null,
       $or: [{ isGuest: true }, { isOpponent: true }],
     }).select('_id').then((ts) => ts.map((t) => t._id));
     visibleTeamIds.push(...myGuestTeamIds);
@@ -197,7 +198,7 @@ router.get('/', wrap(async (req, res) => {
     // Admin / Superadmin: ensure any recently signed-up users have their default team provisioned, then list all official teams
     await provisionMissingDefaultTeamsForAllUsers();
     if (req.query.isGuest === 'true') {
-      filter = { $or: [{ isGuest: true }, { isOpponent: true }], createdBy: req.user._id };
+      filter = { $or: [{ isGuest: true }, { isOpponent: true }], createdBy: req.user._id, tournamentId: null };
     } else {
       // Hide guest teams by default for admins to avoid cluttering official teams
       filter = { isGuest: { $ne: true }, isOpponent: { $ne: true } };

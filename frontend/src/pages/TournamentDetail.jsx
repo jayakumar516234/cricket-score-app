@@ -32,6 +32,12 @@ import { api } from '../api.js';
 import { Spinner, ErrorBox, Modal, ConfirmDialog, SkeletonCard, SkeletonTournamentDetail, DropdownSelect } from '../components/ui.jsx';
 import { ScorerLoginModal } from '../components/ScorerLoginModal.jsx';
 
+const createDefaultCustomPlayers = () =>
+  Array.from({ length: 15 }, (_, i) => ({
+    name: `Player ${i + 1}`,
+    role: i < 6 ? 'Batsman' : i === 6 ? 'Wicket Keeper' : i < 10 ? 'All-rounder' : 'Bowler',
+  }));
+
 export default function TournamentDetail() {
   const { id } = useParams();
   const { user, isSuper, isAdmin } = useAuth();
@@ -47,13 +53,8 @@ export default function TournamentDetail() {
   const [guestTeamCity, setGuestTeamCity] = useState('');
   const [guestTeamContact, setGuestTeamContact] = useState('');
 
-  // Guest players list (11 players) - same pattern as CreateMatch.jsx
-  const [guestPlayers, setGuestPlayers] = useState(
-    Array.from({ length: 11 }, (_, i) => ({
-      name: `Player ${i + 1}`,
-      role: i < 4 ? 'batsman' : i < 6 ? 'allrounder' : 'bowler',
-    }))
-  );
+  // Custom team players list (15 players, tournament-only)
+  const [guestPlayers, setGuestPlayers] = useState(createDefaultCustomPlayers);
   const [showGuestPlayers, setShowGuestPlayers] = useState(false);
 
   // Edit Team modal
@@ -158,10 +159,7 @@ export default function TournamentDetail() {
       setGuestTeamName('');
       setGuestTeamCity('');
       setGuestTeamContact('');
-      setGuestPlayers(Array.from({ length: 11 }, (_, i) => ({
-        name: `Player ${i + 1}`,
-        role: i < 4 ? 'batsman' : i < 6 ? 'allrounder' : 'bowler',
-      })));
+      setGuestPlayers(createDefaultCustomPlayers());
       setShowGuestPlayers(false);
       setAddTeamOpen(false);
       setActionSuccess(resMsg);
@@ -1176,7 +1174,7 @@ export default function TournamentDetail() {
                           )}
                           {t.isGuest && (
                             <span className="text-[10px] font-bold text-amber-700 bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded">
-                              Guest Team
+                              Custom Team
                             </span>
                           )}
                           {t.location && (
@@ -1421,7 +1419,7 @@ export default function TournamentDetail() {
                 addTeamTab === 'guest' ? 'bg-white text-slate-900 shadow-xs font-black' : 'hover:text-slate-900'
               }`}
             >
-              ➕ Guest Team
+              ➕ Custom Team
             </button>
           </div>
 
@@ -1482,7 +1480,7 @@ export default function TournamentDetail() {
                   autoFocus
                 />
                 <p className="text-xs text-slate-500">
-                  Enter the opponent team&apos;s <strong>Team Code</strong> to send them a tournament invitation. They will join once their team accepts the request. If they are not registered on the app, use the <strong>&quot;Guest Team&quot;</strong> tab.
+                  Enter the opponent team&apos;s <strong>Team Code</strong> to send them a tournament invitation. They will join once their team accepts the request. If they are not registered on the app, use the <strong>&quot;Custom Team&quot;</strong> tab.
                 </p>
               </div>
               <div className="flex gap-2 justify-end pt-1">
@@ -1533,7 +1531,7 @@ export default function TournamentDetail() {
                 </div>
               </div>
 
-              {/* 11 Players Toggle Section */}
+              {/* 15 Players Toggle Section */}
               <div className="rounded-xl border border-amber-200 bg-amber-50/50 overflow-hidden">
                 <button
                   type="button"
@@ -1542,7 +1540,7 @@ export default function TournamentDetail() {
                 >
                   <span className="flex items-center gap-1.5">
                     <Users className="h-3.5 w-3.5 text-amber-700" />
-                    Squad Players (11 Players)
+                    Squad Players (15 Players)
                   </span>
                   <span className="text-amber-600 text-[10px] font-bold">
                     {showGuestPlayers ? '▲ Close' : '▼ Open'}
@@ -1552,7 +1550,7 @@ export default function TournamentDetail() {
                 {showGuestPlayers && (
                   <div className="px-3 pb-3 space-y-1.5 border-t border-amber-200">
                     <p className="text-[10px] text-amber-700 font-medium pt-2">
-                      Customise player names — defaults to Player 1–11.
+                      Customise player names — defaults to Player 1–15 (this tournament only).
                     </p>
                     <div className="space-y-1 max-h-56 overflow-y-auto pr-0.5">
                       {guestPlayers.map((player, idx) => (
@@ -1581,10 +1579,10 @@ export default function TournamentDetail() {
                             }}
                             className="shrink-0 rounded-lg border border-slate-200 bg-white px-1.5 py-1 text-[10px] font-bold text-slate-700 focus:outline-none focus:border-amber-400"
                           >
-                            <option value="batsman">🏏 Bat</option>
-                            <option value="bowler">⚾ Bowl</option>
-                            <option value="allrounder">⚡ All</option>
-                            <option value="wicketkeeper">🧤 WK</option>
+                            <option value="Batsman">🏏 Bat</option>
+                            <option value="Bowler">⚾ Bowl</option>
+                            <option value="All-rounder">⚡ All</option>
+                            <option value="Wicket Keeper">🧤 WK</option>
                           </select>
                         </div>
                       ))}
@@ -1594,12 +1592,12 @@ export default function TournamentDetail() {
               </div>
 
               <p className="text-xs text-slate-500 bg-amber-50 border border-amber-200/60 p-2.5 rounded-xl">
-                💡 Teams without an account can be added here directly. A code will be generated and matches can be scheduled immediately.
+                💡 Custom teams created here (15 players) appear only inside this tournament and can be scheduled into matches immediately.
               </p>
               <div className="flex gap-2 justify-end pt-1">
                 <button type="button" onClick={() => setAddTeamOpen(false)} className="btn btn-outline flex-1 sm:flex-initial py-2.5">Cancel</button>
                 <button type="submit" disabled={actionLoading} className="btn btn-green flex-1 sm:flex-initial py-2.5 font-bold shadow-md">
-                  {actionLoading ? 'Adding...' : 'Create Guest Team'}
+                  {actionLoading ? 'Creating...' : 'Create Custom Team'}
                 </button>
               </div>
             </form>

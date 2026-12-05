@@ -7,7 +7,7 @@ import { Match } from '../models/Match.js';
 import { Team, generateTeamCode } from '../models/Team.js';
 import { User } from '../models/User.js';
 import { Innings } from '../models/Innings.js';
-import { Player } from '../models/Player.js';
+import { Player, PLAYER_ROLES } from '../models/Player.js';
 import { requireAuth, optionalAuth, publicUser, signToken } from '../middleware/auth.js';
 import { HttpError, wrap, parse, sid } from '../utils/http.js';
 import { canManageMatch } from '../utils/permissions.js';
@@ -42,8 +42,8 @@ const addTeamSchema = z.object({
   location: z.string().trim().max(80).optional(),
   contact: z.string().trim().max(100).optional(),
   players: z.array(z.object({
-    name: z.string().trim().min(1).max(60),
-    role: z.string().optional().default('batsman'),
+    name: z.string().trim().max(60).optional().default(''),
+    role: z.string().optional().default('Batsman'),
   })).optional(),
 });
 
@@ -77,6 +77,44 @@ const scorerLoginSchema = z.object({
   tournamentCode: z.string().trim().min(3, 'Tournament code is required'),
   pin: z.string().trim().min(4, 'PIN is required'),
 });
+
+const TOURNAMENT_SQUAD_SIZE = 15;
+
+function normalizePlayerRole(role, idx) {
+  const map = {
+    batsman: 'Batsman',
+    bowler: 'Bowler',
+    allrounder: 'All-rounder',
+    'all-rounder': 'All-rounder',
+    wicketkeeper: 'Wicket Keeper',
+    'wicket keeper': 'Wicket Keeper',
+  };
+  if (role) {
+    const mapped = map[String(role).trim().toLowerCase()];
+    if (mapped) return mapped;
+    if (PLAYER_ROLES.includes(role)) return role;
+  }
+  if (idx < 6) return 'Batsman';
+  if (idx === 6) return 'Wicket Keeper';
+  if (idx < 10) return 'All-rounder';
+  return 'Bowler';
+}
+
+async function buildUniqueTournamentTeamName(baseName, tournamentCode, excludeId = null) {
+  const queryFor = (candidate) => {
+    const q = { name: candidate };
+    if (excludeId) q._id = { $ne: excludeId };
+    return Team.findOne(q).collation({ locale: 'en', strength: 2 }).select('_id');
+  };
+  if (!(await queryFor(baseName))) return baseName;
+  const codeCandidate = `${baseName.slice(0, 48)} (${tournamentCode})`;
+  if (!(await queryFor(codeCandidate))) return codeCandidate;
+  let suffix = 2;
+  while (true) {
+    const candidate = `${baseName.slice(0, 44)} (${tournamentCode}-${suffix++})`;
+    if (!(await queryFor(candidate))) return candidate;
+  }
+}
 
 // Helper to check tournament organizer permissions
 function canManageTournament(user, tournament) {
@@ -479,86 +517,84 @@ router.post('/:id/teams', requireAuth, wrap(async (req, res) => {
     throw new HttpError(403, 'Only tournament organizer can add or invite teams');
   }
 
+  if (tournament.teams.length >= tournament.maxTeams) {
+    throw new HttpError(400, `Tournament is full (Maximum ${tournament.maxTeams} teams allowed). Please increase team limit first.`);
+  }
+
   const { teamId, teamCode, isGuest, name, location, contact, players } = parse(addTeamSchema, req.body);
   let team;
+  let displayName = null;
   if (teamId) {
     team = await Team.findById(teamId);
   } else if (teamCode) {
     team = await Team.findOne({ code: teamCode.toUpperCase() });
   } else if (isGuest || name) {
-    if (!name || name.trim().length < 2) {
-      throw new HttpError(400, 'Guest team name must have at least 2 characters');
+    const baseName = (name || '').trim().replace(/\s+/g, ' ');
+    if (baseName.length < 2) {
+      throw new HttpError(400, 'Custom team name must have at least 2 characters');
     }
-    // Check if guest team with this name already exists (created by this user)
-    let existing = await Team.findOne({
-      name: new RegExp(`^${name.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i'),
-      isGuest: true,
+
+    const nameInThisTournament = tournament.teams.some(
+      (t) => String(t.name || '').trim().toLowerCase() === baseName.toLowerCase()
+    );
+    if (nameInThisTournament) {
+      throw new HttpError(400, `${baseName} is already registered in this tournament`);
+    }
+
+    const uniqueDbName = await buildUniqueTournamentTeamName(baseName, tournament.code);
+    let code = generateTeamCode(true);
+    while (await Team.findOne({ code })) {
+      code = generateTeamCode(true);
+    }
+
+    team = await Team.create({
+      name: uniqueDbName,
+      code,
+      location: location?.trim() || tournament.venue || '',
+      description: contact ? `Contact: ${contact.trim()}` : 'Tournament Custom Team',
       createdBy: req.user._id,
+      tournamentId: tournament._id,
+      isGuest: true,
     });
-    if (existing) {
-      team = existing;
-      // Update players if provided
-      if (players && players.length >= 11) {
-        await Player.deleteMany({ team: team._id });
-        await Player.insertMany(
-          players.slice(0, 11).map((p, i) => ({
-            name: p.name.trim() || `Player ${i + 1}`,
-            role: p.role || (i < 4 ? 'batsman' : i < 6 ? 'allrounder' : 'bowler'),
-            team: team._id,
-            battingStyle: 'right',
-            bowlingStyle: 'right_medium',
-          }))
-        );
-      }
-    } else {
-      let code = generateTeamCode(true);
-      while (await Team.findOne({ code })) {
-        code = generateTeamCode(true);
-      }
-      team = await Team.create({
-        name: name.trim(),
-        code,
-        location: location?.trim() || tournament.venue || '',
-        description: contact ? `Contact: ${contact.trim()}` : 'Guest Team',
-        createdBy: req.user._id,
-        isGuest: true,
-      });
-    }
+    displayName = baseName;
+
+    const inputPlayers = Array.isArray(players) ? players.slice(0, TOURNAMENT_SQUAD_SIZE) : [];
+    const playerDocs = Array.from({ length: TOURNAMENT_SQUAD_SIZE }, (_, i) => {
+      const p = inputPlayers[i];
+      return {
+        name: (p?.name || '').trim() || `Player ${i + 1}`,
+        role: normalizePlayerRole(p?.role, i),
+        team: team._id,
+        jerseyNumber: i + 1,
+      };
+    });
+    await Player.insertMany(playerDocs);
   }
 
-  if (!team) throw new HttpError(404, 'Team not found. Please provide a valid Team Code or Guest Team Name.');
+  if (!team) throw new HttpError(404, 'Team not found. Please provide a valid Team Code or Custom Team Name.');
 
-  // Auto-populate 11 ready players for guest teams so matches can be scheduled immediately
+  // Ensure guest/custom teams always have 15 valid players ready
   if (team.isGuest) {
     const pCount = await Player.countDocuments({ team: team._id });
     if (pCount === 0) {
-      // Use named players if provided, else use defaults
-      const playerList = players && players.length >= 11
-        ? players.slice(0, 11).map((p, i) => ({
-            name: p.name.trim() || `${team.name} Player ${i + 1}`,
-            team: team._id,
-            role: p.role || (i < 4 ? 'batsman' : i < 6 ? 'allrounder' : 'bowler'),
-            battingStyle: 'right',
-            bowlingStyle: 'right_medium',
-          }))
-        : Array.from({ length: 11 }, (_, i) => ({
-            name: `${team.name} Player ${i + 1}`,
-            team: team._id,
-            role: i < 4 ? 'batsman' : i < 6 ? 'allrounder' : 'bowler',
-            battingStyle: 'right',
-            bowlingStyle: 'right_medium',
-          }));
-      await Player.insertMany(playerList);
+      const inputPlayers = Array.isArray(players) ? players.slice(0, TOURNAMENT_SQUAD_SIZE) : [];
+      const playerDocs = Array.from({ length: TOURNAMENT_SQUAD_SIZE }, (_, i) => {
+        const p = inputPlayers[i];
+        return {
+          name: (p?.name || '').trim() || `Player ${i + 1}`,
+          role: normalizePlayerRole(p?.role, i),
+          team: team._id,
+          jerseyNumber: i + 1,
+        };
+      });
+      await Player.insertMany(playerDocs);
     }
-  }
-
-  if (tournament.teams.length >= tournament.maxTeams) {
-    throw new HttpError(400, `Tournament is full (Maximum ${tournament.maxTeams} teams allowed). Please increase team limit first.`);
   }
 
   const alreadyJoined = tournament.teams.some((t) => String(t.team) === String(team._id));
   if (alreadyJoined) throw new HttpError(400, `${team.name} is already registered in this tournament`);
 
+  const finalTeamName = displayName || team.name;
   const isOrganizerOwnTeam = String(team.createdBy) === String(req.user._id);
   // If registered team added via teamCode/teamId by organizer and NOT organizer's own team:
   // Set to 'pending' so team admin receives notification to confirm their spot!
@@ -566,7 +602,7 @@ router.post('/:id/teams', requireAuth, wrap(async (req, res) => {
 
   tournament.teams.push({
     team: team._id,
-    name: team.name,
+    name: finalTeamName,
     seed: tournament.teams.length + 1,
     status: initialStatus,
   });
@@ -574,13 +610,13 @@ router.post('/:id/teams', requireAuth, wrap(async (req, res) => {
   await tournament.save();
   res.json({
     message: initialStatus === 'pending'
-      ? `${team.name} added! Notification sent to team admin to confirm spot.`
-      : `${team.name} ${team.isGuest ? '(Guest Team) ' : ''}added to tournament`,
+      ? `${finalTeamName} added! Notification sent to team admin to confirm spot.`
+      : `${finalTeamName} ${team.isGuest ? '(Custom Team) ' : ''}added to tournament`,
     teamCount: tournament.teams.length,
     status: initialStatus,
     team: {
       id: sid(team._id),
-      name: team.name,
+      name: finalTeamName,
       code: team.code,
       location: team.location,
       status: initialStatus,
@@ -607,7 +643,9 @@ router.put('/:id/teams/:teamId', requireAuth, wrap(async (req, res) => {
 
   const teamDoc = await Team.findById(req.params.teamId);
   if (teamDoc) {
-    if (name && name.trim()) teamDoc.name = name.trim();
+    if (name && name.trim()) {
+      teamDoc.name = await buildUniqueTournamentTeamName(name.trim(), tournament.code, teamDoc._id);
+    }
     if (location !== undefined) teamDoc.location = location.trim();
     if (contact !== undefined) teamDoc.description = `Contact: ${contact.trim()}`;
     await teamDoc.save();
@@ -690,6 +728,16 @@ router.delete('/:id/teams/:teamId', requireAuth, wrap(async (req, res) => {
   tournament.teams = tournament.teams.filter((t) => String(t.team) !== String(req.params.teamId));
   tournament.byes = tournament.byes.filter((b) => String(b.team) !== String(req.params.teamId));
   await tournament.save();
+
+  const teamDoc = await Team.findById(req.params.teamId);
+  if (teamDoc && String(teamDoc.tournamentId) === String(tournament._id)) {
+    const hasMatch = await Match.exists({ $or: [{ homeTeam: teamDoc._id }, { awayTeam: teamDoc._id }] });
+    if (!hasMatch) {
+      await Player.deleteMany({ team: teamDoc._id });
+      await Team.deleteOne({ _id: teamDoc._id });
+    }
+  }
+
   res.json({ message: 'Team removed from tournament' });
 }));
 
