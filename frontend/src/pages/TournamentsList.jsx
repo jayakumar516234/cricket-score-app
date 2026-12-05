@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Medal, Plus, Search, Trophy, KeyRound, MapPin, Users, Clock, Check, Copy, Flame, ChevronRight, Zap, Shield, LogIn, X } from 'lucide-react';
+import { Medal, Plus, Search, Trophy, KeyRound, MapPin, Users, Clock, Check, Copy, Flame, ChevronRight, Zap, Shield, X } from 'lucide-react';
 import { useFetch } from '../useFetch.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import { api } from '../api.js';
@@ -10,19 +10,12 @@ import { ScorerLoginModal } from '../components/ScorerLoginModal.jsx';
 
 export default function TournamentsList() {
   const nav = useNavigate();
-  const { user } = useAuth();
+  const { user, isSuper, isAdmin } = useAuth();
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState('all');
   const [createOpen, setCreateOpen] = useState(false);
   const [scorerOpen, setScorerOpen] = useState(false);
   const [copiedCode, setCopiedCode] = useState(null);
-
-  // Join tournament via code
-  const [joinOpen, setJoinOpen] = useState(false);
-  const [joinCode, setJoinCode] = useState('');
-  const [joinLoading, setJoinLoading] = useState(false);
-  const [joinError, setJoinError] = useState('');
-  const [joinSuccess, setJoinSuccess] = useState('');
 
   // Spot Confirmation Action State
   const [spotActionId, setSpotActionId] = useState(null);
@@ -33,6 +26,9 @@ export default function TournamentsList() {
 
   const tournaments = data?.tournaments || [];
   const myInvitations = data?.myInvitations || [];
+  const maxTournaments = data?.maxTournaments ?? 2;
+  const myTournamentCount = data?.myTournamentCount ?? tournaments.filter((t) => t.isOrganizer).length;
+  const hasReachedLimit = Boolean(user && user.role !== 'viewer' && !isSuper && !isAdmin && myTournamentCount >= maxTournaments);
 
   const handleConfirmSpot = async (tournamentId, teamId) => {
     setSpotActionId(`${tournamentId}-${teamId}`);
@@ -67,10 +63,12 @@ export default function TournamentsList() {
     }
   };
 
-  const filteredTournaments = tournaments.filter((t) => {
-    if (filter === 'all') return true;
-    return t.status === filter;
-  });
+  const filteredTournaments = tournaments
+    .filter((t) => {
+      if (filter === 'all') return true;
+      return t.status === filter;
+    })
+    .sort((a, b) => (b.isOrganizer ? 1 : 0) - (a.isOrganizer ? 1 : 0));
 
   const handleCopyCode = (code, e) => {
     e.preventDefault();
@@ -78,24 +76,6 @@ export default function TournamentsList() {
     navigator.clipboard.writeText(code);
     setCopiedCode(code);
     setTimeout(() => setCopiedCode(null), 2000);
-  };
-
-  const handleJoin = async (e) => {
-    e.preventDefault();
-    if (!joinCode.trim()) return;
-    setJoinLoading(true);
-    setJoinError('');
-    setJoinSuccess('');
-    try {
-      const res = await api.post('/tournaments/join', { tournamentCode: joinCode.trim().toUpperCase() });
-      setJoinSuccess(res.message || 'Join request sent! Waiting for organizer approval.');
-      setJoinCode('');
-      reload();
-    } catch (err) {
-      setJoinError(err.message || 'Failed to send join request');
-    } finally {
-      setJoinLoading(false);
-    }
   };
 
   const statusCounts = {
@@ -142,22 +122,21 @@ export default function TournamentsList() {
 
             {user && user.role !== 'viewer' && (
               <button
-                onClick={() => { setJoinOpen(true); setJoinError(''); setJoinSuccess(''); }}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-white/20 hover:bg-white/30 border border-white/30 backdrop-blur-sm min-h-[38px] px-3.5 py-2 text-xs sm:text-sm font-bold text-white transition shadow-2xs"
-                title="Join a tournament with invite code"
-              >
-                <LogIn className="h-4 w-4" />
-                <span>Join via Code</span>
-              </button>
-            )}
-
-            {user && user.role !== 'viewer' && (
-              <button
-                onClick={() => setCreateOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-white text-orange-600 hover:bg-orange-50 min-h-[38px] px-4 py-2 text-xs sm:text-sm font-black shadow-md transition"
+                onClick={() => !hasReachedLimit && setCreateOpen(true)}
+                disabled={hasReachedLimit}
+                title={
+                  hasReachedLimit
+                    ? `Maximum ${maxTournaments} tournaments allowed per user (${myTournamentCount}/${maxTournaments})`
+                    : 'Create a new tournament'
+                }
+                className={`inline-flex items-center gap-1.5 rounded-xl min-h-[38px] px-4 py-2 text-xs sm:text-sm font-black shadow-md transition ${
+                  hasReachedLimit
+                    ? 'bg-white/40 text-white/80 cursor-not-allowed border border-white/30'
+                    : 'bg-white text-orange-600 hover:bg-orange-50'
+                }`}
               >
                 <Plus className="h-4 w-4" />
-                <span>New Tournament</span>
+                <span>{hasReachedLimit ? `Limit Reached (${myTournamentCount}/${maxTournaments})` : 'New Tournament'}</span>
               </button>
             )}
           </div>
@@ -320,11 +299,12 @@ export default function TournamentsList() {
               </p>
               {user && user.role !== 'viewer' && (
                 <button
-                  onClick={() => setCreateOpen(true)}
-                  className="btn btn-green mt-5 text-xs flex items-center gap-1.5 shadow-sm"
+                  onClick={() => !hasReachedLimit && setCreateOpen(true)}
+                  disabled={hasReachedLimit}
+                  className="btn btn-green mt-5 text-xs flex items-center gap-1.5 shadow-sm disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   <Plus className="h-4 w-4" />
-                  <span>Create Tournament</span>
+                  <span>{hasReachedLimit ? `Max ${maxTournaments} Tournaments Reached` : 'Create Tournament'}</span>
                 </button>
               )}
             </div>
@@ -364,6 +344,12 @@ export default function TournamentsList() {
                             )}
                             {isLive ? 'LIVE' : t.status}
                           </span>
+
+                          {t.isOrganizer && (
+                            <span className="inline-flex items-center gap-0.5 text-[9.5px] font-bold px-1.5 py-0.2 rounded-full bg-orange-100 text-orange-800 border border-orange-300">
+                              ★ Your Tournament
+                            </span>
+                          )}
 
                           {t.visibility === 'invited' ? (
                             <span className="inline-flex items-center gap-0.5 text-[9.5px] font-bold px-1.5 py-0.2 rounded-full bg-amber-50 text-amber-800 border border-amber-300" title="Only organizer and participating teams can see">
@@ -455,72 +441,6 @@ export default function TournamentsList() {
         open={scorerOpen}
         onClose={() => setScorerOpen(false)}
       />
-
-      {/* Join Tournament via Code Modal */}
-      {joinOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm" onClick={() => setJoinOpen(false)}>
-          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-sm p-5 space-y-4" onClick={(e) => e.stopPropagation()}>
-            <div className="flex items-center justify-between">
-              <div>
-                <h2 className="text-base font-black text-slate-900 flex items-center gap-2">
-                  <LogIn className="h-4 w-4 text-amber-500" /> Join Tournament
-                </h2>
-                <p className="text-[11px] text-slate-500 mt-0.5">Tournament organizer code enter pannunga</p>
-              </div>
-              <button onClick={() => setJoinOpen(false)} className="text-slate-400 hover:text-slate-700 p-1 rounded-lg hover:bg-slate-100 transition">
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            {joinSuccess ? (
-              <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-4 text-center space-y-2">
-                <div className="flex h-10 w-10 mx-auto items-center justify-center rounded-full bg-emerald-100">
-                  <Check className="h-5 w-5 text-emerald-600" />
-                </div>
-                <p className="text-sm font-bold text-emerald-800">{joinSuccess}</p>
-                <p className="text-[11px] text-emerald-600">Organizer approve panna uadane neenga tournament-la join aaguveenga!</p>
-                <button
-                  onClick={() => { setJoinOpen(false); setJoinSuccess(''); }}
-                  className="mt-1 inline-flex items-center gap-1 rounded-xl bg-emerald-600 hover:bg-emerald-700 px-4 py-2 text-xs font-bold text-white transition"
-                >
-                  Done
-                </button>
-              </div>
-            ) : (
-              <form onSubmit={handleJoin} className="space-y-3">
-                <div>
-                  <label className="text-xs font-bold text-slate-700 mb-1 block">Tournament Code</label>
-                  <input
-                    type="text"
-                    value={joinCode}
-                    onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
-                    placeholder="e.g. TRN-4521"
-                    className="input w-full font-mono font-bold text-sm tracking-widest"
-                    maxLength={10}
-                    autoFocus
-                  />
-                  <p className="text-[10px] text-slate-400 mt-1">Tournament organizer kuduttha code enter pannunga</p>
-                </div>
-
-                {joinError && (
-                  <div className="rounded-lg bg-red-50 border border-red-200 px-3 py-2 text-xs text-red-700 font-medium">
-                    {joinError}
-                  </div>
-                )}
-
-                <button
-                  type="submit"
-                  disabled={joinLoading || !joinCode.trim()}
-                  className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 disabled:opacity-60 px-4 py-2.5 text-sm font-black text-white shadow-md transition"
-                >
-                  {joinLoading ? <Spinner size={16} /> : <LogIn className="h-4 w-4" />}
-                  {joinLoading ? 'Sending Request…' : 'Send Join Request'}
-                </button>
-              </form>
-            )}
-          </div>
-        </div>
-      )}
     </div>
   );
 }

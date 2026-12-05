@@ -152,6 +152,7 @@ export async function api(path, { method = 'GET', body, timeout = 25000, retries
 api.get = (path, opts) => api(path, { method: 'GET', ...opts });
 api.post = (path, body, opts) => api(path, { method: 'POST', body, ...opts });
 api.put = (path, body, opts) => api(path, { method: 'PUT', body, ...opts });
+api.patch = (path, body, opts) => api(path, { method: 'PATCH', body, ...opts });
 api.delete = (path, body, opts) => api(path, { method: 'DELETE', body, ...opts });
 
 export const qs = (params) => {

@@ -99,11 +99,14 @@ router.get('/', optionalAuth, wrap(async (req, res) => {
   const tournaments = await Tournament.find(filter)
     .populate('organizer', 'name username role')
     .sort({ createdAt: -1 })
-    .limit(50);
+    .limit(100);
 
   let myInvitations = [];
   let myTeamIds = [];
+  let myTournamentCount = 0;
+  const maxTournaments = 2;
   if (req.user) {
+    myTournamentCount = await Tournament.countDocuments({ organizer: req.user._id });
     const myTeams = await Team.find({ createdBy: req.user._id }).select('_id name code');
     myTeamIds = myTeams.map((t) => String(t._id));
     if (myTeamIds.length > 0) {
@@ -134,7 +137,7 @@ router.get('/', optionalAuth, wrap(async (req, res) => {
     }
   }
 
-  const isSuperOrAdmin = req.user && (req.user.role === 'superadmin' || req.user.role === 'admin');
+  const isSuperOrAdmin = Boolean(req.user && (req.user.role === 'superadmin' || req.user.role === 'admin'));
 
   // Filter by visibility: 'invited' tournaments are only visible to organizer and invited teams
   const visibleTournaments = tournaments.filter((t) => {
@@ -148,6 +151,17 @@ router.get('/', optionalAuth, wrap(async (req, res) => {
     }
     return true; // public
   });
+
+  // Sort user's own created tournaments at the top
+  if (req.user) {
+    const uid = String(req.user._id);
+    visibleTournaments.sort((a, b) => {
+      const aOwn = String(a.organizer?._id || a.organizer) === uid ? 1 : 0;
+      const bOwn = String(b.organizer?._id || b.organizer) === uid ? 1 : 0;
+      if (aOwn !== bOwn) return bOwn - aOwn;
+      return new Date(b.createdAt) - new Date(a.createdAt);
+    });
+  }
 
   res.json({
     tournaments: visibleTournaments.map((t) => ({
@@ -165,9 +179,13 @@ router.get('/', optionalAuth, wrap(async (req, res) => {
       endDate: t.endDate,
       status: t.status,
       organizerName: t.organizer?.name || 'Tournament Admin',
+      isOrganizer: Boolean(req.user && String(t.organizer?._id || t.organizer) === String(req.user._id)),
       createdAt: t.createdAt,
     })),
     myInvitations,
+    myTournamentCount,
+    maxTournaments,
+    canCreateTournament: Boolean(req.user && req.user.role !== 'viewer' && (isSuperOrAdmin || myTournamentCount < maxTournaments)),
   });
 }));
 
@@ -176,6 +194,13 @@ router.get('/', optionalAuth, wrap(async (req, res) => {
 // ========================
 router.post('/', requireAuth, wrap(async (req, res) => {
   if (req.user?.role === 'viewer') throw new HttpError(403, 'Viewers cannot create tournaments');
+  const isSuperOrAdmin = req.user.role === 'superadmin' || req.user.role === 'admin';
+  if (!isSuperOrAdmin) {
+    const existingCount = await Tournament.countDocuments({ organizer: req.user._id });
+    if (existingCount >= 2) {
+      throw new HttpError(403, 'Maximum 2 tournaments allowed per account');
+    }
+  }
   const d = parse(createTournamentSchema, req.body);
   const code = await Tournament.generateCode();
 
@@ -258,75 +283,25 @@ router.post('/scorer-login', wrap(async (req, res) => {
 }));
 
 // ========================
-// 3.5 Team Admin: Join Tournament via Code (sends pending request)
+// 3.5 Direct Join via Tournament Code is disabled (Organizer sends invite using Team Code)
 // ========================
-router.post('/join', requireAuth, wrap(async (req, res) => {
-  if (req.user?.role === 'viewer') throw new HttpError(403, 'Viewers cannot join tournaments');
-
-  const { tournamentCode } = parse(joinTournamentSchema, req.body);
-
-  // Find tournament
-  const tournament = await Tournament.findOne({ code: tournamentCode.toUpperCase() });
-  if (!tournament) throw new HttpError(404, 'Tournament not found with this code');
-
-  if (tournament.status === 'completed') throw new HttpError(400, 'This tournament is already completed');
-
-  // Find the requesting team (team admin's own team)
-  let myTeam = null;
-  if (req.user.viewTeam) {
-    myTeam = await Team.findById(req.user.viewTeam).select('_id name code');
-  } else {
-    myTeam = await Team.findOne({ createdBy: req.user._id, isGuest: { $ne: true } }).select('_id name code');
-  }
-  if (!myTeam) throw new HttpError(400, 'You need a team to join a tournament');
-
-  // Check if already joined (any status)
-  const existing = tournament.teams.find((t) => String(t.team) === String(myTeam._id));
-  if (existing) {
-    if (existing.status === 'pending') throw new HttpError(400, 'Your join request is already pending approval');
-    throw new HttpError(400, `${myTeam.name} is already in this tournament (${existing.status})`);
-  }
-
-  if (tournament.teams.filter((t) => t.status !== 'pending').length >= tournament.maxTeams) {
-    throw new HttpError(400, `Tournament is full (${tournament.maxTeams} teams). Cannot join.`);
-  }
-
-  // Add with pending status
-  tournament.teams.push({
-    team: myTeam._id,
-    name: myTeam.name,
-    seed: tournament.teams.length + 1,
-    status: 'pending',
-  });
-  await tournament.save();
-
-  res.json({
-    message: `Join request sent! Waiting for organizer to approve "${myTeam.name}"`,
-    tournamentName: tournament.name,
-    teamName: myTeam.name,
-    status: 'pending',
-  });
+router.post('/join', requireAuth, wrap(async () => {
+  throw new HttpError(403, 'Direct join via tournament code is disabled. Ask the tournament organizer to invite your team using your Team Code.');
 }));
 
 // ========================
-// 3.6 Get pending tournament join requests count (for Navbar badge)
+// 3.6 Get pending tournament invitations count (for Navbar badge)
 // ========================
 router.get('/pending-join-count', requireAuth, wrap(async (req, res) => {
-  // 1. Count tournaments I organise that have pending team join requests
-  const tournaments = await Tournament.find({ organizer: req.user._id }).select('teams');
   let count = 0;
-  for (const t of tournaments) {
-    count += t.teams.filter((tm) => tm.status === 'pending').length;
-  }
 
-  // 2. Count tournament invitations for teams owned by req.user where spot confirmation is pending
+  // Count tournament invitations for teams owned by req.user where spot confirmation is pending
   const myTeams = await Team.find({ createdBy: req.user._id }).select('_id');
   const myTeamIds = myTeams.map((t) => t._id);
   if (myTeamIds.length > 0) {
     const invitedTournaments = await Tournament.find({
       'teams.team': { $in: myTeamIds },
       'teams.status': 'pending',
-      organizer: { $ne: req.user._id },
     }).select('teams');
     for (const t of invitedTournaments) {
       count += t.teams.filter((tm) => myTeamIds.some((id) => String(id) === String(tm.team)) && tm.status === 'pending').length;
@@ -500,6 +475,9 @@ router.get('/:id', optionalAuth, wrap(async (req, res) => {
 router.post('/:id/teams', requireAuth, wrap(async (req, res) => {
   const tournament = await Tournament.findById(req.params.id);
   if (!tournament) throw new HttpError(404, 'Tournament not found');
+  if (!canManageTournament(req.user, tournament)) {
+    throw new HttpError(403, 'Only tournament organizer can add or invite teams');
+  }
 
   const { teamId, teamCode, isGuest, name, location, contact, players } = parse(addTeamSchema, req.body);
   let team;
@@ -727,6 +705,15 @@ const handleUpdateTeamStatus = wrap(async (req, res) => {
   const teamEntry = tournament.teams.find((t) => String(t.team) === String(req.params.teamId));
   if (!teamEntry) throw new HttpError(404, 'Team not part of this tournament');
 
+  if (
+    teamEntry.status === 'pending' &&
+    status === 'approved' &&
+    req.user.role !== 'superadmin' &&
+    req.user.role !== 'admin'
+  ) {
+    throw new HttpError(400, 'Invited team must accept the tournament invitation first');
+  }
+
   teamEntry.status = status;
   await tournament.save();
 
@@ -788,8 +775,8 @@ router.post('/:id/generate-fixtures', requireAuth, wrap(async (req, res) => {
   if (!tournament) throw new HttpError(404, 'Tournament not found');
   if (!canManageTournament(req.user, tournament)) throw new HttpError(403, 'Only organizer can generate fixtures');
 
-  const teams = [...tournament.teams];
-  if (teams.length < 2) throw new HttpError(400, 'At least 2 teams required to generate fixtures');
+  const teams = tournament.teams.filter((t) => t.status !== 'pending' && t.status !== 'eliminated');
+  if (teams.length < 2) throw new HttpError(400, 'At least 2 accepted active teams required to generate fixtures');
 
   // Teams with Round 1 Byes skip Round 1
   const round1ByeIds = new Set(tournament.byes.filter((b) => b.round === 'Round 1').map((b) => String(b.team)));
@@ -855,6 +842,15 @@ router.post('/:id/matches', requireAuth, wrap(async (req, res) => {
   const home = await Team.findById(d.homeTeam);
   const away = await Team.findById(d.awayTeam);
   if (!home || !away) throw new HttpError(404, 'One or both teams not found');
+
+  const homeEntry = tournament.teams.find((t) => String(t.team) === String(home._id));
+  const awayEntry = tournament.teams.find((t) => String(t.team) === String(away._id));
+  if (!homeEntry || !awayEntry) {
+    throw new HttpError(400, 'Both teams must be added to this tournament before scheduling a match');
+  }
+  if (homeEntry.status === 'pending' || awayEntry.status === 'pending') {
+    throw new HttpError(400, 'Invited team must accept the tournament request before scheduling a match');
+  }
 
   const match = await Match.create({
     name: `${home.name} vs ${away.name}`,

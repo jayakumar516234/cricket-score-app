@@ -952,7 +952,7 @@ export default function TournamentDetail() {
       {tab === 'teams' && (
         <div className="space-y-4">
 
-          {/* 🔔 Pending Join Requests — Organizer only */}
+          {/* 🔔 Outbound Invitations Awaiting Team Acceptance — Organizer only */}
           {isOrganizer && pendingTeams.length > 0 && (
             <div className="rounded-2xl border-2 border-amber-300 bg-amber-50 p-4 space-y-3 shadow-sm">
               <div className="flex items-center gap-2">
@@ -961,9 +961,9 @@ export default function TournamentDetail() {
                 </div>
                 <div>
                   <h4 className="text-sm font-black text-amber-900">
-                    {pendingTeams.length} Pending Join Request{pendingTeams.length > 1 ? 's' : ''}
+                    {pendingTeams.length} Invitation{pendingTeams.length > 1 ? 's' : ''} Sent (Awaiting Team Acceptance)
                   </h4>
-                  <p className="text-[10px] text-amber-700">Teams waiting for your approval to join this tournament</p>
+                  <p className="text-[10px] text-amber-700">Invited teams must accept the request from their account before they can play matches</p>
                 </div>
               </div>
 
@@ -974,28 +974,16 @@ export default function TournamentDetail() {
                       <div className="text-sm font-bold text-slate-900 truncate">{tm.name}</div>
                       {tm.location && <div className="text-[10px] text-slate-500 truncate">📍 {tm.location}</div>}
                     </div>
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <button
-                        onClick={async () => {
-                          setActionLoading(true); setActionError('');
-                          try {
-                            await api.patch(`/tournaments/${id}/teams/${tm.id}/status`, { status: 'approved' });
-                            setActionSuccess(`✅ ${tm.name} approved!`);
-                            reload();
-                          } catch (err) { setActionError(err.message); }
-                          finally { setActionLoading(false); }
-                        }}
-                        disabled={actionLoading}
-                        className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 px-2.5 py-1.5 text-[11px] font-black text-white shadow-xs transition"
-                      >
-                        <UserCheck className="h-3.5 w-3.5" /> Accept
-                      </button>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span className="inline-flex items-center gap-1 rounded-lg bg-amber-100 text-amber-800 px-2.5 py-1 text-[11px] font-bold">
+                        <Clock className="h-3.5 w-3.5" /> Awaiting Accept
+                      </span>
                       <button
                         onClick={async () => {
                           setActionLoading(true); setActionError('');
                           try {
                             await api.delete(`/tournaments/${id}/teams/${tm.id}`);
-                            setActionSuccess(`❌ ${tm.name} request rejected`);
+                            setActionSuccess(`Invitation cancelled for ${tm.name}`);
                             reload();
                           } catch (err) { setActionError(err.message); }
                           finally { setActionLoading(false); }
@@ -1003,7 +991,7 @@ export default function TournamentDetail() {
                         disabled={actionLoading}
                         className="inline-flex items-center gap-1 rounded-lg bg-red-50 border border-red-200 hover:bg-red-100 disabled:opacity-60 px-2.5 py-1.5 text-[11px] font-black text-red-700 transition"
                       >
-                        <UserX className="h-3.5 w-3.5" /> Reject
+                        <UserX className="h-3.5 w-3.5" /> Cancel Invite
                       </button>
                     </div>
                   </li>
@@ -1211,12 +1199,10 @@ export default function TournamentDetail() {
                             🟢 Reactivate Team
                           </button>
                         ) : isPending ? (
-                          <button
-                            onClick={() => handleUpdateTeamStatus(t.id, 'approved')}
-                            className="flex-1 min-h-[40px] py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs sm:text-sm transition shadow-xs"
-                          >
-                            ✓ Approve Spot
-                          </button>
+                          <div className="flex-1 min-h-[40px] py-2 px-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 font-bold text-xs text-center flex items-center justify-center gap-1.5">
+                            <Clock className="h-3.5 w-3.5 shrink-0" />
+                            <span>Waiting for Team Acceptance</span>
+                          </div>
                         ) : (
                           <>
                             <button
@@ -1496,13 +1482,13 @@ export default function TournamentDetail() {
                   autoFocus
                 />
                 <p className="text-xs text-slate-500">
-                  Ask the opponent manager for their Team Code. If they are not registered on the app, use the <strong>"Guest Team"</strong> tab.
+                  Enter the opponent team&apos;s <strong>Team Code</strong> to send them a tournament invitation. They will join once their team accepts the request. If they are not registered on the app, use the <strong>&quot;Guest Team&quot;</strong> tab.
                 </p>
               </div>
               <div className="flex gap-2 justify-end pt-1">
                 <button type="button" onClick={() => setAddTeamOpen(false)} className="btn btn-outline flex-1 sm:flex-initial py-2.5">Cancel</button>
                 <button type="submit" disabled={actionLoading} className="btn btn-green flex-1 sm:flex-initial py-2.5 font-bold shadow-md">
-                  {actionLoading ? 'Adding...' : 'Add by Code'}
+                  {actionLoading ? 'Sending...' : 'Send Team Request'}
                 </button>
               </div>
             </form>
