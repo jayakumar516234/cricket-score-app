@@ -1,5 +1,5 @@
 import { useState, useMemo } from 'react';
-import { useParams, Link } from 'react-router-dom';
+import { useParams, Link, useNavigate } from 'react-router-dom';
 import {
   ArrowLeft,
   Medal,
@@ -25,6 +25,7 @@ import {
   Bell,
   UserCheck,
   UserX,
+  Pencil,
 } from 'lucide-react';
 import { useFetch } from '../useFetch.js';
 import { useAuth } from '../context/AuthContext.jsx';
@@ -40,6 +41,7 @@ const createDefaultCustomPlayers = () =>
 
 export default function TournamentDetail() {
   const { id } = useParams();
+  const nav = useNavigate();
   const { user, isSuper, isAdmin } = useAuth();
   const [tab, setTab] = useState('fixtures'); // 'fixtures' | 'teams' | 'scorers' | 'rules'
   const [copied, setCopied] = useState(false);
@@ -77,6 +79,16 @@ export default function TournamentDetail() {
   const [editLimitOpen, setEditLimitOpen] = useState(false);
   const [customMaxTeams, setCustomMaxTeams] = useState(16);
 
+  // Edit Tournament modal (status + winning team + details)
+  const [editTournamentOpen, setEditTournamentOpen] = useState(false);
+  const [editTrnName, setEditTrnName] = useState('');
+  const [editTrnStatus, setEditTrnStatus] = useState('upcoming');
+  const [editTrnWinningTeam, setEditTrnWinningTeam] = useState('');
+  const [editTrnVenue, setEditTrnVenue] = useState('');
+  const [editTrnOvers, setEditTrnOvers] = useState(8);
+  const [editTrnMaxTeams, setEditTrnMaxTeams] = useState(16);
+  const [editTrnRules, setEditTrnRules] = useState('');
+
   // Custom match scheduling states
   const [matchHomeTeam, setMatchHomeTeam] = useState('');
   const [matchAwayTeam, setMatchAwayTeam] = useState('');
@@ -94,11 +106,27 @@ export default function TournamentDetail() {
   if (error && !data) return <ErrorBox message={error} onRetry={reload} />;
   if (!data?.tournament) return <ErrorBox message="Tournament not found" onRetry={reload} />;
 
-  const { tournament, matches = [], liveMatches = [], upcomingMatches = [], completedMatches = [], isOrganizer, myTeamsInTournament = [], myOwnTeams: apiMyOwnTeams = [] } = data;
+  const { tournament, matches = [], liveMatches = [], upcomingMatches = [], completedMatches = [], isOrganizer: apiIsOrganizer, myTeamsInTournament = [], myOwnTeams: apiMyOwnTeams = [] } = data;
+  const isOrganizer = Boolean(
+    apiIsOrganizer ||
+    isSuper ||
+    isAdmin ||
+    (user && tournament.organizer?.id && String(user.id) === String(tournament.organizer.id))
+  );
   const teams = tournament.teams || [];
   const byes = tournament.byes || [];
   const grounds = tournament.grounds || ['Ground 1'];
   const scorers = tournament.scorers || [];
+  const winningTeam = tournament.winningTeam || (() => {
+    const w = teams.find((t) => t.status === 'winner');
+    return w ? { id: w.id, name: w.name } : null;
+  })();
+
+  const openAddTeamModal = () => {
+    setAddTeamTab(apiMyOwnTeams.length > 0 ? 'myteam' : 'code');
+    setActionError('');
+    setAddTeamOpen(true);
+  };
 
   // Check if current user is admin of a team with pending spot confirmation in this tournament
   const myPendingSpot = myTeamsInTournament.find((t) => t.canConfirmSpot);
@@ -321,6 +349,47 @@ export default function TournamentDetail() {
     }
   };
 
+  const openEditTournament = () => {
+    setEditTrnName(tournament.name || '');
+    setEditTrnStatus(tournament.status || 'upcoming');
+    setEditTrnWinningTeam(winningTeam?.id || '');
+    setEditTrnVenue(tournament.venue || '');
+    setEditTrnOvers(tournament.defaultOvers || 8);
+    setEditTrnMaxTeams(tournament.maxTeams || 16);
+    setEditTrnRules(tournament.rules || '');
+    setActionError('');
+    setEditTournamentOpen(true);
+  };
+
+  const handleEditTournament = async (e) => {
+    e.preventDefault();
+    if (!editTrnName.trim()) {
+      setActionError('Tournament name is required');
+      return;
+    }
+    setActionLoading(true);
+    setActionError('');
+    try {
+      await api.put(`/tournaments/${id}`, {
+        name: editTrnName.trim(),
+        status: editTrnStatus,
+        winningTeamId: editTrnStatus === 'completed' ? (editTrnWinningTeam || '') : '',
+        venue: editTrnVenue.trim(),
+        defaultOvers: Number(editTrnOvers) || 8,
+        maxTeams: Math.max(teams.length || 2, Number(editTrnMaxTeams) || 16),
+        rules: editTrnRules.trim(),
+      });
+      setEditTournamentOpen(false);
+      setActionSuccess('Tournament updated successfully!');
+      setTimeout(() => setActionSuccess(''), 4000);
+      reload();
+    } catch (err) {
+      setActionError(err.message || 'Failed to update tournament');
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
   const handleRemoveBye = async (teamId) => {
     try {
       await api.delete(`/tournaments/${id}/byes/${teamId}`);
@@ -346,8 +415,8 @@ export default function TournamentDetail() {
     }
   };
 
-  const handleScheduleCustomMatch = async (e) => {
-    e.preventDefault();
+  const handleScheduleCustomMatch = async (e, openAfterCreate = false) => {
+    if (e?.preventDefault) e.preventDefault();
     if (!matchHomeTeam || !matchAwayTeam) {
       setActionError('Please select both Home and Away teams');
       return;
@@ -359,7 +428,7 @@ export default function TournamentDetail() {
     setActionLoading(true);
     setActionError('');
     try {
-      await api.post(`/tournaments/${id}/matches`, {
+      const res = await api.post(`/tournaments/${id}/matches`, {
         homeTeam: matchHomeTeam,
         awayTeam: matchAwayTeam,
         round: matchRound,
@@ -367,6 +436,10 @@ export default function TournamentDetail() {
         overs: Number(matchOvers) || tournament.defaultOvers || 8,
       });
       setScheduleMatchOpen(false);
+      if (openAfterCreate && res?.matchId) {
+        nav(`/matches/${res.matchId}`);
+        return;
+      }
       setActionSuccess('Match scheduled successfully!');
       setTimeout(() => setActionSuccess(''), 3000);
       reload();
@@ -521,6 +594,17 @@ export default function TournamentDetail() {
                 <KeyRound className="h-3.5 w-3.5" />
                 <span>Scorer Mode</span>
               </button>
+
+              {isOrganizer && (
+                <button
+                  onClick={openEditTournament}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-white/20 hover:bg-white/30 backdrop-blur-sm border border-white/40 px-3 py-1.5 text-xs font-black text-white shadow-sm transition"
+                  title="Edit tournament details, status & winning team"
+                >
+                  <Pencil className="h-3.5 w-3.5" />
+                  <span>Edit Tournament</span>
+                </button>
+              )}
             </div>
           </div>
 
@@ -552,6 +636,52 @@ export default function TournamentDetail() {
           </div>
         </div>
       </section>
+
+      {/* 🏆 Winning Team Champion Banner (Top of Tournament) */}
+      {tournament.status === 'completed' && winningTeam && (
+        <section className="relative overflow-hidden rounded-2xl border-2 border-amber-400 bg-gradient-to-r from-amber-50 via-yellow-50 to-orange-50 p-4 shadow-md animate-in fade-in">
+          <div className="flex items-center justify-between gap-3 flex-wrap">
+            <div className="flex items-center gap-3">
+              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-amber-400 to-orange-500 text-white shadow-md text-2xl">
+                🏆
+              </div>
+              <div>
+                <span className="text-[10px] font-black uppercase tracking-widest text-amber-700 block">
+                  Winning Team · Tournament Champion
+                </span>
+                <h3 className="text-lg sm:text-xl font-black text-slate-900 leading-tight">
+                  {winningTeam.name}
+                </h3>
+              </div>
+            </div>
+            {isOrganizer && (
+              <button
+                onClick={openEditTournament}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-white hover:bg-amber-100 border border-amber-300 px-3 py-1.5 text-xs font-bold text-amber-900 transition shadow-2xs"
+              >
+                <Pencil className="h-3.5 w-3.5" />
+                <span>Change Winner</span>
+              </button>
+            )}
+          </div>
+        </section>
+      )}
+
+      {tournament.status === 'completed' && !winningTeam && isOrganizer && (
+        <section className="rounded-2xl border border-amber-300 bg-amber-50/80 p-3.5 flex items-center justify-between gap-3 flex-wrap">
+          <div className="flex items-center gap-2.5 text-xs text-amber-900 font-bold">
+            <Trophy className="h-4 w-4 text-amber-600 shrink-0" />
+            <span>Tournament completed! Edit tournament to select the Winning Team.</span>
+          </div>
+          <button
+            onClick={openEditTournament}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 hover:bg-amber-600 px-3 py-1.5 text-xs font-black text-white shadow-xs transition"
+          >
+            <Trophy className="h-3.5 w-3.5" />
+            <span>Select Winning Team</span>
+          </button>
+        </section>
+      )}
 
       {/* Global Action Banner Notification */}
       {actionSuccess && (
@@ -749,6 +879,13 @@ export default function TournamentDetail() {
                 </span>
               </div>
               <div className="flex flex-wrap items-center gap-2">
+                <button
+                  onClick={openAddTeamModal}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-black text-xs px-3.5 py-2 shadow-sm transition"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  <span>Add Team</span>
+                </button>
                 {matches.length === 0 && (
                   <button
                     onClick={handleGenerateFixtures}
@@ -760,7 +897,7 @@ export default function TournamentDetail() {
                   </button>
                 )}
                 <button
-                  onClick={() => setScheduleMatchOpen(true)}
+                  onClick={() => { setActionError(''); setScheduleMatchOpen(true); }}
                   className="inline-flex items-center gap-1.5 rounded-xl border-2 border-slate-300 bg-white hover:bg-slate-50 text-slate-700 font-bold text-xs px-3 py-2 transition"
                 >
                   <Plus className="h-3.5 w-3.5" />
@@ -1022,12 +1159,7 @@ export default function TournamentDetail() {
             {isOrganizer && (
               <div className="flex items-center gap-2 flex-wrap">
                 <button
-                  onClick={() => {
-                    // Auto-select "My Team" tab if organizer has own teams not yet added
-                    setAddTeamTab(apiMyOwnTeams.length > 0 ? 'myteam' : 'code');
-                    setActionError('');
-                    setAddTeamOpen(true);
-                  }}
+                  onClick={openAddTeamModal}
                   className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-emerald-500 to-green-600 hover:from-emerald-600 hover:to-green-700 text-white font-black text-xs px-3 py-2 shadow-md transition"
                 >
                   <Plus className="h-3.5 w-3.5" />
@@ -1201,23 +1333,18 @@ export default function TournamentDetail() {
                             <Clock className="h-3.5 w-3.5 shrink-0" />
                             <span>Waiting for Team Acceptance</span>
                           </div>
+                        ) : isWinner ? (
+                          <div className="flex-1 min-h-[40px] py-2 px-3 rounded-xl bg-amber-50 border border-amber-300 text-amber-800 font-black text-xs text-center flex items-center justify-center gap-1.5">
+                            <span>🏆 Winning Team</span>
+                          </div>
                         ) : (
-                          <>
-                            <button
-                              onClick={() => handleUpdateTeamStatus(t.id, 'eliminated')}
-                              className="flex-1 min-h-[40px] py-2 px-3 rounded-xl bg-red-50 hover:bg-red-100 border border-red-200 text-red-700 font-bold text-xs sm:text-sm transition"
-                              title="Eliminate team after match"
-                            >
-                              🔴 Eliminate
-                            </button>
-                            <button
-                              onClick={() => handleUpdateTeamStatus(t.id, 'winner')}
-                              className="min-h-[40px] py-2 px-3.5 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-800 font-bold text-xs sm:text-sm transition"
-                              title="Crown as Winner"
-                            >
-                              🏆 Winner
-                            </button>
-                          </>
+                          <button
+                            onClick={() => handleUpdateTeamStatus(t.id, 'eliminated')}
+                            className="flex-1 min-h-[40px] py-2 px-3 rounded-xl bg-red-50 hover:bg-red-100 border border-red-200 text-red-700 font-bold text-xs sm:text-sm transition"
+                            title="Eliminate team after match"
+                          >
+                            🔴 Eliminate
+                          </button>
                         )}
                       </div>
                     )}
@@ -1722,7 +1849,12 @@ export default function TournamentDetail() {
 
       {/* Schedule Custom Match Modal */}
       <Modal open={scheduleMatchOpen} onClose={() => setScheduleMatchOpen(false)} title="Schedule Match (Any Teams / Direct Final)">
-        <form onSubmit={handleScheduleCustomMatch} className="space-y-4">
+        <form onSubmit={(e) => handleScheduleCustomMatch(e, false)} className="space-y-4">
+          {actionError && (
+            <div className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-xl px-3 py-2 font-semibold">
+              ⚠️ {actionError}
+            </div>
+          )}
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="label font-bold">Home Team</label>
@@ -1806,12 +1938,20 @@ export default function TournamentDetail() {
             </div>
           </div>
 
-          <div className="flex gap-2 justify-end pt-2">
+          <div className="flex flex-wrap gap-2 justify-end pt-2">
             <button type="button" onClick={() => setScheduleMatchOpen(false)} className="btn btn-outline">
               Cancel
             </button>
-            <button type="submit" disabled={actionLoading} className="btn btn-green">
+            <button type="submit" disabled={actionLoading} className="btn btn-outline border-pitch-300 text-pitch-700 hover:bg-pitch-50 font-bold">
               Create Match
+            </button>
+            <button
+              type="button"
+              disabled={actionLoading}
+              onClick={() => handleScheduleCustomMatch(null, true)}
+              className="btn btn-green font-bold"
+            >
+              Create &amp; Update Match
             </button>
           </div>
         </form>
@@ -1916,6 +2056,125 @@ export default function TournamentDetail() {
             </button>
             <button type="submit" disabled={actionLoading} className="btn btn-green">
               Update Limit
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Edit Tournament Modal (Status + Winning Team + Details) */}
+      <Modal open={editTournamentOpen} onClose={() => { setEditTournamentOpen(false); setActionError(''); }} title="Edit Tournament & Winning Team">
+        <form onSubmit={handleEditTournament} className="space-y-3.5 text-sm">
+          {actionError && (
+            <div className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-xl px-3 py-2 font-semibold">
+              ⚠️ {actionError}
+            </div>
+          )}
+
+          <div>
+            <label className="label font-bold text-slate-700">Tournament Name *</label>
+            <input
+              type="text"
+              value={editTrnName}
+              onChange={(e) => setEditTrnName(e.target.value)}
+              className="input font-bold py-2.5"
+              required
+            />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="label font-bold text-slate-700">Tournament Status</label>
+              <DropdownSelect
+                value={editTrnStatus}
+                onChange={(val) => {
+                  setEditTrnStatus(val);
+                  if (val !== 'completed') setEditTrnWinningTeam('');
+                }}
+                options={[
+                  { value: 'upcoming', label: '🟡 Upcoming' },
+                  { value: 'live', label: '🟢 Live' },
+                  { value: 'completed', label: '🏁 Completed' },
+                ]}
+                buttonClassName="font-bold"
+              />
+            </div>
+
+            <div>
+              <label className="label font-bold text-slate-700">🏆 Winning Team</label>
+              {editTrnStatus === 'completed' ? (
+                <DropdownSelect
+                  value={editTrnWinningTeam}
+                  onChange={(val) => setEditTrnWinningTeam(val)}
+                  options={[
+                    { value: '', label: '-- Select Winning Team --' },
+                    ...teams
+                      .filter((t) => t.status !== 'pending')
+                      .map((t) => ({
+                        value: t.id,
+                        label: `🏆 ${t.name}`,
+                      })),
+                  ]}
+                  placeholder="-- Select Winning Team --"
+                  buttonClassName="font-bold"
+                />
+              ) : (
+                <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-[11px] text-slate-500">
+                  Set Status to <strong>Completed</strong> to pick the Winning Team.
+                </div>
+              )}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-3 gap-2.5">
+            <div className="col-span-3 sm:col-span-1">
+              <label className="label font-bold text-slate-700">Venue</label>
+              <input
+                type="text"
+                value={editTrnVenue}
+                onChange={(e) => setEditTrnVenue(e.target.value)}
+                className="input py-2 text-xs font-semibold"
+              />
+            </div>
+            <div>
+              <label className="label font-bold text-slate-700">Overs</label>
+              <input
+                type="number"
+                min={1}
+                max={50}
+                value={editTrnOvers}
+                onChange={(e) => setEditTrnOvers(Number(e.target.value) || 8)}
+                className="input py-2 text-xs font-bold"
+              />
+            </div>
+            <div>
+              <label className="label font-bold text-slate-700">Max Teams</label>
+              <input
+                type="number"
+                min={teams.length || 2}
+                max={128}
+                value={editTrnMaxTeams}
+                onChange={(e) => setEditTrnMaxTeams(Number(e.target.value) || 16)}
+                className="input py-2 text-xs font-bold"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="label font-bold text-slate-700">Rules (Optional)</label>
+            <textarea
+              rows={2}
+              value={editTrnRules}
+              onChange={(e) => setEditTrnRules(e.target.value)}
+              className="input resize-none py-2 text-xs"
+            />
+          </div>
+
+          <div className="flex gap-2 justify-end pt-2">
+            <button type="button" onClick={() => setEditTournamentOpen(false)} className="btn btn-outline">
+              Cancel
+            </button>
+            <button type="submit" disabled={actionLoading} className="btn btn-green font-bold">
+              {actionLoading ? 'Saving...' : 'Save Tournament'}
             </button>
           </div>
         </form>

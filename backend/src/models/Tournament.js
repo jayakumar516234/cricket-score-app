@@ -49,6 +49,8 @@ const tournamentSchema = new Schema(
     visibility: { type: String, enum: ['public', 'invited'], default: 'public', index: true },
     status: { type: String, enum: ['upcoming', 'live', 'completed'], default: 'upcoming', index: true },
     organizer: { type: Schema.Types.ObjectId, ref: 'User', required: true, index: true },
+    winningTeam: { type: Schema.Types.ObjectId, ref: 'Team', default: null },
+    winningTeamName: { type: String, default: '' },
     teams: [tournamentTeamSchema],
     byes: [tournamentByeSchema],
     scorers: [tournamentScorerSchema],

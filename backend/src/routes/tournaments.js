@@ -116,11 +116,12 @@ async function buildUniqueTournamentTeamName(baseName, tournamentCode, excludeId
   }
 }
 
-// Helper to check tournament organizer permissions
+// Helper to check tournament organizer permissions (works with both populated and unpopulated organizer)
 function canManageTournament(user, tournament) {
   if (!user) return false;
   if (user.role === 'superadmin' || user.role === 'admin') return true;
-  return String(tournament.organizer) === String(user._id);
+  const orgId = tournament?.organizer?._id || tournament?.organizer;
+  return Boolean(orgId && String(orgId) === String(user._id));
 }
 
 // ========================
@@ -216,6 +217,8 @@ router.get('/', optionalAuth, wrap(async (req, res) => {
       startDate: t.startDate,
       endDate: t.endDate,
       status: t.status,
+      winningTeam: t.winningTeam ? sid(t.winningTeam) : null,
+      winningTeamName: t.winningTeamName || t.teams.find((tm) => tm.status === 'winner')?.name || '',
       organizerName: t.organizer?.name || 'Tournament Admin',
       isOrganizer: Boolean(req.user && String(t.organizer?._id || t.organizer) === String(req.user._id)),
       createdAt: t.createdAt,
@@ -411,7 +414,7 @@ router.get('/:id', optionalAuth, wrap(async (req, res) => {
       })),
       resultSummary: m.status === 'completed' ? m.result?.summary : null,
       isBye: m.isBye || false,
-      canManage: req.user ? canManageMatch(req.user, m) : false,
+      canManage: req.user ? (isOrganizer || canManageMatch(req.user, m)) : false,
     };
   });
 
@@ -468,6 +471,12 @@ router.get('/:id', optionalAuth, wrap(async (req, res) => {
       endDate: tournament.endDate,
       status: tournament.status,
       rules: tournament.rules,
+      winningTeam: (() => {
+        const winnerEntry = tournament.teams.find((t) => t.status === 'winner');
+        const wtId = tournament.winningTeam || winnerEntry?.team?._id || winnerEntry?.team;
+        const wtName = tournament.winningTeamName || winnerEntry?.name || winnerEntry?.team?.name;
+        return wtId ? { id: sid(wtId), name: wtName || 'Winner' } : null;
+      })(),
       organizer: {
         id: sid(tournament.organizer?._id),
         name: tournament.organizer?.name || 'Organizer',
@@ -753,6 +762,10 @@ const handleUpdateTeamStatus = wrap(async (req, res) => {
   const teamEntry = tournament.teams.find((t) => String(t.team) === String(req.params.teamId));
   if (!teamEntry) throw new HttpError(404, 'Team not part of this tournament');
 
+  if (status === 'winner') {
+    throw new HttpError(400, 'Please mark the tournament status as Completed and select the Winning Team from Edit Tournament');
+  }
+
   if (
     teamEntry.status === 'pending' &&
     status === 'approved' &&
@@ -959,8 +972,8 @@ router.put('/:id', requireAuth, wrap(async (req, res) => {
   if (!tournament) throw new HttpError(404, 'Tournament not found');
   if (!canManageTournament(req.user, tournament)) throw new HttpError(403, 'Only organizer can update tournament');
 
-  const { name, description, venue, grounds, status, defaultOvers, maxTeams, rules } = req.body;
-  if (name) tournament.name = name;
+  const { name, description, venue, grounds, status, defaultOvers, maxTeams, rules, winningTeamId } = req.body;
+  if (name && String(name).trim()) tournament.name = String(name).trim();
   if (description !== undefined) tournament.description = description;
   if (venue !== undefined) tournament.venue = venue;
   if (grounds && Array.isArray(grounds)) tournament.grounds = grounds;
@@ -968,6 +981,41 @@ router.put('/:id', requireAuth, wrap(async (req, res) => {
   if (defaultOvers) tournament.defaultOvers = Number(defaultOvers);
   if (maxTeams) tournament.maxTeams = Number(maxTeams);
   if (rules !== undefined) tournament.rules = rules;
+
+  if (winningTeamId !== undefined) {
+    if (!winningTeamId) {
+      tournament.winningTeam = null;
+      tournament.winningTeamName = '';
+      tournament.teams.forEach((t) => {
+        if (t.status === 'winner') t.status = 'approved';
+      });
+    } else {
+      if (tournament.status !== 'completed') {
+        throw new HttpError(400, 'Please set tournament status to Completed before selecting a Winning Team');
+      }
+      const chosen = tournament.teams.find((t) => String(t.team) === String(winningTeamId));
+      if (!chosen) throw new HttpError(404, 'Selected winning team is not part of this tournament');
+      if (chosen.status === 'pending') {
+        throw new HttpError(400, 'Pending invited team cannot be selected as Winning Team');
+      }
+      tournament.teams.forEach((t) => {
+        if (String(t.team) === String(chosen.team)) {
+          t.status = 'winner';
+        } else if (t.status === 'winner') {
+          t.status = 'approved';
+        }
+      });
+      tournament.winningTeam = chosen.team;
+      tournament.winningTeamName = chosen.name;
+    }
+  } else if (status && status !== 'completed') {
+    // Clear winner if tournament is moved back from completed
+    tournament.winningTeam = null;
+    tournament.winningTeamName = '';
+    tournament.teams.forEach((t) => {
+      if (t.status === 'winner') t.status = 'approved';
+    });
+  }
 
   await tournament.save();
   res.json({ message: 'Tournament updated successfully', tournament });

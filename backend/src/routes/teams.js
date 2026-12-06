@@ -343,7 +343,19 @@ router.get('/:id', wrap(async (req, res) => {
   if (!viewerMayViewTeam(req.user, team)) throw new HttpError(403, 'You can only view your own team');
 
   // Privacy protection: other users' guest teams cannot be viewed
-  if ((team.isGuest || team.isOpponent) && String(team.createdBy) !== String(req.user._id) && req.user.role !== 'superadmin' && req.user.role !== 'admin') {
+  const isTournamentScorerForTeam = Boolean(
+    req.user.role === 'scorer' &&
+    team.tournamentId &&
+    req.user.tournamentId &&
+    String(req.user.tournamentId) === String(team.tournamentId)
+  );
+  if (
+    (team.isGuest || team.isOpponent) &&
+    String(team.createdBy) !== String(req.user._id) &&
+    req.user.role !== 'superadmin' &&
+    req.user.role !== 'admin' &&
+    !isTournamentScorerForTeam
+  ) {
     throw new HttpError(404, 'Team not found');
   }
 

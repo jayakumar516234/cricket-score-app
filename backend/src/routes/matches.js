@@ -130,6 +130,10 @@ async function getMatch(id) {
 
 async function requireManage(user, match) {
   if (canManageMatch(user, match)) return;
+  if (match.tournament) {
+    const isOrganizer = await Tournament.exists({ _id: match.tournament, organizer: user._id });
+    if (isOrganizer) return;
+  }
   const homeId = match.homeTeam?._id ?? match.homeTeam;
   const awayId = match.awayTeam?._id ?? match.awayTeam;
   const or = [{ createdBy: user._id }];

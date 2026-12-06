@@ -261,7 +261,7 @@ export default function MatchPage() {
   return (
     <div className="space-y-2.5 sm:space-y-4">
       <div className="flex items-center gap-2">
-        <Link to="/matches" className="btn btn-ghost !p-1.5 sm:!p-2" aria-label="Back to matches"><ArrowLeft className="h-4 w-4 sm:h-5 sm:w-5" /></Link>
+        <Link to={match.tournament ? `/tournaments/${match.tournament}` : '/matches'} className="btn btn-ghost !p-1.5 sm:!p-2" aria-label="Back"><ArrowLeft className="h-4 w-4 sm:h-5 sm:w-5" /></Link>
         <div className="min-w-0 flex-1">
           <h1 className="truncate text-base sm:text-lg font-bold text-slate-900 leading-tight">{match.homeTeam.name} vs {match.awayTeam.name}</h1>
           <p className="text-[11px] sm:text-xs text-slate-500 truncate">{match.format} · {match.overs} overs{match.venue ? ` · ${match.venue}` : ''}{match.date ? ` · ${fmtDate(match.date)}` : ''}</p>

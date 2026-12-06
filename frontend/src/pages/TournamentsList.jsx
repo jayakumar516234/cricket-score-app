@@ -380,6 +380,12 @@ export default function TournamentsList() {
                         {t.name}
                       </h3>
 
+                      {t.status === 'completed' && t.winningTeamName && (
+                        <div className="mt-1.5 inline-flex items-center gap-1 rounded-lg bg-amber-50 border border-amber-300 px-2 py-0.5 text-[10px] font-black text-amber-800">
+                          <span>🏆 Winning Team: {t.winningTeamName}</span>
+                        </div>
+                      )}
+
                       {t.venue && (
                         <p className="flex items-center gap-1 text-[10px] text-slate-500 mt-1">
                           <MapPin className="h-3 w-3 text-slate-400 shrink-0" />

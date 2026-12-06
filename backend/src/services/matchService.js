@@ -205,7 +205,7 @@ export async function buildView(match, user) {
     views.push(inningsView(inn, state, names));
   }
   const scorecard = (match.status === 'completed' || match.status === 'abandoned') ? await Scorecard.findOne({ match: match._id }).lean() : null;
-  const tournamentDoc = match.tournament ? await Tournament.findById(match.tournament).select('name code format').lean() : null;
+  const tournamentDoc = match.tournament ? await Tournament.findById(match.tournament).select('name code format organizer').lean() : null;
   const plain = match.toObject();
   const xiOut = (list) => list.map((p) => ({ id: sid(p.player), name: p.name, role: p.role, jerseyNumber: p.jerseyNumber, guest: !!p.guest }));
   const teamDoc = (id) => teams.find((x) => sid(x._id) === sid(id));
@@ -233,7 +233,7 @@ export async function buildView(match, user) {
       approvalRespondedAt: match.approvalRespondedAt || null,
       fixedXI: effectiveFixedXI,
       allowUserPlayingXiSetting: Boolean(features.allowUserPlayingXiSetting),
-      openSquadEnabled,
+      openSquadEnabled: !effectiveFixedXI,
       tournament: match.tournament ? sid(match.tournament) : null,
       tournamentName: tournamentDoc?.name || null,
       tournamentCode: tournamentDoc?.code || null,
@@ -252,7 +252,9 @@ export async function buildView(match, user) {
     },
     innings: views,
     scorecard: scorecard ? { innings: scorecard.innings, result: scorecard.result, playerOfMatch: scorecard.playerOfMatch } : null,
-    canManage: canManageMatch(user, match, teamDoc(match.homeTeam), awayTeamDoc),
+    canManage:
+      canManageMatch(user, match, teamDoc(match.homeTeam), awayTeamDoc) ||
+      Boolean(user && tournamentDoc?.organizer && String(tournamentDoc.organizer) === String(user._id)),
     canRespondApproval,
     // true when the signed-in user owns that team, so new players can be saved into it
     canEditTeams: { home: !!teamDoc(match.homeTeam) && canManageTeam(user, teamDoc(match.homeTeam)), away: !!teamDoc(match.awayTeam) && canManageTeam(user, teamDoc(match.awayTeam)) },
