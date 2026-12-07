@@ -15,6 +15,7 @@ import { downloadMatchPoster } from '../utils/matchPoster.js';
 import { QRCodeModal } from '../components/QRCodeModal.jsx';
 import { LiveMatchChat } from '../components/LiveMatchChat.jsx';
 import {
+  getOfflineMatch,
   getOfflineMatchView,
   recordOfflineBall,
   undoOfflineBall,
@@ -189,16 +190,11 @@ export default function MatchPage() {
     }
   }, [view?.canManage, view?.match?.status]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Runs an API action, replaces the view with the server's answer, returns true on success.
+  // Runs an action (API or offline storage), replaces the view with the updated state.
   const act = async (fn) => {
     setBusy(true);
     setActError('');
     try {
-      if (isOffline) {
-        const updated = finishOfflineMatch(id);
-        if (updated) setOfflineView(updated);
-        return { ok: true, res: updated };
-      }
       const res = await fn();
       if (res?.match) setData(res);
       return { ok: true, res };
@@ -574,12 +570,13 @@ function TargetView({ view, act, busy, id, queueProps }) {
 
   const handleStartSecondInnings = async () => {
     if (view.isOffline) {
-      const m = getOfflineMatch(id);
-      if (m) {
+      await act(() => {
+        const m = getOfflineMatch(id);
+        if (!m) throw new Error('Offline match not found');
         m.currentInnings = 2;
         saveOfflineMatch(m);
-        if (act) act(() => Promise.resolve());
-      }
+        return getOfflineMatchView(id);
+      });
       return;
     }
 
@@ -793,7 +790,10 @@ function LiveView({ view, act, busy, id, queueProps }) {
   const endMatch = async () => {
     const winnerToSend = isTied && tieDecision === 'super_over' ? tieWinner : undefined;
     const r = await act(async () => {
-      if (!view.isOffline && queueProps?.flushQueue) {
+      if (view.isOffline) {
+        return finishOfflineMatch(id);
+      }
+      if (queueProps?.flushQueue) {
         const synced = await queueProps.flushQueue();
         if (!synced?.ok) {
           throw new Error(synced?.error || 'Updating last balls to server… Please wait a moment and try again.');
@@ -1628,8 +1628,14 @@ function ManagerTools({ view, act, busy, id, nav }) {
         deleteOfflineMatch(id);
         nav('/matches');
       } else if (dialog === 'abandon') {
-        match.status = 'abandoned';
-        saveOfflineMatch(match);
+        await act(() => {
+          const m = getOfflineMatch(id);
+          if (m) {
+            m.status = 'abandoned';
+            saveOfflineMatch(m);
+          }
+          return getOfflineMatchView(id);
+        });
         setDialog(null);
       }
       return;

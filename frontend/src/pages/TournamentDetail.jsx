@@ -39,6 +39,52 @@ const createDefaultCustomPlayers = () =>
     role: i < 6 ? 'Batsman' : i === 6 ? 'Wicket Keeper' : i < 10 ? 'All-rounder' : 'Bowler',
   }));
 
+function PlayerSquadRows({ players, onChange, tone = 'amber' }) {
+  const borderCls = tone === 'emerald' ? 'border-emerald-200' : 'border-amber-200';
+  const badgeCls = tone === 'emerald'
+    ? 'bg-emerald-100 border-emerald-200 text-emerald-700'
+    : 'bg-amber-100 border-amber-200 text-amber-700';
+  const focusCls = tone === 'emerald' ? 'focus:border-emerald-400' : 'focus:border-amber-400';
+
+  return (
+    <div className="space-y-1 max-h-56 overflow-y-auto pr-0.5">
+      {players.map((player, idx) => (
+        <div key={player.id || idx} className={`flex items-center gap-1.5 p-1 rounded-xl border ${borderCls} bg-white`}>
+          <span className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-md border font-mono text-[9px] font-black ${badgeCls}`}>
+            {idx + 1}
+          </span>
+          <input
+            type="text"
+            className="input !py-1 !px-2 flex-1 text-xs border-slate-200 font-medium bg-white"
+            value={player.name}
+            onChange={(e) => {
+              const updated = [...players];
+              updated[idx] = { ...updated[idx], name: e.target.value };
+              onChange(updated);
+            }}
+            placeholder={`Player ${idx + 1}`}
+            maxLength={60}
+          />
+          <select
+            value={player.role}
+            onChange={(e) => {
+              const updated = [...players];
+              updated[idx] = { ...updated[idx], role: e.target.value };
+              onChange(updated);
+            }}
+            className={`shrink-0 rounded-lg border border-slate-200 bg-white px-1.5 py-1 text-[10px] font-bold text-slate-700 focus:outline-none ${focusCls}`}
+          >
+            <option value="Batsman">🏏 Bat</option>
+            <option value="Bowler">⚾ Bowl</option>
+            <option value="All-rounder">⚡ All</option>
+            <option value="Wicket Keeper">🧤 WK</option>
+          </select>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export default function TournamentDetail() {
   const { id } = useParams();
   const nav = useNavigate();
@@ -65,6 +111,10 @@ export default function TournamentDetail() {
   const [editTeamName, setEditTeamName] = useState('');
   const [editTeamCity, setEditTeamCity] = useState('');
   const [editTeamContact, setEditTeamContact] = useState('');
+  const [editTeamIsGuest, setEditTeamIsGuest] = useState(false);
+  const [editTeamPlayers, setEditTeamPlayers] = useState([]);
+  const [editTeamPlayersLoading, setEditTeamPlayersLoading] = useState(false);
+  const [editTeamError, setEditTeamError] = useState('');
 
   const [awardByeOpen, setAwardByeOpen] = useState(false);
   const [selectedTeamForBye, setSelectedTeamForBye] = useState('');
@@ -267,31 +317,79 @@ export default function TournamentDetail() {
     }
   };
 
-  const openEditTeam = (t) => {
+  const openEditTeam = async (t) => {
     setEditTeamId(t.id);
     setEditTeamName(t.name || '');
     setEditTeamCity(t.location || '');
     setEditTeamContact(t.contact || '');
+    setEditTeamIsGuest(Boolean(t.isGuest));
+    setEditTeamPlayers([]);
+    setEditTeamError('');
     setEditTeamOpen(true);
+
+    if (t.isGuest) {
+      setEditTeamPlayersLoading(true);
+      try {
+        const res = await api.get(`/tournaments/${id}/teams/${t.id}/players`);
+        if (Array.isArray(res?.players) && res.players.length > 0) {
+          setEditTeamPlayers(res.players);
+        } else {
+          setEditTeamPlayers(createDefaultCustomPlayers());
+        }
+      } catch (err) {
+        setEditTeamError(err.message || 'Failed to load custom team players');
+      } finally {
+        setEditTeamPlayersLoading(false);
+      }
+    }
   };
 
   const handleEditTeam = async (e) => {
     e.preventDefault();
-    if (!editTeamName.trim()) return;
+    if (!editTeamName.trim()) {
+      setEditTeamError('Team name is required');
+      return;
+    }
+
+    const payload = {
+      name: editTeamName.trim(),
+      location: editTeamCity.trim(),
+      contact: editTeamContact.trim(),
+    };
+
+    if (editTeamIsGuest && editTeamPlayers.length > 0) {
+      const seen = new Set();
+      for (let i = 0; i < editTeamPlayers.length; i++) {
+        const pName = (editTeamPlayers[i].name || '').trim().replace(/\s+/g, ' ');
+        if (!pName) {
+          setEditTeamError(`Player ${i + 1} name cannot be empty`);
+          return;
+        }
+        const key = pName.toLowerCase();
+        if (seen.has(key)) {
+          setEditTeamError(`Duplicate player name: "${pName}"`);
+          return;
+        }
+        seen.add(key);
+      }
+      payload.players = editTeamPlayers.map((p) => ({
+        id: p.id,
+        name: (p.name || '').trim().replace(/\s+/g, ' '),
+        role: p.role,
+      }));
+    }
+
     setActionLoading(true);
     setActionError('');
+    setEditTeamError('');
     try {
-      await api.put(`/tournaments/${id}/teams/${editTeamId}`, {
-        name: editTeamName.trim(),
-        location: editTeamCity.trim(),
-        contact: editTeamContact.trim(),
-      });
+      await api.put(`/tournaments/${id}/teams/${editTeamId}`, payload);
       setEditTeamOpen(false);
       setActionSuccess('Team details updated successfully!');
       setTimeout(() => setActionSuccess(''), 3000);
       reload();
     } catch (err) {
-      setActionError(err.message || 'Failed to update team');
+      setEditTeamError(err.message || 'Failed to update team');
     } finally {
       setActionLoading(false);
     }
@@ -1693,41 +1791,7 @@ export default function TournamentDetail() {
                     <p className="text-[10px] text-amber-700 font-medium pt-2">
                       Customise player names — defaults to Player 1–15 (this tournament only).
                     </p>
-                    <div className="space-y-1 max-h-56 overflow-y-auto pr-0.5">
-                      {guestPlayers.map((player, idx) => (
-                        <div key={idx} className="flex items-center gap-1.5 p-1 rounded-xl border border-amber-200 bg-white">
-                          <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-amber-100 border border-amber-200 font-mono text-[9px] font-black text-amber-700">
-                            {idx + 1}
-                          </span>
-                          <input
-                            type="text"
-                            className="input !py-1 !px-2 flex-1 text-xs border-slate-200 font-medium bg-white"
-                            value={player.name}
-                            onChange={(e) => {
-                              const updated = [...guestPlayers];
-                              updated[idx] = { ...updated[idx], name: e.target.value };
-                              setGuestPlayers(updated);
-                            }}
-                            placeholder={`Player ${idx + 1}`}
-                            maxLength={40}
-                          />
-                          <select
-                            value={player.role}
-                            onChange={(e) => {
-                              const updated = [...guestPlayers];
-                              updated[idx] = { ...updated[idx], role: e.target.value };
-                              setGuestPlayers(updated);
-                            }}
-                            className="shrink-0 rounded-lg border border-slate-200 bg-white px-1.5 py-1 text-[10px] font-bold text-slate-700 focus:outline-none focus:border-amber-400"
-                          >
-                            <option value="Batsman">🏏 Bat</option>
-                            <option value="Bowler">⚾ Bowl</option>
-                            <option value="All-rounder">⚡ All</option>
-                            <option value="Wicket Keeper">🧤 WK</option>
-                          </select>
-                        </div>
-                      ))}
-                    </div>
+                    <PlayerSquadRows players={guestPlayers} onChange={setGuestPlayers} tone="amber" />
                   </div>
                 )}
               </div>
@@ -1750,6 +1814,11 @@ export default function TournamentDetail() {
       {/* Edit Team Modal */}
       <Modal open={editTeamOpen} onClose={() => setEditTeamOpen(false)} title="Edit Team Details">
         <form onSubmit={handleEditTeam} className="space-y-4 text-sm">
+          {editTeamError && (
+            <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-bold text-rose-700">
+              {editTeamError}
+            </div>
+          )}
           <div>
             <label className="label font-bold text-slate-700">Team Name *</label>
             <input
@@ -1778,6 +1847,25 @@ export default function TournamentDetail() {
               className="input py-2.5 text-sm"
             />
           </div>
+          {editTeamIsGuest && (
+            <div className="rounded-2xl border border-emerald-200 bg-emerald-50/50 p-3 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-emerald-900">
+                  Custom Squad ({editTeamPlayers.length || 15} Players)
+                </span>
+                <span className="text-[10px] font-semibold text-emerald-700">
+                  Tournament-only players
+                </span>
+              </div>
+              {editTeamPlayersLoading ? (
+                <div className="py-4 text-center text-xs font-semibold text-slate-500">
+                  Loading squad players...
+                </div>
+              ) : (
+                <PlayerSquadRows players={editTeamPlayers} onChange={setEditTeamPlayers} tone="emerald" />
+              )}
+            </div>
+          )}
           <div className="flex gap-2 justify-end pt-3">
             <button
               type="button"
@@ -1788,10 +1876,10 @@ export default function TournamentDetail() {
             </button>
             <button
               type="submit"
-              disabled={actionLoading}
+              disabled={actionLoading || editTeamPlayersLoading}
               className="btn btn-green flex-1 sm:flex-initial py-2.5 font-bold shadow-md"
             >
-              Save Changes
+              {actionLoading ? 'Saving...' : 'Save Changes'}
             </button>
           </div>
         </form>

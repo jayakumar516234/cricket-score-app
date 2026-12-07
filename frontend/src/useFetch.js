@@ -11,6 +11,11 @@ export const clearMemoryCache = () => {
     const keys = Object.keys(localStorage).filter((k) => k.startsWith(CACHE_PREFIX));
     for (const k of keys) localStorage.removeItem(k);
   } catch {}
+  try {
+    if (typeof navigator !== 'undefined' && navigator.serviceWorker?.controller) {
+      navigator.serviceWorker.controller.postMessage({ type: 'CLEAR_API_CACHE' });
+    }
+  } catch {}
 };
 
 export const invalidateCache = (prefixes = []) => {

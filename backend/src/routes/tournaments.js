@@ -12,10 +12,15 @@ import { Player, PLAYER_ROLES } from '../models/Player.js';
 import { requireAuth, optionalAuth, publicUser, signToken } from '../middleware/auth.js';
 import { HttpError, wrap, parse, sid, escapeRegex } from '../utils/http.js';
 import { canManageMatch } from '../utils/permissions.js';
+import { syncActiveMatchesPlayerNames } from './teams.js';
 
 const router = express.Router();
 
 const oid = z.string().regex(/^[a-f\d]{24}$/i, 'Invalid ID');
+
+function assertValidOid(id, message = 'Resource not found') {
+  if (!mongoose.Types.ObjectId.isValid(id)) throw new HttpError(404, message);
+}
 
 const createTournamentSchema = z.object({
   name: z.string().trim().min(3, 'Tournament name must have at least 3 characters').max(120),
@@ -615,6 +620,7 @@ router.get('/:id', optionalAuth, wrap(async (req, res) => {
 // 6. Add Team to Tournament (Registered Team Code OR Guest Team)
 // ========================
 router.post('/:id/teams', requireAuth, wrap(async (req, res) => {
+  assertValidOid(req.params.id, 'Tournament not found');
   const tournament = await Tournament.findById(req.params.id);
   if (!tournament) throw new HttpError(404, 'Tournament not found');
   if (!canManageTournament(req.user, tournament)) {
@@ -730,29 +736,105 @@ router.post('/:id/teams', requireAuth, wrap(async (req, res) => {
 }));
 
 // ========================
-// 6.1 Edit Team / Guest Team Details in Tournament
+// 6.1 Edit Team / Guest Team Details & Custom Squad in Tournament
 // ========================
+router.get('/:id/teams/:teamId/players', requireAuth, wrap(async (req, res) => {
+  assertValidOid(req.params.id, 'Tournament not found');
+  assertValidOid(req.params.teamId, 'Team not found');
+  const tournament = await Tournament.findById(req.params.id);
+  if (!tournament) throw new HttpError(404, 'Tournament not found');
+  if (!canManageTournament(req.user, tournament)) {
+    throw new HttpError(403, 'Only organizer can view tournament squad for editing');
+  }
+
+  const teamEntry = tournament.teams.find((t) => String(t.team) === String(req.params.teamId));
+  if (!teamEntry) throw new HttpError(404, 'Team not part of this tournament');
+
+  const teamDoc = await Team.findById(req.params.teamId).lean();
+  const isCustomTeam = Boolean(teamDoc?.isGuest && String(teamDoc.tournamentId) === String(tournament._id));
+  const players = await Player.find({ team: req.params.teamId }).sort({ createdAt: 1, _id: 1 }).lean();
+
+  res.json({
+    isGuest: isCustomTeam,
+    players: players.map((p, idx) => ({
+      id: sid(p._id),
+      name: p.name,
+      role: p.role || normalizePlayerRole('', idx),
+    })),
+  });
+}));
+
 router.put('/:id/teams/:teamId', requireAuth, wrap(async (req, res) => {
+  assertValidOid(req.params.id, 'Tournament not found');
+  assertValidOid(req.params.teamId, 'Team not found');
   const tournament = await Tournament.findById(req.params.id);
   if (!tournament) throw new HttpError(404, 'Tournament not found');
   if (!canManageTournament(req.user, tournament)) throw new HttpError(403, 'Only organizer can edit team details');
 
-  const { name, location, contact } = req.body;
+  const { name, location, contact, players } = req.body;
   const teamEntry = tournament.teams.find((t) => String(t.team) === String(req.params.teamId));
   if (!teamEntry) throw new HttpError(404, 'Team not part of this tournament');
 
-  if (name && name.trim()) {
-    teamEntry.name = name.trim();
+  if (name && String(name).trim()) {
+    teamEntry.name = String(name).trim();
   }
 
   const teamDoc = await Team.findById(req.params.teamId);
   if (teamDoc) {
-    if (name && name.trim()) {
-      teamDoc.name = await buildUniqueTournamentTeamName(name.trim(), tournament.code, teamDoc._id);
+    if (name && String(name).trim()) {
+      teamDoc.name = await buildUniqueTournamentTeamName(String(name).trim(), tournament.code, teamDoc._id);
     }
-    if (location !== undefined) teamDoc.location = location.trim();
-    if (contact !== undefined) teamDoc.description = `Contact: ${contact.trim()}`;
+    if (location !== undefined) teamDoc.location = String(location).trim();
+    if (contact !== undefined) teamDoc.description = `Contact: ${String(contact).trim()}`;
     await teamDoc.save();
+  }
+
+  if (Array.isArray(players)) {
+    const isCustomTeam = Boolean(teamDoc?.isGuest && String(teamDoc.tournamentId) === String(tournament._id));
+    if (!isCustomTeam) {
+      throw new HttpError(403, 'Only custom tournament teams can have their players edited here');
+    }
+
+    const cleaned = players.slice(0, TOURNAMENT_SQUAD_SIZE).map((p, i) => ({
+      id: p?.id ? String(p.id) : null,
+      name: String(p?.name || '').trim().replace(/\s+/g, ' '),
+      role: normalizePlayerRole(p?.role, i),
+    }));
+
+    const seen = new Set();
+    for (let i = 0; i < cleaned.length; i++) {
+      if (!cleaned[i].name) {
+        throw new HttpError(400, `Player ${i + 1} name cannot be empty`);
+      }
+      const key = cleaned[i].name.toLowerCase();
+      if (seen.has(key)) {
+        throw new HttpError(400, `Duplicate player name: "${cleaned[i].name}"`);
+      }
+      seen.add(key);
+    }
+
+    const existingPlayers = await Player.find({ team: teamDoc._id }).sort({ createdAt: 1, _id: 1 });
+    const byId = new Map(existingPlayers.map((p) => [String(p._id), p]));
+
+    for (let i = 0; i < cleaned.length; i++) {
+      const entry = cleaned[i];
+      const targetDoc = (entry.id && byId.get(entry.id)) || existingPlayers[i] || null;
+      if (targetDoc) {
+        targetDoc.name = entry.name;
+        targetDoc.role = entry.role;
+        targetDoc.jerseyNumber = i + 1;
+        await targetDoc.save();
+      } else {
+        await Player.create({
+          name: entry.name,
+          role: entry.role,
+          team: teamDoc._id,
+          jerseyNumber: i + 1,
+        });
+      }
+    }
+
+    await syncActiveMatchesPlayerNames(teamDoc._id);
   }
 
   await tournament.save();
@@ -771,6 +853,8 @@ router.put('/:id/teams/:teamId', requireAuth, wrap(async (req, res) => {
 // 6.2 Confirm Tournament Spot (Team Admin)
 // ========================
 router.post('/:id/teams/:teamId/confirm-spot', requireAuth, wrap(async (req, res) => {
+  assertValidOid(req.params.id, 'Tournament not found');
+  assertValidOid(req.params.teamId, 'Team not found');
   const tournament = await Tournament.findById(req.params.id);
   if (!tournament) throw new HttpError(404, 'Tournament not found');
 
@@ -802,6 +886,8 @@ router.post('/:id/teams/:teamId/confirm-spot', requireAuth, wrap(async (req, res
 // 6.3 Decline Tournament Spot (Team Admin)
 // ========================
 router.post('/:id/teams/:teamId/decline-spot', requireAuth, wrap(async (req, res) => {
+  assertValidOid(req.params.id, 'Tournament not found');
+  assertValidOid(req.params.teamId, 'Team not found');
   const tournament = await Tournament.findById(req.params.id);
   if (!tournament) throw new HttpError(404, 'Tournament not found');
 
@@ -825,6 +911,8 @@ router.post('/:id/teams/:teamId/decline-spot', requireAuth, wrap(async (req, res
 // 7. Remove Team from Tournament
 // ========================
 router.delete('/:id/teams/:teamId', requireAuth, wrap(async (req, res) => {
+  assertValidOid(req.params.id, 'Tournament not found');
+  assertValidOid(req.params.teamId, 'Team not found');
   const tournament = await Tournament.findById(req.params.id);
   if (!tournament) throw new HttpError(404, 'Tournament not found');
   if (!canManageTournament(req.user, tournament)) throw new HttpError(403, 'Only organizer can remove teams');
@@ -849,6 +937,8 @@ router.delete('/:id/teams/:teamId', requireAuth, wrap(async (req, res) => {
 // 7.1 Update Team Status (Eliminate / Reactivate / Mark Winner)
 // ========================
 const handleUpdateTeamStatus = wrap(async (req, res) => {
+  assertValidOid(req.params.id, 'Tournament not found');
+  assertValidOid(req.params.teamId, 'Team not found');
   const tournament = await Tournament.findById(req.params.id);
   if (!tournament) throw new HttpError(404, 'Tournament not found');
   if (!canManageTournament(req.user, tournament)) throw new HttpError(403, 'Only organizer can update team status');
@@ -890,6 +980,7 @@ router.put('/:id/teams/:teamId/status', requireAuth, handleUpdateTeamStatus);
 // 8. Award / Remove Bye
 // ========================
 router.post('/:id/byes', requireAuth, wrap(async (req, res) => {
+  assertValidOid(req.params.id, 'Tournament not found');
   const tournament = await Tournament.findById(req.params.id);
   if (!tournament) throw new HttpError(404, 'Tournament not found');
   if (!canManageTournament(req.user, tournament)) throw new HttpError(403, 'Only organizer can award Byes');
@@ -914,6 +1005,8 @@ router.post('/:id/byes', requireAuth, wrap(async (req, res) => {
 }));
 
 router.delete('/:id/byes/:teamId', requireAuth, wrap(async (req, res) => {
+  assertValidOid(req.params.id, 'Tournament not found');
+  assertValidOid(req.params.teamId, 'Team not found');
   const tournament = await Tournament.findById(req.params.id);
   if (!tournament) throw new HttpError(404, 'Tournament not found');
   if (!canManageTournament(req.user, tournament)) throw new HttpError(403, 'Only organizer can remove Byes');
@@ -927,6 +1020,7 @@ router.delete('/:id/byes/:teamId', requireAuth, wrap(async (req, res) => {
 // 9. Auto-Generate Knockout Fixtures
 // ========================
 router.post('/:id/generate-fixtures', requireAuth, wrap(async (req, res) => {
+  assertValidOid(req.params.id, 'Tournament not found');
   const tournament = await Tournament.findById(req.params.id);
   if (!tournament) throw new HttpError(404, 'Tournament not found');
   if (!canManageTournament(req.user, tournament)) throw new HttpError(403, 'Only organizer can generate fixtures');
@@ -990,6 +1084,7 @@ router.post('/:id/generate-fixtures', requireAuth, wrap(async (req, res) => {
 // 10. Schedule Custom Match Inside Tournament
 // ========================
 router.post('/:id/matches', requireAuth, wrap(async (req, res) => {
+  assertValidOid(req.params.id, 'Tournament not found');
   const tournament = await Tournament.findById(req.params.id);
   if (!tournament) throw new HttpError(404, 'Tournament not found');
   if (!canManageTournament(req.user, tournament)) throw new HttpError(403, 'Only organizer can schedule matches');
@@ -1036,6 +1131,7 @@ router.post('/:id/matches', requireAuth, wrap(async (req, res) => {
 // 11. Add / Remove Scorer PIN
 // ========================
 router.post('/:id/scorers', requireAuth, wrap(async (req, res) => {
+  assertValidOid(req.params.id, 'Tournament not found');
   const tournament = await Tournament.findById(req.params.id);
   if (!tournament) throw new HttpError(404, 'Tournament not found');
   if (!canManageTournament(req.user, tournament)) throw new HttpError(403, 'Only organizer can manage scorers');
@@ -1050,6 +1146,7 @@ router.post('/:id/scorers', requireAuth, wrap(async (req, res) => {
 }));
 
 router.delete('/:id/scorers/:pin', requireAuth, wrap(async (req, res) => {
+  assertValidOid(req.params.id, 'Tournament not found');
   const tournament = await Tournament.findById(req.params.id);
   if (!tournament) throw new HttpError(404, 'Tournament not found');
   if (!canManageTournament(req.user, tournament)) throw new HttpError(403, 'Only organizer can manage scorers');
@@ -1063,6 +1160,7 @@ router.delete('/:id/scorers/:pin', requireAuth, wrap(async (req, res) => {
 // 12. Update Tournament
 // ========================
 router.put('/:id', requireAuth, wrap(async (req, res) => {
+  assertValidOid(req.params.id, 'Tournament not found');
   const tournament = await Tournament.findById(req.params.id);
   if (!tournament) throw new HttpError(404, 'Tournament not found');
   if (!canManageTournament(req.user, tournament)) throw new HttpError(403, 'Only organizer can update tournament');

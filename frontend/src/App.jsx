@@ -37,6 +37,19 @@ function Protected({ children, superOnly, adminOnly, noViewer }) {
   return children;
 }
 
+function MatchProtectedLayout() {
+  const { id } = useParams();
+  const { user, loading } = useAuth();
+  if (loading) return <CricketAppLoader text="Verifying Access..." />;
+  if (!user) {
+    if (id && !id.startsWith('offline_')) {
+      return <Navigate to={`/live/${id}`} replace />;
+    }
+    return <Navigate to="/login" replace />;
+  }
+  return <Layout />;
+}
+
 function ViewTeamRedirect() {
   const { code } = useParams();
   const { user, loginWithToken } = useAuth();
@@ -147,8 +160,6 @@ export default function App() {
         <Route path="teams/:id/edit" element={<Protected noViewer><TeamForm /></Protected>} />
         <Route path="matches" element={<Matches />} />
         <Route path="matches/new" element={<Protected noViewer><CreateMatch /></Protected>} />
-        <Route path="matches/:id" element={<MatchPage />} />
-        <Route path="matches/:id/scorecard" element={<Scorecard />} />
         <Route path="tournaments" element={<TournamentsList />} />
         <Route path="tournaments/:id" element={<TournamentDetail />} />
         <Route path="support" element={<Suggestions />} />
@@ -157,6 +168,10 @@ export default function App() {
         <Route path="audit" element={<Protected superOnly><Audit /></Protected>} />
         <Route path="settings" element={<Settings />} />
         <Route path="superadmin/config" element={<Protected superOnly><SuperAdminConfig /></Protected>} />
+      </Route>
+      <Route element={<MatchProtectedLayout />}>
+        <Route path="matches/:id" element={<MatchPage />} />
+        <Route path="matches/:id/scorecard" element={<Scorecard />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

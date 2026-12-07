@@ -73,6 +73,7 @@ export default function CreateMatch() {
 
   const [coinModalOpen, setCoinModalOpen] = useState(false);
   const [guestModalOpen, setGuestModalOpen] = useState(false);
+  const [guestModalError, setGuestModalError] = useState('');
   const [showMoreSettings, setShowMoreSettings] = useState(false);
   const [errors, setErrors] = useState({});
   const [formError, setFormError] = useState('');
@@ -323,7 +324,7 @@ export default function CreateMatch() {
     }
     if (!f.tossWinner) er.tossWinner = 'Select toss winner';
 
-    if (f.awayTeam === 'guest') {
+    if (isOpponentGuest) {
       const seenNames = new Set();
       for (let i = 0; i < guestPlayers.length; i++) {
         const pName = (guestPlayers[i].name || '').trim();
@@ -935,11 +936,24 @@ export default function CreateMatch() {
       </div>
 
       {/* POPUP MODAL FOR CUSTOMIZING GUEST 11 PLAYERS */}
-      <Modal open={guestModalOpen} onClose={() => setGuestModalOpen(false)} title="Guest XI - 11 Players">
+      <Modal
+        open={guestModalOpen}
+        onClose={() => {
+          setGuestModalError('');
+          setGuestModalOpen(false);
+        }}
+        title="Guest XI - 11 Players"
+      >
         <div className="space-y-3">
           <p className="text-xs text-slate-500">
-            Customize player names and roles for <strong>{f.guestTeamName || 'Guest XI'}</strong>.
+            Customize player names and roles for <strong>{f.guestTeamName || awayDoc?.name || 'Guest XI'}</strong>.
           </p>
+
+          {guestModalError && (
+            <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-bold text-rose-700">
+              {guestModalError}
+            </div>
+          )}
 
           <div className="space-y-1.5 max-h-72 overflow-y-auto pr-1">
             {guestPlayers.map((player, idx) => (
@@ -955,6 +969,7 @@ export default function CreateMatch() {
                     const updated = [...guestPlayers];
                     updated[idx] = { ...updated[idx], name: e.target.value };
                     setGuestPlayers(updated);
+                    if (guestModalError) setGuestModalError('');
                   }}
                   placeholder={`Player ${idx + 1}`}
                   maxLength={40}
@@ -983,7 +998,24 @@ export default function CreateMatch() {
           <div className="flex justify-end pt-2">
             <button
               type="button"
-              onClick={() => setGuestModalOpen(false)}
+              onClick={() => {
+                const seen = new Set();
+                for (let i = 0; i < guestPlayers.length; i++) {
+                  const pName = (guestPlayers[i].name || '').trim();
+                  if (!pName) {
+                    setGuestModalError(`Player ${i + 1} name cannot be empty`);
+                    return;
+                  }
+                  const key = pName.toLowerCase();
+                  if (seen.has(key)) {
+                    setGuestModalError(`Two players have duplicate name: "${pName}"`);
+                    return;
+                  }
+                  seen.add(key);
+                }
+                setGuestModalError('');
+                setGuestModalOpen(false);
+              }}
               className="btn btn-green bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs py-1.5 px-4 rounded-xl"
             >
               Done

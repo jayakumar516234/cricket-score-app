@@ -126,6 +126,7 @@ const ballSchema = z.object({
 });
 
 async function getMatch(id) {
+  if (!mongoose.Types.ObjectId.isValid(id)) throw new HttpError(404, 'Match not found');
   const match = await Match.findById(id);
   if (!match) throw new HttpError(404, 'Match not found');
   return match;
@@ -344,6 +345,7 @@ router.get('/:id', wrap(async (req, res) => {
 }));
 
 router.get('/:id/messages', wrap(async (req, res) => {
+  if (!mongoose.Types.ObjectId.isValid(req.params.id)) throw new HttpError(404, 'Match not found');
   const cfgDoc = await AppConfig.findOne({ configKey: 'feature_flags' }).lean();
   const features = { ...DEFAULT_FEATURE_FLAGS, ...(cfgDoc?.value || {}) };
   if (!features.liveChatEnabled) {
@@ -485,12 +487,28 @@ router.post('/', wrap(async (req, res) => {
         }
       }
       if (d.guestTeam?.players && d.guestTeam.players.length >= 11) {
+        const cleaned = d.guestTeam.players.slice(0, MAX_SQUAD).map((p, i) => ({
+          name: String(p.name || '').trim().replace(/\s+/g, ' '),
+          role: p.role,
+          index: i,
+        }));
+        const seenNames = new Set();
+        for (const item of cleaned) {
+          if (!item.name) {
+            throw new HttpError(400, `Guest player ${item.index + 1} name cannot be empty`);
+          }
+          const key = item.name.toLowerCase();
+          if (seenNames.has(key)) {
+            throw new HttpError(400, `Duplicate guest player name: "${item.name}"`);
+          }
+          seenNames.add(key);
+        }
         const existingPlayers = await Player.find({ team: away._id }).sort({ createdAt: 1, _id: 1 });
-        for (let i = 0; i < Math.min(existingPlayers.length, d.guestTeam.players.length); i++) {
+        for (let i = 0; i < Math.min(existingPlayers.length, cleaned.length); i++) {
           const pDoc = existingPlayers[i];
-          const incoming = d.guestTeam.players[i];
-          if (incoming.name && (incoming.name.trim() !== pDoc.name || (incoming.role && incoming.role !== pDoc.role))) {
-            pDoc.name = incoming.name.trim();
+          const incoming = cleaned[i];
+          if (incoming.name !== pDoc.name || (incoming.role && incoming.role !== pDoc.role)) {
+            pDoc.name = incoming.name;
             pDoc.role = incoming.role || pDoc.role;
             await pDoc.save();
           }

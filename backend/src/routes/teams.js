@@ -403,6 +403,7 @@ router.post('/', wrap(async (req, res) => {
 }));
 
 router.put('/:id', wrap(async (req, res) => {
+  if (!mongoose.Types.ObjectId.isValid(req.params.id)) throw new HttpError(404, 'Team not found');
   const team = await Team.findById(req.params.id);
   if (!team) throw new HttpError(404, 'Team not found');
   if (!canManageTeam(req.user, team)) throw new HttpError(403, 'You can only edit your own teams');
@@ -449,7 +450,7 @@ router.put('/:id', wrap(async (req, res) => {
   res.json({ team: teamOut(team, { canManage: true }), players: players.map(playerOut) });
 }));
 
-async function syncActiveMatchesPlayerNames(teamId) {
+export async function syncActiveMatchesPlayerNames(teamId) {
   const players = await Player.find({ team: teamId }).select('_id name role jerseyNumber').lean();
   const byId = new Map(players.map((p) => [String(p._id), p]));
   const activeMatches = await Match.find({
@@ -458,8 +459,11 @@ async function syncActiveMatchesPlayerNames(teamId) {
   });
   for (const m of activeMatches) {
     let changed = false;
-    const side = String(m.homeTeam) === String(teamId) ? 'home' : 'away';
-    if (Array.isArray(m.xi?.[side])) {
+    const sides = [];
+    if (String(m.homeTeam) === String(teamId)) sides.push('home');
+    if (String(m.awayTeam) === String(teamId)) sides.push('away');
+    for (const side of sides) {
+      if (!Array.isArray(m.xi?.[side])) continue;
       for (const entry of m.xi[side]) {
         if (entry.guest) continue;
         const p = byId.get(String(entry.player));
@@ -480,6 +484,7 @@ async function syncActiveMatchesPlayerNames(teamId) {
 
 // Add one new player to a team you own (used from the team page and from the match "playing XI" screen).
 router.post('/:id/players', wrap(async (req, res) => {
+  if (!mongoose.Types.ObjectId.isValid(req.params.id)) throw new HttpError(404, 'Team not found');
   const team = await Team.findById(req.params.id);
   if (!team) throw new HttpError(404, 'Team not found');
   if (!canManageTeam(req.user, team)) throw new HttpError(403, 'You can only add players to your own team');
@@ -663,6 +668,7 @@ router.put('/:id/admin-login', wrap(async (req, res) => {
 // ---- Opponent team connections & requests ----
 // Send opponent request using team code
 router.post('/:id/connect', wrap(async (req, res) => {
+  if (!mongoose.Types.ObjectId.isValid(req.params.id)) throw new HttpError(404, 'Team not found');
   const team = await Team.findById(req.params.id);
   if (!team) throw new HttpError(404, 'Team not found');
   if (!canManageTeam(req.user, team)) throw new HttpError(403, 'Only team managers can send opponent requests');
@@ -860,6 +866,8 @@ router.get('/:id/connections', wrap(async (req, res) => {
 
 // Accept or reject connection request
 router.put('/:id/connections/:connId', wrap(async (req, res) => {
+  if (!mongoose.Types.ObjectId.isValid(req.params.id)) throw new HttpError(404, 'Team not found');
+  if (!mongoose.Types.ObjectId.isValid(req.params.connId)) throw new HttpError(404, 'Request not found');
   const team = await Team.findById(req.params.id);
   if (!team) throw new HttpError(404, 'Team not found');
   if (!canManageTeam(req.user, team)) throw new HttpError(403, 'Permission denied');
@@ -879,6 +887,8 @@ router.put('/:id/connections/:connId', wrap(async (req, res) => {
 
 // Remove connection or cancel request
 router.delete('/:id/connections/:connId', wrap(async (req, res) => {
+  if (!mongoose.Types.ObjectId.isValid(req.params.id)) throw new HttpError(404, 'Team not found');
+  if (!mongoose.Types.ObjectId.isValid(req.params.connId)) throw new HttpError(404, 'Connection not found');
   const team = await Team.findById(req.params.id);
   if (!team) throw new HttpError(404, 'Team not found');
   if (!canManageTeam(req.user, team)) throw new HttpError(403, 'Permission denied');
@@ -1040,6 +1050,7 @@ router.get('/:id/player-stats', wrap(async (req, res) => {
 }));
 
 router.delete('/:id', wrap(async (req, res) => {
+  if (!mongoose.Types.ObjectId.isValid(req.params.id)) throw new HttpError(404, 'Team not found');
   const team = await Team.findById(req.params.id);
   if (!team) throw new HttpError(404, 'Team not found');
   if (!canManageTeam(req.user, team)) throw new HttpError(403, 'You can only delete your own teams');

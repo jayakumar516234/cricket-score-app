@@ -112,6 +112,7 @@ export function AuthProvider({ children }) {
   }, [user]);
 
   const login = async (identifier, password) => {
+    clearMemoryCache();
     const d = await api('/auth/login', { method: 'POST', body: { identifier, password } });
     setToken(d.token);
     setUser(d.user);
@@ -124,6 +125,7 @@ export function AuthProvider({ children }) {
   };
 
   const register = async (name, username, phone, password) => {
+    clearMemoryCache();
     const d = await api('/auth/register', { method: 'POST', body: { name, username, phone, password } });
     setToken(d.token);
     setUser(d.user);
@@ -135,6 +137,7 @@ export function AuthProvider({ children }) {
   };
 
   const loginWithToken = (newToken, newUser) => {
+    clearMemoryCache();
     setToken(newToken);
     setUser(newUser);
     try {
