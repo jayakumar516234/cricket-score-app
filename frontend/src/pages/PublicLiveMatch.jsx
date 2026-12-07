@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
-import { useParams, Link } from 'react-router-dom';
-import { Trophy, Radio, Share2, Crown, ArrowRight, Shield, RefreshCw } from 'lucide-react';
+import { useParams } from 'react-router-dom';
+import { Trophy, Radio, Crown, RefreshCw } from 'lucide-react';
 import { useFetch } from '../useFetch.js';
 import { api } from '../api.js';
-import { ErrorBox, Spinner, SkeletonScorecard, StatusBadge, TeamLogo } from '../components/ui.jsx';
+import { ErrorBox, SkeletonScorecard, StatusBadge, TeamLogo } from '../components/ui.jsx';
 import { BatTable, BowlTable, ExtrasLine, OverByOver, ScorecardTabs, teamOf } from '../components/ScoreParts.jsx';
 import { WhatsAppShareButton } from '../components/WhatsAppShare.jsx';
 import { OverBarChart } from '../components/OverBarChart.jsx';
@@ -27,7 +27,7 @@ export default function PublicLiveMatch() {
   const { data: view, error, loading, reload } = useFetch(`/matches/public/${id}`, { poll });
 
   useEffect(() => {
-    if (view && view.match?.status === 'completed') {
+    if (view && ['completed', 'abandoned', 'declined'].includes(view.match?.status)) {
       setPoll(0); // Stop polling when finished
     }
   }, [view?.match?.status]);
@@ -36,18 +36,25 @@ export default function PublicLiveMatch() {
   if (error) return (
     <div className="max-w-md mx-auto p-4 space-y-3 text-center">
       <ErrorBox message={error} onRetry={reload} />
-      <Link to="/" className="btn btn-outline">Go to Home</Link>
     </div>
   );
 
   const { match } = view;
-  const inn = view.innings?.[match.currentInnings - 1] || view.innings?.[0];
+  const inn1 = view.innings?.[0];
+  const inn = view.innings?.[match.currentInnings - 1] || inn1;
   const st = inn?.state;
   const batting = inn ? teamOf(view, inn.battingTeam) : match.homeTeam;
   const bowling = inn ? teamOf(view, inn.bowlingTeam) : match.awayTeam;
 
   const atCrease = st?.battingCard?.filter((b) => !b.out && (b.id === st.striker || b.id === st.nonStriker)) || [];
+  const activeBowlerCard = st?.bowlingCard?.length
+    ? (st.bowler
+        ? st.bowlingCard.filter((b) => b.id === st.bowler)
+        : st.bowlingCard.slice(-1))
+    : [];
   const rrr = st?.target != null && st?.ballsRemaining > 0 ? ((st.runsRequired / st.ballsRemaining) * 6).toFixed(2) : null;
+  const isFinished = match.status === 'completed' || match.status === 'abandoned';
+  const tossTeam = match.toss?.winner === match.homeTeam.id ? match.homeTeam : match.awayTeam;
 
   return (
     <div className="min-h-screen bg-slate-100 text-slate-900 pb-12">
@@ -55,21 +62,15 @@ export default function PublicLiveMatch() {
       <header className="sticky top-0 z-40 bg-navy-950 text-white shadow-md border-b border-navy-800">
         <div className="max-w-2xl mx-auto px-4 py-2.5 flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <span className="flex h-2.5 w-2.5 rounded-full bg-red-500 animate-ping" />
-            <span className="text-xs font-black uppercase tracking-wider text-red-400">
-              {match.status === 'live' ? 'LIVE FAN VIEW' : match.status === 'completed' ? 'MATCH FINISHED' : 'MATCH CENTER'}
+            {match.status === 'live' && <span className="flex h-2.5 w-2.5 rounded-full bg-red-500 animate-ping" />}
+            <span className={`text-xs font-black uppercase tracking-wider ${match.status === 'live' ? 'text-red-400' : isFinished ? 'text-emerald-400' : 'text-slate-300'}`}>
+              {match.status === 'live' ? 'LIVE MATCH SCORE' : match.status === 'completed' ? 'FINAL SCORECARD' : match.status === 'abandoned' ? 'MATCH ABANDONED' : 'MATCH CENTER'}
             </span>
           </div>
 
-          <div className="flex items-center gap-2">
-            <Link
-              to="/login"
-              className="text-xs font-bold text-emerald-400 hover:text-emerald-300 flex items-center gap-1"
-            >
-              <span>Login Scorer</span>
-              <ArrowRight className="h-3 w-3" />
-            </Link>
-          </div>
+          <span className="text-[11px] font-semibold text-slate-400">
+            Scorecard View
+          </span>
         </div>
       </header>
 
@@ -113,6 +114,28 @@ export default function PublicLiveMatch() {
           </div>
         )}
 
+        {/* Scheduled / Upcoming Match Preview */}
+        {(match.status === 'scheduled' || match.status === 'pending') && (
+          <section className="card p-5 text-center space-y-3">
+            <div className="flex items-center justify-around gap-3">
+              {[match.homeTeam, match.awayTeam].map((t) => (
+                <div key={t.id} className="flex flex-1 flex-col items-center gap-1.5 min-w-0">
+                  <TeamLogo team={t} size={48} />
+                  <span className="font-bold text-slate-900 text-sm truncate max-w-full">{t.name}</span>
+                </div>
+              ))}
+            </div>
+            {match.toss?.winner && (
+              <p className="text-xs text-slate-600">
+                {tossTeam.name} won the toss and elected to {match.toss.decision} first.
+              </p>
+            )}
+            <p className="text-xs font-semibold text-amber-700 bg-amber-50 border border-amber-200 rounded-xl py-2 px-3">
+              Match has not started yet. Live score will appear automatically when play begins.
+            </p>
+          </section>
+        )}
+
         {/* Live Score Stadium Card */}
         {st && match.status === 'live' && (
           <section className="overflow-hidden rounded-2xl bg-gradient-to-br from-navy-950 via-navy-900 to-navy-800 text-white shadow-lg border border-navy-700/60">
@@ -124,6 +147,13 @@ export default function PublicLiveMatch() {
             </div>
 
             <div className="p-4 sm:p-5 space-y-4">
+              {match.currentInnings === 2 && inn1?.state && (
+                <div className="flex items-center justify-between rounded-xl bg-white/5 px-3 py-1.5 text-xs text-slate-300 border border-white/10">
+                  <span>1st Innings: <strong className="text-white">{teamOf(view, inn1.battingTeam).name}</strong></span>
+                  <span className="font-mono font-bold text-white">{inn1.state.runs}/{inn1.state.wickets} ({inn1.state.overs} ov)</span>
+                </div>
+              )}
+
               <div className="flex items-end justify-between gap-3">
                 <div>
                   <div className="flex items-center gap-2">
@@ -140,12 +170,18 @@ export default function PublicLiveMatch() {
 
                 <div className="text-right text-xs sm:text-sm text-slate-300">
                   <p className="text-sm sm:text-base font-bold text-white">
-                    Over {Math.min(st.currentOver + 1, st.maxOvers)} of {st.maxOvers}
+                    {st.completed ? 'Innings Complete' : `Over ${Math.min(st.currentOver + 1, st.maxOvers)} of ${st.maxOvers}`}
                   </p>
                   <p>Run rate: <span className="font-semibold text-white">{st.runRate.toFixed(2)}</span></p>
                   <p>{st.ballsRemaining} balls left</p>
                 </div>
               </div>
+
+              {match.currentInnings === 1 && st.completed && (
+                <div className="rounded-xl bg-pitch-500/20 p-3 text-xs sm:text-sm border border-pitch-400/30 text-center font-bold text-pitch-200">
+                  Innings Break · {bowling.name} need {st.runs + 1} runs to win
+                </div>
+              )}
 
               {/* Target calculation if Innings 2 */}
               {st.target != null && (
@@ -161,7 +197,7 @@ export default function PublicLiveMatch() {
               {/* Batters at Crease */}
               {atCrease.length > 0 && <BatTable dark state={{ ...st, battingCard: atCrease }} />}
               {/* Active Bowler */}
-              <BowlTable dark state={{ ...st, bowlingCard: st.bowlingCard.filter((b) => b.id === st.bowler || st.bowlingCard.length <= 1) }} />
+              {activeBowlerCard.length > 0 && <BowlTable dark state={{ ...st, bowlingCard: activeBowlerCard }} />}
               {/* Extras & Over by over */}
               <ExtrasLine dark state={st} />
               <OverByOver dark state={st} />
@@ -169,16 +205,17 @@ export default function PublicLiveMatch() {
           </section>
         )}
 
-        {/* If match is completed, show Winner Banner */}
-        {match.status === 'completed' && match.result && (
+        {/* If match is completed or abandoned, show Result Banner */}
+        {isFinished && (
           <section className="card p-5 text-center bg-gradient-to-b from-navy-950 to-navy-900 text-white rounded-2xl shadow-md border border-navy-700">
             <Trophy className="mx-auto h-12 w-12 text-amber-400" />
             <h2 className="text-xl sm:text-2xl font-black mt-2 text-white">
-              {match.result.summary}
+              {match.result?.summary || (match.status === 'abandoned' ? 'Match Abandoned' : 'Match Completed')}
             </h2>
             {match.playerOfMatch && (
               <p className="mt-2 text-sm text-amber-300 font-bold flex items-center justify-center gap-1.5">
                 <Crown className="h-4 w-4" /> Player of the Match: {match.playerOfMatch.name}
+                {match.playerOfMatch.summary ? ` (${match.playerOfMatch.summary})` : ''}
               </p>
             )}
             <div className="grid grid-cols-2 gap-3 mt-4">
@@ -202,7 +239,7 @@ export default function PublicLiveMatch() {
         <OverBarChart view={view} />
 
         {/* WhatsApp Share Button */}
-        <WhatsAppShareButton view={view} label="Share Live Score on WhatsApp" />
+        <WhatsAppShareButton view={view} label={isFinished ? 'Share Final Scorecard on WhatsApp' : 'Share Live Score on WhatsApp'} />
 
         {/* Live Fan Chat & Reactions */}
         <LiveMatchChat matchId={id} isLive={match.status === 'live'} />
@@ -215,8 +252,10 @@ export default function PublicLiveMatch() {
 
         {/* Footer */}
         <footer className="text-center pt-4 text-xs text-slate-500 space-y-1">
-          <p>Cricket Score App · Live Stadium Match View</p>
-          <p className="text-[11px] text-slate-400">Live score auto-refreshes every 3 seconds</p>
+          <p>Cricket Score App · Match Scorecard View</p>
+          {match.status === 'live' && (
+            <p className="text-[11px] text-slate-400">Live score auto-refreshes every 3 seconds</p>
+          )}
         </footer>
       </main>
     </div>

@@ -36,7 +36,7 @@ export function handleUnauthorized(errorMessage) {
   // If user had an active session and hits 401 on an authenticated screen, force clean redirect to /login
   if (hadToken && typeof window !== 'undefined' && !isRedirectingToLogin) {
     const pathname = window.location.pathname || '';
-    if (!pathname.startsWith('/login') && !pathname.startsWith('/super-login') && !pathname.startsWith('/live/')) {
+    if (!pathname.startsWith('/login') && !pathname.startsWith('/super-login') && !pathname.startsWith('/live/') && !pathname.startsWith('/tournament/')) {
       isRedirectingToLogin = true;
       window.location.href = '/login';
     }

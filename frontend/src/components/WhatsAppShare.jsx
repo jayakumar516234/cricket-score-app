@@ -41,9 +41,15 @@ export function generateWhatsAppMessage(view) {
     text += `\n`;
   }
 
-  const currentUrl = typeof window !== 'undefined' ? window.location.href : '';
-  if (currentUrl) {
-    text += `\n📲 *Full Scorecard Link:* ${currentUrl}\n`;
+  if (typeof window !== 'undefined' && !view?.isOffline && match?.id) {
+    const publicUrl = `${window.location.origin}/live/${match.id}`;
+    if (match.status === 'completed' || match.status === 'abandoned') {
+      text += `\n📲 *Full Scorecard Link:* ${publicUrl}\n`;
+    } else if (match.status === 'live') {
+      text += `\n📲 *Watch Live Score & Scorecard:* ${publicUrl}\n`;
+    } else {
+      text += `\n📲 *Match Score Link:* ${publicUrl}\n`;
+    }
   }
   text += `_Scored via Cricket Score App_`;
 

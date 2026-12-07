@@ -23,7 +23,8 @@ export const xiIds = (match, teamId, resolvedXI = null) => xiFor(match, teamId, 
 export async function resolveMatchXI(match) {
   const baseHome = match.xi?.home || [];
   const baseAway = match.xi?.away || [];
-  if (match.fixedXI !== false) {
+  const isFinished = match.status === 'completed' || match.status === 'abandoned';
+  if (match.fixedXI !== false && isFinished) {
     return { home: baseHome, away: baseAway };
   }
 
@@ -31,6 +32,26 @@ export async function resolveMatchXI(match) {
     Player.find({ team: match.homeTeam }).sort({ createdAt: 1, _id: 1 }).lean(),
     Player.find({ team: match.awayTeam }).sort({ createdAt: 1, _id: 1 }).lean(),
   ]);
+
+  if (match.fixedXI !== false) {
+    const syncNames = (xiList, squadDocs) => {
+      const byId = new Map(squadDocs.map((p) => [sid(p._id), p]));
+      return xiList.map((p) => {
+        const doc = !p.guest ? byId.get(sid(p.player)) : null;
+        return {
+          player: p.player,
+          name: doc ? doc.name : p.name,
+          role: doc ? doc.role : p.role,
+          jerseyNumber: doc ? (doc.jerseyNumber ?? undefined) : p.jerseyNumber,
+          guest: !!p.guest,
+        };
+      });
+    };
+    return {
+      home: syncNames(baseHome, homePlayers),
+      away: syncNames(baseAway, awayPlayers),
+    };
+  }
 
   const mergeSide = (xiList, squadDocs) => {
     const byId = new Map();
@@ -252,9 +273,7 @@ export async function buildView(match, user) {
     },
     innings: views,
     scorecard: scorecard ? { innings: scorecard.innings, result: scorecard.result, playerOfMatch: scorecard.playerOfMatch } : null,
-    canManage:
-      canManageMatch(user, match, teamDoc(match.homeTeam), awayTeamDoc) ||
-      Boolean(user && tournamentDoc?.organizer && String(tournamentDoc.organizer) === String(user._id)),
+    canManage: canManageMatch(user, match, teamDoc(match.homeTeam), awayTeamDoc, tournamentDoc),
     canRespondApproval,
     // true when the signed-in user owns that team, so new players can be saved into it
     canEditTeams: { home: !!teamDoc(match.homeTeam) && canManageTeam(user, teamDoc(match.homeTeam)), away: !!teamDoc(match.awayTeam) && canManageTeam(user, teamDoc(match.awayTeam)) },

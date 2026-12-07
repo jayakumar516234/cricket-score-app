@@ -22,10 +22,10 @@ import {
 import { api } from '../api.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useMenuConfig } from '../context/MenuConfigContext.jsx';
-import { useFetch } from '../useFetch.js';
-import { ConfirmDialog, ErrorBox, Field, Modal, Spinner, SkeletonTeamDetail, SkeletonList, TeamLogo } from '../components/ui.jsx';
+import { useFetch, invalidateCache } from '../useFetch.js';
+import { ConfirmDialog, DropdownSelect, ErrorBox, Field, Modal, Spinner, SkeletonTeamDetail, SkeletonList, TeamLogo } from '../components/ui.jsx';
 import { PlayerCardModal } from '../components/PlayerCardModal.jsx';
-import { getOfflineTeams } from '../utils/offlineStorage.js';
+import { getOfflineTeams, saveOfflineTeam } from '../utils/offlineStorage.js';
 
 const slug = (name) => name.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 20);
 
@@ -53,6 +53,80 @@ export default function TeamDetail() {
   const [delOpen, setDelOpen] = useState(false);
   const [delBusy, setDelBusy] = useState(false);
   const [delError, setDelError] = useState('');
+  const [localTick, setLocalTick] = useState(0);
+  const [editPlayer, setEditPlayer] = useState(null);
+  const [epName, setEpName] = useState('');
+  const [epRole, setEpRole] = useState('Batsman');
+  const [epAge, setEpAge] = useState('');
+  const [epBatting, setEpBatting] = useState('');
+  const [epBowling, setEpBowling] = useState('');
+  const [epBusy, setEpBusy] = useState(false);
+  const [epError, setEpError] = useState('');
+
+  const openEditPlayer = (p) => {
+    setEditPlayer(p);
+    setEpName(p.name || '');
+    setEpRole(p.role || 'Batsman');
+    setEpAge(p.age ?? '');
+    setEpBatting(p.battingStyle || '');
+    setEpBowling(p.bowlingStyle || '');
+    setEpError('');
+  };
+
+  const handleSavePlayer = async (e) => {
+    e.preventDefault();
+    const trimmed = epName.trim();
+    if (!trimmed) {
+      setEpError('Player name is required');
+      return;
+    }
+    if (epAge !== '' && epAge !== null && epAge !== undefined) {
+      const a = Number(epAge);
+      if (!Number.isInteger(a) || a < 5 || a > 100) {
+        setEpError('Age must be between 5 and 100');
+        return;
+      }
+    }
+    setEpBusy(true);
+    setEpError('');
+    try {
+      if (isLocal && localDoc) {
+        const nextPlayers = (localDoc.players || []).map((p) =>
+          p.id === editPlayer.id
+            ? {
+                ...p,
+                name: trimmed,
+                role: epRole,
+                age: epAge === '' ? null : Number(epAge),
+                battingStyle: epBatting,
+                bowlingStyle: epBowling,
+              }
+            : p
+        );
+        saveOfflineTeam({ ...localDoc, players: nextPlayers });
+        setLocalTick((t) => t + 1);
+      } else {
+        await api(`/teams/${team.id}/players/${editPlayer.id}`, {
+          method: 'PUT',
+          body: {
+            name: trimmed,
+            role: epRole,
+            jerseyNumber: editPlayer.jerseyNumber ?? null,
+            age: epAge === '' ? null : Number(epAge),
+            battingStyle: epBatting,
+            bowlingStyle: epBowling,
+          },
+        });
+        invalidateCache(['/teams', '/stats', '/matches']);
+        await reload();
+      }
+      setEditPlayer(null);
+    } catch (err) {
+      setEpError(err.message || 'Failed to update player');
+    } finally {
+      setEpBusy(false);
+    }
+  };
 
   const handleDeleteTeam = async () => {
     setDelBusy(true);
@@ -213,11 +287,24 @@ export default function TeamDetail() {
                     </div>
                   </div>
                 </div>
-                <div className="shrink-0 text-right">
-                  <span className="badge bg-slate-100 text-slate-700 text-[11px] font-semibold">
-                    {p.role}
-                  </span>
-                  {p.age && <div className="text-[10px] text-slate-400 mt-0.5">{p.age} yrs</div>}
+                <div className="shrink-0 flex items-center gap-2">
+                  <div className="text-right">
+                    <span className="badge bg-slate-100 text-slate-700 text-[11px] font-semibold">
+                      {p.role}
+                    </span>
+                    {p.age && <div className="text-[10px] text-slate-400 mt-0.5">{p.age} yrs</div>}
+                  </div>
+                  {canEditTeam && (
+                    <button
+                      type="button"
+                      onClick={() => openEditPlayer(p)}
+                      className="btn btn-ghost !p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg"
+                      aria-label={`Edit ${p.name}`}
+                      title={`Edit ${p.name}`}
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                    </button>
+                  )}
                 </div>
               </div>
             ))}
@@ -227,7 +314,7 @@ export default function TeamDetail() {
           <div className="hidden sm:block overflow-x-auto">
             <table className="w-full text-left text-sm">
               <thead className="bg-slate-50 text-xs text-slate-500 border-b border-slate-200">
-                <tr><th className="p-3">#</th><th className="p-3">Player</th><th className="p-3">Role</th><th className="p-3">Age</th><th className="p-3">Batting</th><th className="p-3">Bowling</th></tr>
+                <tr><th className="p-3">#</th><th className="p-3">Player</th><th className="p-3">Role</th><th className="p-3">Age</th><th className="p-3">Batting</th><th className="p-3">Bowling</th>{canEditTeam && <th className="p-3 text-right">Edit</th>}</tr>
               </thead>
               <tbody>
                 {players.map((p) => (
@@ -243,6 +330,19 @@ export default function TeamDetail() {
                     <td className="p-3">{p.age ?? '-'}</td>
                     <td className="p-3 text-xs text-slate-600">{p.battingStyle || '-'}</td>
                     <td className="p-3 text-xs text-slate-600">{p.bowlingStyle || '-'}</td>
+                    {canEditTeam && (
+                      <td className="p-3 text-right">
+                        <button
+                          type="button"
+                          onClick={() => openEditPlayer(p)}
+                          className="btn btn-ghost !p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg"
+                          aria-label={`Edit ${p.name}`}
+                          title={`Edit ${p.name}`}
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                        </button>
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>
@@ -252,6 +352,68 @@ export default function TeamDetail() {
       ) : (
         <PlayerStats teamId={team.id} teamName={team.name} teamLogo={team.logo} />
       )}
+
+      <Modal open={!!editPlayer} onClose={() => !epBusy && setEditPlayer(null)} title="Edit Player">
+        <form onSubmit={handleSavePlayer} className="space-y-3" noValidate>
+          <ErrorBox message={epError} />
+          <Field label="Player Name" required htmlFor="td-ep-name">
+            <input
+              id="td-ep-name"
+              className="input"
+              value={epName}
+              onChange={(e) => setEpName(e.target.value)}
+              maxLength={60}
+              autoFocus
+            />
+          </Field>
+          <Field label="Role" htmlFor="td-ep-role">
+            <DropdownSelect
+              id="td-ep-role"
+              value={epRole}
+              onChange={setEpRole}
+              options={['Batsman', 'Bowler', 'All-rounder', 'Wicket Keeper']}
+            />
+          </Field>
+          <Field label="Batting Style (optional)" htmlFor="td-ep-bat">
+            <DropdownSelect
+              id="td-ep-bat"
+              value={epBatting}
+              onChange={setEpBatting}
+              options={['Right-hand bat', 'Left-hand bat']}
+              placeholder="Select batting style"
+              clearable
+            />
+          </Field>
+          <Field label="Bowling Style (optional)" htmlFor="td-ep-bowl">
+            <DropdownSelect
+              id="td-ep-bowl"
+              value={epBowling}
+              onChange={setEpBowling}
+              options={['Right-arm Bowler', 'Left-arm Bowler']}
+              placeholder="Select bowling style"
+              clearable
+            />
+          </Field>
+          <Field label="Age (optional)" htmlFor="td-ep-age">
+            <input
+              id="td-ep-age"
+              inputMode="numeric"
+              className="input"
+              value={epAge}
+              onChange={(e) => setEpAge(e.target.value.replace(/\D/g, ''))}
+            />
+          </Field>
+          <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+            <button type="button" className="btn btn-outline" disabled={epBusy} onClick={() => setEditPlayer(null)}>
+              Cancel
+            </button>
+            <button type="submit" className="btn btn-primary font-bold" disabled={epBusy}>
+              {epBusy && <Loader2 className="h-4 w-4 animate-spin mr-1" />}
+              {epBusy ? 'Saving...' : 'Save'}
+            </button>
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 }

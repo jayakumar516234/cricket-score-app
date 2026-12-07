@@ -25,6 +25,7 @@ import SuperAdminConfig from './pages/SuperAdminConfig.jsx';
 import TournamentsList from './pages/TournamentsList.jsx';
 import TournamentDetail from './pages/TournamentDetail.jsx';
 import PublicLiveMatch from './pages/PublicLiveMatch.jsx';
+import PublicTournamentView from './pages/PublicTournamentView.jsx';
 
 function Protected({ children, superOnly, adminOnly, noViewer }) {
   const { user, loading, isSuper, isAdmin, isViewer } = useAuth();
@@ -121,7 +122,9 @@ export default function App() {
     location.pathname === '/register' ||
     location.pathname === '/signup' ||
     location.pathname === '/super-login' ||
-    location.pathname.startsWith('/view');
+    location.pathname.startsWith('/view') ||
+    location.pathname.startsWith('/live/') ||
+    location.pathname.startsWith('/tournament/');
 
   if (loading && !isAuthRoute) return <CricketAppLoader text="Loading Cricket Arena..." />;
   return (
@@ -135,6 +138,7 @@ export default function App() {
       <Route path="/privacy" element={<PrivacyPolicy />} />
       <Route path="/terms" element={<TermsAndConditions />} />
       <Route path="/live/:id" element={<PublicLiveMatch />} />
+      <Route path="/tournament/:code" element={<PublicTournamentView />} />
       <Route element={<Protected><Layout /></Protected>}>
         <Route index element={<Dashboard />} />
         <Route path="teams" element={<Teams />} />

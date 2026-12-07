@@ -13,6 +13,25 @@ export const clearMemoryCache = () => {
   } catch {}
 };
 
+export const invalidateCache = (prefixes = []) => {
+  const list = Array.isArray(prefixes) ? prefixes : [prefixes];
+  if (list.length === 0) return;
+  for (const key of Array.from(memoryCache.keys())) {
+    if (list.some((p) => key === p || key.startsWith(p))) {
+      memoryCache.delete(key);
+    }
+  }
+  try {
+    const keys = Object.keys(localStorage).filter((k) => k.startsWith(CACHE_PREFIX));
+    for (const k of keys) {
+      const path = k.slice(CACHE_PREFIX.length);
+      if (list.some((p) => path === p || path.startsWith(p))) {
+        localStorage.removeItem(k);
+      }
+    }
+  } catch {}
+};
+
 function readCache(path) {
   if (!path) return null;
   // 1. In-memory check (instant RAM)

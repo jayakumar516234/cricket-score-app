@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, Loader2, Plus, Trash2, Globe, WifiOff, X, Pencil } from 'lucide-react';
 import { api } from '../api.js';
+import { invalidateCache } from '../useFetch.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useMenuConfig } from '../context/MenuConfigContext.jsx';
 import { getOfflineTeams, saveOfflineTeam } from '../utils/offlineStorage.js';
@@ -37,12 +38,37 @@ const createDefaultPlayers = () =>
 // ---- Player Edit Popup Modal ----
 function PlayerEditModal({ player, index, onSave, onClose, onRemove, canRemove, errors }) {
   const [form, setForm] = useState({ ...player });
+  const [saving, setSaving] = useState(false);
+  const [modalError, setModalError] = useState('');
 
-  const setF = (field, val) => setForm((prev) => ({ ...prev, [field]: val }));
+  const setF = (field, val) => {
+    setModalError('');
+    setForm((prev) => ({ ...prev, [field]: val }));
+  };
 
-  const handleSave = () => {
-    onSave(index, form);
-    onClose();
+  const handleSave = async () => {
+    const trimmedName = (form.name || '').trim();
+    if (!trimmedName) {
+      setModalError('Player name is required');
+      return;
+    }
+    if (form.age !== '' && form.age !== null && form.age !== undefined) {
+      const a = Number(form.age);
+      if (!Number.isInteger(a) || a < 5 || a > 100) {
+        setModalError('Age must be between 5 and 100');
+        return;
+      }
+    }
+    setSaving(true);
+    setModalError('');
+    try {
+      await onSave(index, { ...form, name: trimmedName });
+      onClose();
+    } catch (err) {
+      setModalError(err?.message || 'Failed to save player');
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -59,11 +85,14 @@ function PlayerEditModal({ player, index, onSave, onClose, onRemove, canRemove, 
           <button
             type="button"
             onClick={onClose}
+            disabled={saving}
             className="btn btn-ghost !p-1 text-slate-400 hover:text-slate-600"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
+
+        <ErrorBox message={modalError} />
 
         {/* Form */}
         <div className="space-y-3 overflow-y-auto flex-1">
@@ -77,6 +106,12 @@ function PlayerEditModal({ player, index, onSave, onClose, onRemove, canRemove, 
               className={`input ${errors?.[`p${index}.name`] ? 'input-error' : ''}`}
               value={form.name}
               onChange={(e) => setF('name', e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  handleSave();
+                }
+              }}
               maxLength={60}
               autoFocus
             />
@@ -124,6 +159,7 @@ function PlayerEditModal({ player, index, onSave, onClose, onRemove, canRemove, 
           {canRemove && (
             <button
               type="button"
+              disabled={saving}
               className="btn btn-ghost text-red-600 hover:bg-red-50 text-xs !py-1.5 !px-3"
               onClick={() => { onRemove(index); onClose(); }}
             >
@@ -134,6 +170,7 @@ function PlayerEditModal({ player, index, onSave, onClose, onRemove, canRemove, 
           <button
             type="button"
             onClick={onClose}
+            disabled={saving}
             className="btn btn-outline text-xs !py-1.5 !px-3"
           >
             Cancel
@@ -141,9 +178,11 @@ function PlayerEditModal({ player, index, onSave, onClose, onRemove, canRemove, 
           <button
             type="button"
             onClick={handleSave}
+            disabled={saving}
             className="btn btn-primary text-xs !py-1.5 !px-4 font-bold"
           >
-            Save
+            {saving && <Loader2 className="h-3.5 w-3.5 animate-spin mr-1" />}
+            {saving ? 'Saving...' : 'Save'}
           </button>
         </div>
       </div>
@@ -164,10 +203,11 @@ export default function TeamForm() {
 
   const [loading, setLoading] = useState(editing);
   const [loadError, setLoadError] = useState('');
-  const [team, setTeam] = useState({ name: '', logo: '', location: '', description: '', allowOnlineScoring: false });
+  const [team, setTeam] = useState({ name: '', logo: '', location: '', description: '', ballType: 'Leather Ball', allowOnlineScoring: false });
   const [players, setPlayers] = useState(() => editing ? Array.from({ length: MIN_SQUAD }, () => blankPlayer()) : createDefaultPlayers());
   const [errors, setErrors] = useState({});
   const [formError, setFormError] = useState('');
+  const [saveNotice, setSaveNotice] = useState('');
   const [busy, setBusy] = useState(false);
 
   // Popup state
@@ -183,6 +223,7 @@ export default function TeamForm() {
           logo: local.logo || '',
           location: local.location || '',
           description: local.description || '',
+          ballType: local.ballType || 'Leather Ball',
           allowOnlineScoring: false,
         });
         if (local.players?.length) {
@@ -200,14 +241,25 @@ export default function TeamForm() {
           logo: d.team.logo || '',
           location: d.team.location || '',
           description: d.team.description || '',
+          ballType: d.team.ballType || 'Leather Ball',
           allowOnlineScoring: Boolean(d.team.allowOnlineScoring),
         });
-        setPlayers(d.players.map((p) => ({ _key: p.id, _id: p.id, name: p.name, photo: p.photo || '', age: p.age ?? '', role: p.role, battingStyle: p.battingStyle || '', bowlingStyle: p.bowlingStyle || '' })));
+        setPlayers(d.players.map((p) => ({
+          _key: p.id,
+          _id: p.id,
+          name: p.name,
+          photo: p.photo || '',
+          jerseyNumber: p.jerseyNumber ?? null,
+          age: p.age ?? '',
+          role: p.role,
+          battingStyle: p.battingStyle || '',
+          bowlingStyle: p.bowlingStyle || '',
+        })));
       })
       .catch((e) => {
         const local = getOfflineTeams().find((t) => t.id === id);
         if (local) {
-          setTeam({ name: local.name, logo: local.logo || '', location: local.location || '', description: local.description || '', allowOnlineScoring: false });
+          setTeam({ name: local.name, logo: local.logo || '', location: local.location || '', description: local.description || '', ballType: local.ballType || 'Leather Ball', allowOnlineScoring: false });
           if (local.players?.length) {
             setPlayers(local.players.map((p, idx) => ({ _key: p.id || `p-${idx}`, ...p })));
           }
@@ -256,13 +308,14 @@ export default function TeamForm() {
           logo: team.logo,
           location: team.location,
           description: team.description,
+          ballType: team.ballType,
           players: players.map(({ _key, ...p }) => ({
             ...p,
-            jerseyNumber: null,
+            jerseyNumber: p.jerseyNumber ?? null,
             age: p.age === '' ? null : Number(p.age),
           })),
         });
-        nav('/teams');
+        nav(editing ? `/teams/${id}` : '/teams');
         return;
       }
 
@@ -270,22 +323,24 @@ export default function TeamForm() {
         ...team,
         players: players.map(({ _key, ...p }) => ({
           ...p,
-          jerseyNumber: null,
+          jerseyNumber: p.jerseyNumber ?? null,
           age: p.age === '' ? null : Number(p.age),
         })),
       };
       const res = await api(editing ? `/teams/${id}` : '/teams', { method: editing ? 'PUT' : 'POST', body });
+      invalidateCache(['/teams', '/stats', '/matches']);
       nav(`/teams/${res.team.id}`);
     } catch (err) {
-      if (!navigator.onLine || err.message?.includes('network') || err.message?.includes('fetch')) {
+      if (!editing && showOfflineFeature && (!navigator.onLine || err.message?.includes('network') || err.message?.includes('fetch'))) {
         saveOfflineTeam({
           name: team.name.trim(),
           logo: team.logo,
           location: team.location,
           description: team.description,
+          ballType: team.ballType,
           players: players.map(({ _key, ...p }) => ({
             ...p,
-            jerseyNumber: null,
+            jerseyNumber: p.jerseyNumber ?? null,
             age: p.age === '' ? null : Number(p.age),
           })),
         });
@@ -309,6 +364,11 @@ export default function TeamForm() {
           <h1 className="text-xl font-bold text-slate-900">{editing ? 'Edit My Squad' : 'Create Team'}</h1>
         </div>
         <ErrorBox message={formError} />
+        {saveNotice && (
+          <p className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800" role="status">
+            {saveNotice}
+          </p>
+        )}
 
         <section className="card space-y-4 p-4">
           <div className="flex flex-col gap-4 sm:flex-row sm:items-start">
@@ -429,8 +489,56 @@ export default function TeamForm() {
           index={editingPlayerIdx}
           errors={errors}
           canRemove={players.length > MIN_SQUAD}
-          onSave={(idx, updatedPlayer) => {
-            setP(idx, updatedPlayer);
+          onSave={async (idx, updatedPlayer) => {
+            if (editing && isLocalTeam) {
+              const nextPlayers = players.map((p, i) => (i === idx ? { ...p, ...updatedPlayer } : p));
+              saveOfflineTeam({
+                id,
+                name: team.name.trim(),
+                logo: team.logo,
+                location: team.location,
+                description: team.description,
+                ballType: team.ballType,
+                players: nextPlayers.map(({ _key, ...p }) => ({
+                  ...p,
+                  jerseyNumber: p.jerseyNumber ?? null,
+                  age: p.age === '' ? null : Number(p.age),
+                })),
+              });
+              setPlayers(nextPlayers);
+              setSaveNotice(`Updated "${updatedPlayer.name}"`);
+              setTimeout(() => setSaveNotice(''), 3000);
+            } else if (editing && updatedPlayer._id && !isLocalTeam) {
+              const payload = {
+                name: updatedPlayer.name.trim(),
+                role: updatedPlayer.role,
+                photo: updatedPlayer.photo || '',
+                jerseyNumber: updatedPlayer.jerseyNumber ?? null,
+                age: updatedPlayer.age === '' || updatedPlayer.age === null ? null : Number(updatedPlayer.age),
+                battingStyle: updatedPlayer.battingStyle || '',
+                bowlingStyle: updatedPlayer.bowlingStyle || '',
+              };
+              const res = await api(`/teams/${id}/players/${updatedPlayer._id}`, {
+                method: 'PUT',
+                body: payload,
+              });
+              const saved = res.player;
+              setP(idx, {
+                _id: saved.id,
+                name: saved.name,
+                photo: saved.photo || '',
+                jerseyNumber: saved.jerseyNumber ?? null,
+                age: saved.age ?? '',
+                role: saved.role,
+                battingStyle: saved.battingStyle || '',
+                bowlingStyle: saved.bowlingStyle || '',
+              });
+              invalidateCache(['/teams', '/stats', '/matches']);
+              setSaveNotice(`Player updated to "${saved.name}"`);
+              setTimeout(() => setSaveNotice(''), 3000);
+            } else {
+              setP(idx, updatedPlayer);
+            }
             // Clear errors for this player
             setErrors((prev) => {
               const next = { ...prev };

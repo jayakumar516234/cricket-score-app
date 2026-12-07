@@ -444,9 +444,39 @@ router.put('/:id', wrap(async (req, res) => {
     }
   }
   await audit(req.user, 'team.update', 'Team', team._id, { before, after: { name: team.name, location: team.location, ballType: team.ballType }, playersRemoved: toRemove.length });
+  await syncActiveMatchesPlayerNames(team._id);
   const players = await Player.find({ team: team._id }).sort({ createdAt: 1, _id: 1 });
   res.json({ team: teamOut(team, { canManage: true }), players: players.map(playerOut) });
 }));
+
+async function syncActiveMatchesPlayerNames(teamId) {
+  const players = await Player.find({ team: teamId }).select('_id name role jerseyNumber').lean();
+  const byId = new Map(players.map((p) => [String(p._id), p]));
+  const activeMatches = await Match.find({
+    status: { $in: ['pending', 'scheduled', 'live'] },
+    $or: [{ homeTeam: teamId }, { awayTeam: teamId }],
+  });
+  for (const m of activeMatches) {
+    let changed = false;
+    const side = String(m.homeTeam) === String(teamId) ? 'home' : 'away';
+    if (Array.isArray(m.xi?.[side])) {
+      for (const entry of m.xi[side]) {
+        if (entry.guest) continue;
+        const p = byId.get(String(entry.player));
+        if (p) {
+          if (entry.name !== p.name) { entry.name = p.name; changed = true; }
+          if (entry.role !== p.role) { entry.role = p.role; changed = true; }
+          const jn = p.jerseyNumber ?? undefined;
+          if (entry.jerseyNumber !== jn) { entry.jerseyNumber = jn; changed = true; }
+        }
+      }
+    }
+    if (changed) {
+      m.markModified('xi');
+      await m.save();
+    }
+  }
+}
 
 // Add one new player to a team you own (used from the team page and from the match "playing XI" screen).
 router.post('/:id/players', wrap(async (req, res) => {
@@ -461,6 +491,54 @@ router.post('/:id/players', wrap(async (req, res) => {
   const player = await Player.create({ ...data, photo: data.photo || '', team: team._id });
   await audit(req.user, 'team.player.add', 'Team', team._id, { player: player.name });
   res.status(201).json({ player: playerOut(player), playerCount: existing.length + 1 });
+}));
+
+// Update one existing player in a team you own (used from Team Detail and Team Edit modal).
+router.put('/:id/players/:playerId', wrap(async (req, res) => {
+  if (!mongoose.Types.ObjectId.isValid(req.params.id)) throw new HttpError(404, 'Team not found');
+  if (!mongoose.Types.ObjectId.isValid(req.params.playerId)) throw new HttpError(404, 'Player not found');
+  const team = await Team.findById(req.params.id);
+  if (!team) throw new HttpError(404, 'Team not found');
+  if (!canManageTeam(req.user, team)) throw new HttpError(403, 'You can only edit players in your own team');
+
+  const player = await Player.findOne({ _id: req.params.playerId, team: team._id });
+  if (!player) throw new HttpError(404, 'Player not found');
+
+  const data = parse(playerSchema.omit({ _id: true }), {
+    role: player.role,
+    jerseyNumber: player.jerseyNumber,
+    age: player.age,
+    battingStyle: player.battingStyle,
+    bowlingStyle: player.bowlingStyle,
+    ...req.body,
+  });
+
+  const others = await Player.find({ team: team._id, _id: { $ne: player._id } });
+  if (others.some((p) => p.name.toLowerCase() === data.name.toLowerCase())) {
+    throw new HttpError(400, `Duplicate player name: ${data.name}`);
+  }
+  if (data.jerseyNumber !== null && others.some((p) => p.jerseyNumber === data.jerseyNumber)) {
+    throw new HttpError(400, `Duplicate jersey number: ${data.jerseyNumber}`);
+  }
+
+  const prevName = player.name;
+  player.name = data.name;
+  player.role = data.role;
+  player.jerseyNumber = data.jerseyNumber;
+  player.age = data.age;
+  player.battingStyle = data.battingStyle;
+  player.bowlingStyle = data.bowlingStyle;
+  if (data.photo !== undefined) player.photo = data.photo;
+  await player.save();
+
+  await syncActiveMatchesPlayerNames(team._id);
+  await audit(req.user, 'team.player.update', 'Team', team._id, {
+    playerId: String(player._id),
+    before: prevName,
+    after: player.name,
+  });
+
+  res.json({ player: playerOut(player) });
 }));
 
 // ---- view-only login & admin login for this team (owner / Super Admin manage it) ----

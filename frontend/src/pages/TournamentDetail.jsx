@@ -142,11 +142,25 @@ export default function TournamentDetail() {
   };
 
   const handleShareWhatsApp = () => {
+    const publicUrl = `${window.location.origin}/tournament/${tournament.code || tournament.id}`;
+    const liveScoreLines = liveMatches.length > 0
+      ? `\n🔴 *Live Now:*\n` + liveMatches.map((m) => {
+          const s1 = m.scores?.find((s) => s.team === m.homeTeam?.id);
+          const s2 = m.scores?.find((s) => s.team === m.awayTeam?.id);
+          const scoreStr = [
+            `${m.homeTeam?.name}${s1 ? ` ${s1.runs}/${s1.wickets} (${s1.overs})` : ''}`,
+            `${m.awayTeam?.name}${s2 ? ` ${s2.runs}/${s2.wickets} (${s2.overs})` : ''}`,
+          ].join(' vs ');
+          return `• ${scoreStr}`;
+        }).join('\n') + '\n'
+      : '';
+
     const text = `🏆 *${tournament.name}*\n` +
       `📍 Venue: ${tournament.venue || 'Cricket Ground'}\n` +
       `🔢 Tournament Code: *${tournament.code}*\n` +
-      `🏏 Teams: ${teams.length} Teams · ${tournament.defaultOvers || 8} Overs\n\n` +
-      `📲 Follow Live Scores: ${window.location.href}`;
+      `🏏 Teams: ${teams.length} Teams · ${tournament.defaultOvers || 8} Overs\n` +
+      liveScoreLines +
+      `\n📲 Follow Live Scores: ${publicUrl}`;
     window.open(`https://api.whatsapp.com/send?text=${encodeURIComponent(text)}`, '_blank');
   };
 
@@ -568,34 +582,34 @@ export default function TournamentDetail() {
               </div>
             </div>
 
-            {/* Action Buttons */}
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                onClick={handleCopyCode}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-white/20 hover:bg-white/30 backdrop-blur-sm border border-white/30 px-3 py-1.5 text-xs font-mono font-bold text-white transition"
-                title="Click to copy code"
-              >
-                <span>{tournament.code}</span>
-                {copied ? <Check className="h-3.5 w-3.5 text-emerald-300" /> : <Copy className="h-3.5 w-3.5 text-white/70" />}
-              </button>
+            {/* Action Buttons (Only visible to Tournament Organizer / Admin) */}
+            {isOrganizer && (
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  onClick={handleCopyCode}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-white/20 hover:bg-white/30 backdrop-blur-sm border border-white/30 px-3 py-1.5 text-xs font-mono font-bold text-white transition"
+                  title="Click to copy code"
+                >
+                  <span>{tournament.code}</span>
+                  {copied ? <Check className="h-3.5 w-3.5 text-emerald-300" /> : <Copy className="h-3.5 w-3.5 text-white/70" />}
+                </button>
 
-              <button
-                onClick={handleShareWhatsApp}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-white/20 hover:bg-white/30 backdrop-blur-sm border border-white/30 px-3 py-1.5 text-xs font-bold text-white transition"
-              >
-                <Share2 className="h-3.5 w-3.5" />
-                <span>Share</span>
-              </button>
+                <button
+                  onClick={handleShareWhatsApp}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-white/20 hover:bg-white/30 backdrop-blur-sm border border-white/30 px-3 py-1.5 text-xs font-bold text-white transition"
+                >
+                  <Share2 className="h-3.5 w-3.5" />
+                  <span>Share</span>
+                </button>
 
-              <button
-                onClick={() => setScorerModalOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-white text-orange-600 hover:bg-orange-50 px-3 py-1.5 text-xs font-black shadow-md transition"
-              >
-                <KeyRound className="h-3.5 w-3.5" />
-                <span>Scorer Mode</span>
-              </button>
+                <button
+                  onClick={() => setScorerModalOpen(true)}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-white text-orange-600 hover:bg-orange-50 px-3 py-1.5 text-xs font-black shadow-md transition"
+                >
+                  <KeyRound className="h-3.5 w-3.5" />
+                  <span>Scorer Mode</span>
+                </button>
 
-              {isOrganizer && (
                 <button
                   onClick={openEditTournament}
                   className="inline-flex items-center gap-1.5 rounded-xl bg-white/20 hover:bg-white/30 backdrop-blur-sm border border-white/40 px-3 py-1.5 text-xs font-black text-white shadow-sm transition"
@@ -604,8 +618,8 @@ export default function TournamentDetail() {
                   <Pencil className="h-3.5 w-3.5" />
                   <span>Edit Tournament</span>
                 </button>
-              )}
-            </div>
+              </div>
+            )}
           </div>
 
           {/* Quick Stats */}

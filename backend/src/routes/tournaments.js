@@ -1,4 +1,5 @@
 import express from 'express';
+import mongoose from 'mongoose';
 import { z } from 'zod';
 import bcrypt from 'bcryptjs';
 import crypto from 'crypto';
@@ -9,7 +10,7 @@ import { User } from '../models/User.js';
 import { Innings } from '../models/Innings.js';
 import { Player, PLAYER_ROLES } from '../models/Player.js';
 import { requireAuth, optionalAuth, publicUser, signToken } from '../middleware/auth.js';
-import { HttpError, wrap, parse, sid } from '../utils/http.js';
+import { HttpError, wrap, parse, sid, escapeRegex } from '../utils/http.js';
 import { canManageMatch } from '../utils/permissions.js';
 
 const router = express.Router();
@@ -131,7 +132,7 @@ router.get('/', optionalAuth, wrap(async (req, res) => {
   const filter = {};
   if (req.query.status) filter.status = req.query.status;
   if (req.query.search) {
-    const rx = new RegExp(req.query.search, 'i');
+    const rx = new RegExp(escapeRegex(String(req.query.search)), 'i');
     filter.$or = [{ name: rx }, { code: rx }, { venue: rx }];
   }
 
@@ -373,25 +374,31 @@ router.get('/code/:code', wrap(async (req, res) => {
 }));
 
 // ========================
-// 5. Get Tournament Detail
+// 4.5 Public Read-Only Tournament Scores View (no login required, for shared links & tournament code)
 // ========================
-router.get('/:id', optionalAuth, wrap(async (req, res) => {
-  const tournament = await Tournament.findById(req.params.id)
-    .populate('organizer', 'name username role')
-    .populate('teams.team', 'name logo code city location isGuest description');
+router.get('/public/:codeOrId', wrap(async (req, res) => {
+  const raw = String(req.params.codeOrId || '').trim();
+  if (!raw) throw new HttpError(404, 'Tournament not found');
+
+  const or = [{ code: raw.toUpperCase() }];
+  if (mongoose.Types.ObjectId.isValid(raw)) {
+    or.push({ _id: raw });
+  }
+
+  const tournament = await Tournament.findOne({ $or: or })
+    .populate('organizer', 'name')
+    .populate('teams.team', 'name logo');
   if (!tournament) throw new HttpError(404, 'Tournament not found');
 
-  // Fetch all matches for this tournament
   const matches = await Match.find({ tournament: tournament._id })
     .populate('homeTeam', 'name logo')
     .populate('awayTeam', 'name logo')
     .sort({ createdAt: 1 });
 
-  // Innings for these matches
   const matchIds = matches.map((m) => m._id);
-  const innings = await Innings.find({ match: { $in: matchIds } }).sort({ number: 1 });
-
-  const isOrganizer = req.user ? canManageTournament(req.user, tournament) : false;
+  const innings = matchIds.length
+    ? await Innings.find({ match: { $in: matchIds } }).sort({ number: 1 })
+    : [];
 
   const formattedMatches = matches.map((m) => {
     const inn = innings.filter((i) => String(i.match) === String(m._id));
@@ -414,7 +421,95 @@ router.get('/:id', optionalAuth, wrap(async (req, res) => {
       })),
       resultSummary: m.status === 'completed' ? m.result?.summary : null,
       isBye: m.isBye || false,
-      canManage: req.user ? (isOrganizer || canManageMatch(req.user, m)) : false,
+    };
+  });
+
+  const winnerEntry = tournament.teams.find((t) => t.status === 'winner');
+  const wtId = tournament.winningTeam || winnerEntry?.team?._id || winnerEntry?.team;
+  const wtName = tournament.winningTeamName || winnerEntry?.name || winnerEntry?.team?.name;
+
+  res.json({
+    tournament: {
+      id: sid(tournament._id),
+      name: tournament.name,
+      code: tournament.code,
+      venue: tournament.venue,
+      grounds: tournament.grounds,
+      format: tournament.format,
+      defaultOvers: tournament.defaultOvers,
+      status: tournament.status,
+      organizerName: tournament.organizer?.name || 'Organizer',
+      winningTeam: wtId ? { id: sid(wtId), name: wtName || 'Winner' } : null,
+      teamCount: tournament.teams.filter((t) => t.status !== 'pending').length,
+      teams: tournament.teams
+        .filter((t) => t.status !== 'pending')
+        .map((t) => ({
+          id: sid(t.team?._id || t.team),
+          name: t.name || t.team?.name,
+          logo: t.team?.logo,
+          status: t.status,
+        })),
+    },
+    matches: formattedMatches,
+    liveMatches: formattedMatches.filter((m) => m.status === 'live'),
+    upcomingMatches: formattedMatches.filter((m) => m.status === 'scheduled'),
+    completedMatches: formattedMatches.filter((m) => m.status === 'completed'),
+  });
+}));
+
+// ========================
+// 5. Get Tournament Detail
+// ========================
+router.get('/:id', optionalAuth, wrap(async (req, res) => {
+  if (!mongoose.Types.ObjectId.isValid(req.params.id)) throw new HttpError(404, 'Tournament not found');
+  const tournament = await Tournament.findById(req.params.id)
+    .populate('organizer', 'name username role')
+    .populate('teams.team', 'name logo code city location isGuest description');
+  if (!tournament) throw new HttpError(404, 'Tournament not found');
+
+  const isOrganizer = req.user ? canManageTournament(req.user, tournament) : false;
+  if (tournament.visibility === 'invited' && !isOrganizer) {
+    let hasTeam = false;
+    if (req.user) {
+      const myOwned = await Team.find({ createdBy: req.user._id }).select('_id').lean();
+      const myIds = new Set(myOwned.map((t) => String(t._id)));
+      hasTeam = tournament.teams.some((t) => myIds.has(String(t.team?._id || t.team)));
+    }
+    if (!hasTeam) throw new HttpError(403, 'This is an invited-only tournament');
+  }
+
+  // Fetch all matches for this tournament
+  const matches = await Match.find({ tournament: tournament._id })
+    .populate('homeTeam', 'name logo')
+    .populate('awayTeam', 'name logo')
+    .sort({ createdAt: 1 });
+
+  // Innings for these matches
+  const matchIds = matches.map((m) => m._id);
+  const innings = await Innings.find({ match: { $in: matchIds } }).sort({ number: 1 });
+
+  const formattedMatches = matches.map((m) => {
+    const inn = innings.filter((i) => String(i.match) === String(m._id));
+    return {
+      id: sid(m._id),
+      name: m.name,
+      format: m.format,
+      overs: m.overs,
+      ground: m.ground || 'Ground 1',
+      round: m.tournamentRound || 'Round 1',
+      date: m.date,
+      status: m.status,
+      homeTeam: { id: sid(m.homeTeam?._id), name: m.homeTeam?.name || 'Team 1', logo: m.homeTeam?.logo },
+      awayTeam: { id: sid(m.awayTeam?._id), name: m.awayTeam?.name || 'Team 2', logo: m.awayTeam?.logo },
+      scores: inn.map((i) => ({
+        team: sid(i.battingTeam),
+        runs: i.summary.runs,
+        wickets: i.summary.wickets,
+        overs: `${Math.floor(i.summary.legalBalls / 6)}.${i.summary.legalBalls % 6}`,
+      })),
+      resultSummary: m.status === 'completed' ? m.result?.summary : null,
+      isBye: m.isBye || false,
+      canManage: req.user ? canManageMatch(req.user, m, null, null, tournament) : false,
     };
   });
 

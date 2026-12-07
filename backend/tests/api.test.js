@@ -217,6 +217,13 @@ test('teams: edit keeps player ids, supports replacing a player, writes audit hi
   assert.ok(r.body.players.find((p) => p.name === 'Brand New Bowler'));
   const log = await api().get('/api/audit?action=team.update').set(auth(tokSuper));
   assert.ok(log.body.total >= 1);
+  // single-player update endpoint updates name and rejects duplicates
+  const single = await api().put(`/api/teams/${t.id}/players/${keptId}`).set(auth(tokB)).send({ name: 'Vimal' });
+  assert.equal(single.status, 200);
+  assert.equal(single.body.player.name, 'Vimal');
+  const dupSingle = await api().put(`/api/teams/${t.id}/players/${keptId}`).set(auth(tokB)).send({ name: 'Brand New Bowler' });
+  assert.equal(dupSingle.status, 400);
+  assert.equal((await api().put(`/api/teams/${t.id}/players/${keptId}`).set(auth(tokA)).send({ name: 'Vimal' })).status, 403);
 });
 
 test('teams: delete removes team and its players; a user can only create a limited number of teams', async () => {
@@ -264,9 +271,11 @@ test('match: a user creates a match with their own team vs an opponent', async (
   assert.equal(ok.body.canManage, true);
   matchId = ok.body.match.id;
   assert.equal(ok.body.match.xi.home.length, 0); // the playing XI is chosen when the match starts
-  // other users can view the match but not manage it
-  const view = await api().get(`/api/matches/${matchId}`).set(auth(tokB));
-  assert.equal(view.body.canManage, false);
+  // Team 2 owner can manage a normal match; unrelated third user cannot manage it
+  const viewB = await api().get(`/api/matches/${matchId}`).set(auth(tokB));
+  assert.equal(viewB.body.canManage, true);
+  const viewC = await api().get(`/api/matches/${matchId}`).set(auth(tokC));
+  assert.equal(viewC.body.canManage, false);
 });
 
 const side = (ids, guests = []) => ({ playerIds: ids, guests });
@@ -303,7 +312,7 @@ test('match: scoring is blocked before the start; start sets innings 1 by toss; 
   const homeIds = await squadIds(H);
   const awayIds = await squadIds(AW);
   const body = { home: side(homeIds), away: side(awayIds) };
-  assert.equal((await api().post(`/api/matches/${matchId}/start`).set(auth(tokB)).send(body)).status, 403);
+  assert.equal((await api().post(`/api/matches/${matchId}/start`).set(auth(tokC)).send(body)).status, 403);
   const s = await api().post(`/api/matches/${matchId}/start`).set(auth(tokA)).send(body);
   assert.equal(s.status, 200);
   assert.equal(s.body.match.status, 'live');
@@ -385,8 +394,8 @@ test('scoring: wicket, new batter, undo restores state and is audited', async ()
 
 test('scoring: other users cannot score or undo; over completion forces a bowler change', async () => {
   const body = { striker: xiH[1], nonStriker: xiH[0], bowler: xiA[10], runs: 1 };
-  assert.equal((await score(body, tokB)).status, 403); // even the opponent's owner cannot score
-  assert.equal((await api().delete(`/api/matches/${matchId}/balls/last`).set(auth(tokB))).status, 403);
+  assert.equal((await score(body, tokC)).status, 403); // unrelated third user cannot score
+  assert.equal((await api().delete(`/api/matches/${matchId}/balls/last`).set(auth(tokC))).status, 403);
   let st;
   for (let i = 0; i < 5; i++) {
     const cur = (await state()).innings[0].state;
@@ -431,7 +440,7 @@ test('result: chasing side wins by wickets; completed matches are locked for use
     st = r.body.innings[1].state;
   }
   assert.equal(st.completedReason, 'target');
-  assert.equal((await api().post(`/api/matches/${matchId}/finish`).set(auth(tokB)).send({})).status, 403);
+  assert.equal((await api().post(`/api/matches/${matchId}/finish`).set(auth(tokC)).send({})).status, 403);
   const done = await api().post(`/api/matches/${matchId}/finish`).set(auth(tokA)).send({});
   assert.equal(done.status, 200);
   assert.equal(done.body.match.status, 'completed');
@@ -439,6 +448,13 @@ test('result: chasing side wins by wickets; completed matches are locked for use
   assert.match(done.body.match.result.summary, /won by 10 wickets/);
   assert.ok(done.body.match.playerOfMatch.name);
   assert.ok(done.body.scorecard);
+  // public match endpoint works without auth for completed scorecard & rejects invalid id
+  const pubDone = await api().get(`/api/matches/public/${matchId}`);
+  assert.equal(pubDone.status, 200);
+  assert.equal(pubDone.body.match.status, 'completed');
+  assert.equal(pubDone.body.canManage, false);
+  assert.equal(pubDone.body.innings.length, 2);
+  assert.equal((await api().get('/api/matches/public/not-an-id')).status, 404);
   // team record shows on the team page
   const rec = (await api().get(`/api/teams/${AW.id}`).set(auth(tokB))).body.record;
   assert.deepEqual(rec, { played: 1, won: 1, lost: 0, tied: 0 });

@@ -187,7 +187,7 @@ export default function Matches() {
     if (isLive) {
       text += `🔴 LIVE SCORE IN PROGRESS! Follow live score here:\n${window.location.origin}/live/${m.id}`;
     } else if (isCompleted) {
-      text += `🏆 Result: ${m.resultSummary || 'Match Completed'}\nView full match scorecard:\n${window.location.origin}/matches/${m.id}/scorecard`;
+      text += `🏆 Result: ${m.resultSummary || 'Match Completed'}\nView full match scorecard:\n${window.location.origin}/live/${m.id}`;
     } else {
       text += `📅 Scheduled match. Venue: ${m.venue || 'TBD'}\nMatch center link:\n${window.location.origin}/live/${m.id}`;
     }

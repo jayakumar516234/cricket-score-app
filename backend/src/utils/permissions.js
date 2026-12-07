@@ -20,38 +20,39 @@ export const isViewer = (user) => user?.role === 'viewer';
 export const viewerMayViewTeam = (user, teamId) => !isViewer(user) || String(user.viewTeam) === String(teamId?._id ?? teamId);
 export const viewerMayViewMatch = (user, match) => !isViewer(user) || viewerMayViewTeam(user, match.homeTeam) || viewerMayViewTeam(user, match.awayTeam);
 
-/** Either superadmin, admin, or the team owner/manager of homeTeam OR awayTeam can manage and score a match.
- *  Tournament scorers may also score their tournament's matches.
- *  NOTE: In tournament matches, only the organizer / creator / home team host can score;
- *  Team 2 (away team / opponent) is strictly VIEW-ONLY so they cannot alter scores! */
-export function canManageMatch(user, match, homeTeamDoc = null, awayTeamDoc = null) {
+/** Match management & scoring permissions:
+ *  - Super Admin & Admin can manage all matches.
+ *  - Normal matches (!match.tournament): ONLY the match creator or owners/managers of Team 1 (homeTeam) or Team 2 (awayTeam) can edit/score.
+ *  - Tournament matches (!!match.tournament): Team 1 and Team 2 do NOT have permission; ONLY the tournament organizer/creator (and official tournament scorers / admins) can edit/score. */
+export function canManageMatch(user, match, homeTeamDoc = null, awayTeamDoc = null, tournamentDoc = null) {
   if (!user) return false;
   if (user.role === 'viewer') return false; // Explicit viewer role is read-only
 
   // Super Admin and Admin can manage all matches
   if (user.role === 'superadmin' || user.role === 'admin') return true;
 
-  // The user who created the match can always manage and score it
-  if (owns(user, match)) return true;
-
   // Tournament match permission rule:
-  // Only the match creator, tournament official scorer, or Home Team host can score.
-  // Team 2 (Opponent / Away team) has VIEW-ONLY access!
+  // Team 1 and Team 2 owners do NOT have permission; only the tournament organizer (or official tournament scorer) can manage/score.
   if (match?.tournament) {
     if (user.role === 'scorer' && String(user.tournamentId) === String(match.tournament)) {
       return true;
     }
-    if (homeTeamDoc && (owns(user, homeTeamDoc) || canManageTeam(user, homeTeamDoc))) return true;
-    if (match?.homeTeam && typeof match.homeTeam === 'object' && (owns(user, match.homeTeam) || canManageTeam(user, match.homeTeam))) return true;
-    const userTeamId = user.viewTeam ? String(user.viewTeam) : null;
-    const homeId = String(match?.homeTeam?._id ?? match?.homeTeam ?? '');
-    if (userTeamId && userTeamId === homeId) return true;
-
-    // Away team in tournament cannot score
-    return false;
+    const orgId = tournamentDoc?.organizer?._id ?? tournamentDoc?.organizer;
+    if (orgId) {
+      return idOf(orgId) === idOf(user._id);
+    }
+    return owns(user, match);
   }
 
-  // Non-tournament matches: All authenticated non-viewer users can score and update live matches.
-  // This guarantees scorers never get locked into view-only / "view user" mode.
-  return true;
+  // Tournament scorer accounts are scoped to their tournament only
+  if (user.role === 'scorer') return false;
+
+  // Non-tournament (normal) match: creator, Team 1 (homeTeam) owner, or Team 2 (awayTeam) owner only
+  if (owns(user, match)) return true;
+  if (homeTeamDoc && canManageTeam(user, homeTeamDoc)) return true;
+  if (awayTeamDoc && canManageTeam(user, awayTeamDoc)) return true;
+  if (match?.homeTeam && typeof match.homeTeam === 'object' && owns(user, match.homeTeam)) return true;
+  if (match?.awayTeam && typeof match.awayTeam === 'object' && owns(user, match.awayTeam)) return true;
+
+  return false;
 }

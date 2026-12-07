@@ -23,6 +23,7 @@ const router = Router();
 
 // Public endpoint for spectators & QR code fans (no login required)
 router.get('/public/:id', wrap(async (req, res) => {
+  if (!mongoose.Types.ObjectId.isValid(req.params.id)) throw new HttpError(404, 'Match not found');
   const match = await Match.findById(req.params.id);
   if (!match) throw new HttpError(404, 'Match not found');
   res.json(await buildView(match, null));
@@ -30,6 +31,7 @@ router.get('/public/:id', wrap(async (req, res) => {
 
 // Public endpoint for match live chat & fan cheers (no login required)
 router.get('/public/:id/messages', wrap(async (req, res) => {
+  if (!mongoose.Types.ObjectId.isValid(req.params.id)) throw new HttpError(404, 'Match not found');
   const cfgDoc = await AppConfig.findOne({ configKey: 'feature_flags' }).lean();
   const features = { ...DEFAULT_FEATURE_FLAGS, ...(cfgDoc?.value || {}) };
   if (!features.liveChatEnabled) {
@@ -43,6 +45,7 @@ router.get('/public/:id/messages', wrap(async (req, res) => {
 }));
 
 router.post('/public/:id/messages', wrap(async (req, res) => {
+  if (!mongoose.Types.ObjectId.isValid(req.params.id)) throw new HttpError(404, 'Match not found');
   const cfgDoc = await AppConfig.findOne({ configKey: 'feature_flags' }).lean();
   const features = { ...DEFAULT_FEATURE_FLAGS, ...(cfgDoc?.value || {}) };
   if (!features.liveChatEnabled) {
@@ -129,20 +132,20 @@ async function getMatch(id) {
 }
 
 async function requireManage(user, match) {
-  if (canManageMatch(user, match)) return;
+  if (!user || user.role === 'viewer') {
+    throw new HttpError(403, 'You do not have permission to manage this match');
+  }
   if (match.tournament) {
-    const isOrganizer = await Tournament.exists({ _id: match.tournament, organizer: user._id });
-    if (isOrganizer) return;
+    const tournamentDoc = await Tournament.findById(match.tournament).select('organizer').lean();
+    if (canManageMatch(user, match, null, null, tournamentDoc)) return;
+    throw new HttpError(403, 'Only the tournament organizer can manage or score tournament matches');
   }
   const homeId = match.homeTeam?._id ?? match.homeTeam;
   const awayId = match.awayTeam?._id ?? match.awayTeam;
-  const or = [{ createdBy: user._id }];
-  if (user.viewTeam) or.push({ _id: user.viewTeam });
-  const canManageATeam = await Team.exists({
-    _id: { $in: [homeId, awayId] },
-    $or: or,
-  });
-  if (canManageATeam) return;
+  const teamDocs = await Team.find({ _id: { $in: [homeId, awayId] } }).select('createdBy').lean();
+  const homeDoc = teamDocs.find((t) => sid(t._id) === sid(homeId)) || null;
+  const awayDoc = teamDocs.find((t) => sid(t._id) === sid(awayId)) || null;
+  if (canManageMatch(user, match, homeDoc, awayDoc)) return;
   throw new HttpError(403, 'You do not have permission to manage this match');
 }
 
@@ -266,7 +269,7 @@ router.get('/', wrap(async (req, res) => {
   const [teams, innings, trnDocs] = await Promise.all([
     Team.find({ _id: { $in: teamIds } }).select('name logo createdBy'),
     Innings.find({ match: { $in: matches.map((m) => m._id) } }).sort({ number: 1 }),
-    trnIds.length > 0 ? Tournament.find({ _id: { $in: trnIds } }).select('name code format') : [],
+    trnIds.length > 0 ? Tournament.find({ _id: { $in: trnIds } }).select('name code format organizer') : [],
   ]);
   const tmDoc = Object.fromEntries(teams.map((t) => [sid(t._id), t]));
   const tm = Object.fromEntries(teams.map((t) => [sid(t._id), { id: sid(t._id), name: t.name, logo: t.logo }]));
@@ -297,7 +300,13 @@ router.get('/', wrap(async (req, res) => {
       },
       scores: innings.filter((i) => sid(i.match) === sid(m._id)).map((i) => ({ team: sid(i.battingTeam), runs: i.summary.runs, wickets: i.summary.wickets, overs: `${Math.floor(i.summary.legalBalls / 6)}.${i.summary.legalBalls % 6}` })),
       resultSummary: m.status === 'completed' ? m.result?.summary : null,
-      canManage: canManageMatch(req.user, m, tmDoc[sid(m.homeTeam)], tmDoc[sid(m.awayTeam)]),
+      canManage: canManageMatch(
+        req.user,
+        m,
+        tmDoc[sid(m.homeTeam)],
+        tmDoc[sid(m.awayTeam)],
+        m.tournament ? trnMap[sid(m.tournament)] : null
+      ),
       canRespondApproval: Boolean(
         m.status === 'pending' &&
         req.user.role !== 'viewer' &&
