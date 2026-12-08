@@ -14,7 +14,7 @@ import { AppConfig, DEFAULT_FEATURE_FLAGS, getFeatureFlags, resolveEffectiveFixe
 import { requireAuth, requireRole } from '../middleware/auth.js';
 import { HttpError, parse, wrap, escapeRegex, pageParams } from '../utils/http.js';
 import { audit } from '../utils/audit.js';
-import { canManageTeam, canManageMatch, canCreateMatches, isViewer, viewerMayViewMatch } from '../utils/permissions.js';
+import { canManageTeam, canManageMatch, canCreateMatches, isViewer, viewerMayViewMatch, buildMatchListScope } from '../utils/permissions.js';
 import { computeResult, pickPlayerOfMatch, validateBall, EXTRAS, WICKET_TYPES } from '../engine/scoring.js';
 import { buildView, loadState, decorate, playerNames, resolveMatchXI } from '../services/matchService.js';
 import { MIN_SQUAD, MAX_SQUAD, XI_SIZE } from './teams.js';
@@ -241,23 +241,20 @@ router.get('/', wrap(async (req, res) => {
     andConditions.push({ $or: [{ name: rx }, { venue: rx }, { homeTeam: { $in: searchTeamIds } }, { awayTeam: { $in: searchTeamIds } }] });
   }
 
-  if (isViewer(req.user)) {
-    // viewers only see matches played by their own team (not pending/declined requests)
-    andConditions.push({
-      $or: [{ homeTeam: req.user.viewTeam }, { awayTeam: req.user.viewTeam }],
-      status: { $in: ['scheduled', 'live', 'completed', 'abandoned'] },
-    });
-  } else if (!isAdmin) {
-    const myTeams = await Team.find({ createdBy: req.user._id }).select('_id').lean();
-    const myTeamIds = myTeams.map((t) => t._id);
-    andConditions.push({
-      $or: [
-        { status: { $nin: ['pending', 'declined'] } },
-        { createdBy: req.user._id },
-        ...(myTeamIds.length ? [{ homeTeam: { $in: myTeamIds } }, { awayTeam: { $in: myTeamIds } }] : []),
-      ],
+  let scopeFilter = null;
+  if (isAdmin || isViewer(req.user) || (req.user.role === 'scorer' && req.user.tournamentId)) {
+    scopeFilter = buildMatchListScope(req.user);
+  } else {
+    const [myTeams, myTournaments] = await Promise.all([
+      Team.find({ createdBy: req.user._id }).select('_id').lean(),
+      Tournament.find({ organizer: req.user._id }).select('_id').lean(),
+    ]);
+    scopeFilter = buildMatchListScope(req.user, {
+      myTeamIds: myTeams.map((t) => t._id),
+      myTournamentIds: myTournaments.map((t) => t._id),
     });
   }
+  if (scopeFilter) andConditions.push(scopeFilter);
 
   const filter = andConditions.length > 0 ? (andConditions.length === 1 ? andConditions[0] : { $and: andConditions }) : {};
   const [matches, total, incomingRequests] = await Promise.all([

@@ -56,3 +56,29 @@ export function canManageMatch(user, match, homeTeamDoc = null, awayTeamDoc = nu
 
   return false;
 }
+
+/** Scope filter for GET /api/matches list visibility:
+ *  - Super Admin / Admin: null (unrestricted)
+ *  - Viewer: only matches played by viewTeam (excluding pending/declined)
+ *  - Tournament Scorer: only matches in their assigned tournament
+ *  - Regular Team User: only matches created by them, played by their teams, or in tournaments they organize */
+export function buildMatchListScope(user, { myTeamIds = [], myTournamentIds = [] } = {}) {
+  if (!user) return { _id: null };
+  if (user.role === 'superadmin' || user.role === 'admin') return null;
+  if (isViewer(user)) {
+    return {
+      $or: [{ homeTeam: user.viewTeam }, { awayTeam: user.viewTeam }],
+      status: { $in: ['scheduled', 'live', 'completed', 'abandoned'] },
+    };
+  }
+  if (user.role === 'scorer' && user.tournamentId) {
+    return { tournament: user.tournamentId };
+  }
+  return {
+    $or: [
+      { createdBy: user._id },
+      ...(myTeamIds.length ? [{ homeTeam: { $in: myTeamIds } }, { awayTeam: { $in: myTeamIds } }] : []),
+      ...(myTournamentIds.length ? [{ tournament: { $in: myTournamentIds } }] : []),
+    ],
+  };
+}
