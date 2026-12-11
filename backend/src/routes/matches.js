@@ -109,6 +109,7 @@ const updateSchema = z.object({
   tieBreaker: z.enum(['tie', 'manual']).optional(),
   tossWinner: oid.optional(),
   tossDecision: z.enum(['bat', 'bowl']).optional(),
+  tournamentRound: z.string().trim().max(60).optional(),
   status: z.enum(['abandoned']).optional(),
 });
 
@@ -644,6 +645,9 @@ router.put('/:id', wrap(async (req, res) => {
     match.toss.winner = d.tossWinner;
   }
   if (d.tossDecision !== undefined) match.toss.decision = d.tossDecision;
+  if (match.tournament && d.tournamentRound !== undefined) {
+    match.tournamentRound = d.tournamentRound || 'Round 1';
+  }
   if (d.status === 'abandoned') {
     if (match.status === 'completed') throw new HttpError(409, 'A completed match cannot be abandoned');
     match.status = 'abandoned';
@@ -689,6 +693,7 @@ const startSchema = z.object({
   home: sideSchema.optional().default({ playerIds: [], guests: [] }),
   away: sideSchema.optional().default({ playerIds: [], guests: [] }),
   fixedXI: z.boolean().optional(),
+  tournamentRound: z.string().trim().max(60).optional(),
 });
 
 async function buildXI(team, side, fixedXI = true) {
@@ -750,6 +755,9 @@ router.post('/:id/start', wrap(async (req, res) => {
     }
   }
   match.fixedXI = effectiveFixedXI;
+  if (match.tournament && body.tournamentRound) {
+    match.tournamentRound = body.tournamentRound;
+  }
   match.xi = {
     home: await buildXI(home, body.home, effectiveFixedXI),
     away: await buildXI(away, body.away, effectiveFixedXI),
@@ -910,13 +918,20 @@ router.post('/:id/finish', wrap(async (req, res) => {
           loserEntry.status = 'eliminated';
         }
 
-        // If this is the Final match, mark winner as 'winner'
+        // If this is the Final match, mark winner as 'winner' and declare tournament completed
         const isFinal = (match.tournamentRound || '').toLowerCase().includes('final') &&
           !(match.tournamentRound || '').toLowerCase().includes('semi') &&
           !(match.tournamentRound || '').toLowerCase().includes('quarter');
         if (isFinal) {
+          tournament.teams.forEach((t) => {
+            if (t.status === 'winner') t.status = 'approved';
+          });
           const winnerEntry = tournament.teams.find((t) => sid(t.team) === winnerId);
-          if (winnerEntry) winnerEntry.status = 'winner';
+          if (winnerEntry) {
+            winnerEntry.status = 'winner';
+            tournament.winningTeam = winnerEntry.team;
+            tournament.winningTeamName = winnerEntry.name;
+          }
           tournament.status = 'completed';
         } else if (tournament.status === 'upcoming') {
           tournament.status = 'live';

@@ -126,7 +126,11 @@ export function AuthProvider({ children }) {
 
   const register = async (name, username, phone, password) => {
     clearMemoryCache();
-    const d = await api('/auth/register', { method: 'POST', body: { name, username, phone, password } });
+    const body = { name, username, password };
+    if (phone && String(phone).trim()) {
+      body.phone = String(phone).trim();
+    }
+    const d = await api('/auth/register', { method: 'POST', body });
     setToken(d.token);
     setUser(d.user);
     try {

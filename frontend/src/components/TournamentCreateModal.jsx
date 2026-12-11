@@ -1,12 +1,15 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { Trophy, X, Loader2, Calendar, MapPin, Shield, Sparkles, Compass } from 'lucide-react';
 import { api } from '../api.js';
+import { NativeDialog } from './ui.jsx';
 
 export function TournamentCreateModal({ open, onClose, onCreated }) {
+  const titleId = useId();
   const [name, setName] = useState('');
   const [venue, setVenue] = useState('');
   const [grounds, setGrounds] = useState('Ground 1, Ground 2');
   const [maxTeams, setMaxTeams] = useState(16);
+  const [teamMode, setTeamMode] = useState('fixed'); // 'fixed' | 'open'
   const [defaultOvers, setDefaultOvers] = useState(8);
   const [format, setFormat] = useState('knockout');
   const [visibility, setVisibility] = useState('public'); // 'public' | 'invited'
@@ -15,8 +18,6 @@ export function TournamentCreateModal({ open, onClose, onCreated }) {
   const [rules, setRules] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-
-  if (!open) return null;
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -40,7 +41,8 @@ export function TournamentCreateModal({ open, onClose, onCreated }) {
         name: name.trim(),
         venue: venue.trim(),
         grounds: groundsList.length ? groundsList : ['Ground 1', 'Ground 2'],
-        maxTeams: Number.isFinite(parsedTeams) && parsedTeams >= 2 ? Math.min(128, parsedTeams) : 16,
+        teamMode,
+        maxTeams: teamMode === 'open' ? 128 : (Number.isFinite(parsedTeams) && parsedTeams >= 2 ? Math.min(128, parsedTeams) : 16),
         defaultOvers: Number.isFinite(parsedOvers) && parsedOvers >= 1 ? Math.min(50, parsedOvers) : 8,
         format,
         visibility,
@@ -67,13 +69,19 @@ export function TournamentCreateModal({ open, onClose, onCreated }) {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-sm p-0 sm:p-4 overflow-y-auto animate-in fade-in duration-200">
-      <div className="w-full max-w-lg rounded-t-3xl sm:rounded-2xl border border-slate-200 bg-white shadow-2xl relative flex flex-col max-h-[92dvh] sm:max-h-[88vh] overflow-hidden my-auto">
+    <NativeDialog
+      open={open}
+      onClose={onClose}
+      labelledBy={titleId}
+      className="m-auto w-[calc(100%-2rem)] max-w-lg max-h-[88dvh] overflow-hidden rounded-2xl border border-slate-200 bg-white p-0 shadow-2xl anim-modal-slide-in"
+    >
+      <div className="flex max-h-[88dvh] flex-col overflow-hidden">
 
         {/* Compact Gradient Header */}
         <div className="relative bg-gradient-to-br from-amber-500 via-orange-500 to-red-500 px-4 py-3.5 sm:px-5 sm:py-4 text-white shrink-0">
           <div className="pointer-events-none absolute -right-6 -top-6 h-24 w-24 rounded-full bg-white/10" />
           <button
+            type="button"
             onClick={onClose}
             className="absolute right-3 top-3 p-1.5 rounded-xl text-white/80 hover:text-white hover:bg-white/20 transition active:scale-95"
             aria-label="Close"
@@ -86,7 +94,7 @@ export function TournamentCreateModal({ open, onClose, onCreated }) {
               <Trophy className="h-5 w-5 text-white" />
             </div>
             <div>
-              <h2 className="text-base sm:text-lg font-black text-white leading-tight">Create Tournament</h2>
+              <h1 id={titleId} className="text-base sm:text-lg font-black text-white leading-tight">Create Tournament</h1>
               <p className="text-[11px] sm:text-xs text-orange-100">
                 Knockout cup · Multi-ground · Village &amp; league bracket
               </p>
@@ -120,27 +128,87 @@ export function TournamentCreateModal({ open, onClose, onCreated }) {
               />
             </div>
 
-            {/* 2. Total Teams (16 default) & Default Overs (8 default) — Compact inputs */}
+            {/* 2. Tournament Format & Team Entry Mode */}
+            <div className="grid grid-cols-2 gap-2.5">
+              <div>
+                <label className="label font-bold text-slate-800 text-xs mb-1">
+                  🥊 Format
+                </label>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {[
+                    ['knockout', 'Knockout'],
+                    ['flexible', 'League / Mix'],
+                  ].map(([val, label]) => (
+                    <button
+                      key={val}
+                      type="button"
+                      onClick={() => setFormat(val)}
+                      className={`px-2 py-2 rounded-xl border text-center text-[11px] font-bold transition ${
+                        format === val
+                          ? 'bg-amber-50 border-amber-400 text-amber-900 ring-1 ring-amber-500/20'
+                          : 'bg-white border-slate-200 text-slate-600 hover:border-slate-300'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <label className="label font-bold text-slate-800 text-xs mb-1">
+                  👥 Team Limit
+                </label>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {[
+                    ['fixed', 'Fixed Count'],
+                    ['open', 'Open Teams'],
+                  ].map(([val, label]) => (
+                    <button
+                      key={val}
+                      type="button"
+                      onClick={() => setTeamMode(val)}
+                      className={`px-2 py-2 rounded-xl border text-center text-[11px] font-bold transition ${
+                        teamMode === val
+                          ? 'bg-emerald-50 border-emerald-400 text-emerald-900 ring-1 ring-emerald-500/20'
+                          : 'bg-white border-slate-200 text-slate-600 hover:border-slate-300'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            {/* 3. Total Teams (when Fixed) & Default Overs */}
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="label font-bold text-slate-800 text-xs mb-1">
-                  🏏 Total Teams
+                  🏏 {teamMode === 'open' ? 'Teams Mode' : 'Total Teams'}
                 </label>
-                <div className="flex items-center bg-slate-50 rounded-xl border border-slate-300 px-3 py-1.5 focus-within:border-amber-500 focus-within:bg-white transition">
-                  <input
-                    type="number"
-                    min={2}
-                    max={128}
-                    value={maxTeams}
-                    onChange={(e) => setMaxTeams(e.target.value === '' ? '' : Math.min(128, Number(e.target.value)))}
-                    onBlur={() => {
-                      const n = Number(maxTeams);
-                      setMaxTeams(!n || n < 2 ? 16 : Math.min(128, n));
-                    }}
-                    className="w-full font-black text-sm text-slate-900 bg-transparent focus:outline-none"
-                  />
-                  <span className="text-[11px] font-semibold text-slate-400 shrink-0">teams</span>
-                </div>
+                {teamMode === 'open' ? (
+                  <div className="flex items-center justify-between bg-emerald-50/70 rounded-xl border border-emerald-200 px-3 py-2 text-xs font-bold text-emerald-800">
+                    <span>Open (Anytime)</span>
+                    <span className="text-[10px] font-semibold text-emerald-600">No cap</span>
+                  </div>
+                ) : (
+                  <div className="flex items-center bg-slate-50 rounded-xl border border-slate-300 px-3 py-1.5 focus-within:border-amber-500 focus-within:bg-white transition">
+                    <input
+                      type="number"
+                      min={2}
+                      max={128}
+                      value={maxTeams}
+                      onChange={(e) => setMaxTeams(e.target.value === '' ? '' : Math.min(128, Number(e.target.value)))}
+                      onBlur={() => {
+                        const n = Number(maxTeams);
+                        setMaxTeams(!n || n < 2 ? 16 : Math.min(128, n));
+                      }}
+                      className="w-full font-black text-sm text-slate-900 bg-transparent focus:outline-none"
+                    />
+                    <span className="text-[11px] font-semibold text-slate-400 shrink-0">teams</span>
+                  </div>
+                )}
               </div>
 
               <div>
@@ -311,6 +379,6 @@ export function TournamentCreateModal({ open, onClose, onCreated }) {
         </div>
 
       </div>
-    </div>
+    </NativeDialog>
   );
 }

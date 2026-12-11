@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { AlertCircle, ChevronLeft, ChevronRight, ChevronDown, Check, Loader2, Shield, ImagePlus, X } from 'lucide-react';
 
 export const CricketBallIcon = ({ className = "w-10 h-10" }) => (
@@ -664,25 +664,95 @@ export const Empty = ({ icon: Icon = Shield, title, text, action }) => (
   </div>
 );
 
-export function Modal({ open, onClose, title, children, wide }) {
+export function NativeDialog({ open, onClose, labelledBy, ariaLabel, className = '', children }) {
+  const dialogRef = useRef(null);
+  const openRef = useRef(open);
+  const onCloseRef = useRef(onClose);
+  const closingFromPropRef = useRef(false);
+  openRef.current = open;
+  onCloseRef.current = onClose;
+
   useEffect(() => {
-    if (!open) return;
-    const onKey = (e) => e.key === 'Escape' && onClose();
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, [open, onClose]);
-  if (!open) return null;
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    dialog.setAttribute('closedby', 'any');
+
+    const handleClose = () => {
+      if (closingFromPropRef.current) {
+        closingFromPropRef.current = false;
+        return;
+      }
+      if (openRef.current) onCloseRef.current?.();
+    };
+    dialog.addEventListener('close', handleClose);
+
+    let cleanupFallback = null;
+    if (!('closedBy' in HTMLDialogElement.prototype)) {
+      const outside = (e) => {
+        const r = dialog.getBoundingClientRect();
+        return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+      };
+      let pressedOutside = false;
+      const onPointerDown = (e) => {
+        if (dialog.open) pressedOutside = e.target === dialog && outside(e);
+      };
+      const onPointerUp = (e) => {
+        if (dialog.open && pressedOutside && e.target === dialog && outside(e)) dialog.close();
+        pressedOutside = false;
+      };
+      dialog.addEventListener('pointerdown', onPointerDown);
+      dialog.addEventListener('pointerup', onPointerUp);
+      cleanupFallback = () => {
+        dialog.removeEventListener('pointerdown', onPointerDown);
+        dialog.removeEventListener('pointerup', onPointerUp);
+      };
+    }
+
+    return () => {
+      dialog.removeEventListener('close', handleClose);
+      cleanupFallback?.();
+    };
+  }, []);
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    if (open && !dialog.open) {
+      dialog.showModal();
+    } else if (!open && dialog.open) {
+      closingFromPropRef.current = true;
+      dialog.close();
+    }
+  }, [open]);
+
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 backdrop-blur-xs p-0 sm:items-center sm:p-4" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div role="dialog" aria-modal="true" aria-label={title} className={`max-h-[92dvh] w-full overflow-y-auto rounded-t-2xl bg-white p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] shadow-xl sm:rounded-2xl sm:pb-5 ${wide ? 'sm:max-w-2xl' : 'sm:max-w-md'}`}>
-        <div className="mx-auto mb-3 h-1.5 w-12 shrink-0 rounded-full bg-slate-300 sm:hidden" aria-hidden />
-        <div className="mb-4 flex items-start justify-between gap-4">
-          <h2 className="text-lg font-bold text-slate-900">{title}</h2>
-          <button onClick={onClose} aria-label="Close" className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-600 transition"><X className="h-5 w-5" /></button>
-        </div>
-        {children}
+    <dialog
+      ref={dialogRef}
+      aria-labelledby={labelledBy}
+      aria-label={labelledBy ? undefined : ariaLabel}
+      className={className}
+    >
+      {open ? children : null}
+    </dialog>
+  );
+}
+
+export function Modal({ open, onClose, title, children, wide }) {
+  const titleId = useId();
+  return (
+    <NativeDialog
+      open={open}
+      onClose={onClose}
+      labelledBy={title ? titleId : undefined}
+      ariaLabel={title ? undefined : 'Dialog'}
+      className={`m-auto w-[calc(100%-2rem)] max-h-[88dvh] overflow-y-auto rounded-2xl border border-slate-200/80 bg-white p-5 shadow-2xl anim-modal-slide-in ${wide ? 'sm:max-w-2xl' : 'sm:max-w-md'}`}
+    >
+      <div className="mb-4 flex items-start justify-between gap-4">
+        <h1 id={titleId} className="text-lg font-bold text-slate-900">{title}</h1>
+        <button type="button" onClick={onClose} aria-label="Close" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-600 transition"><X className="h-5 w-5" /></button>
       </div>
-    </div>
+      {children}
+    </NativeDialog>
   );
 }
 

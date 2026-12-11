@@ -1,12 +1,13 @@
-import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { Eye, EyeOff, Lock, User, Loader2, AlertTriangle, LogIn } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.jsx';
 import { ErrorBox, CricketBallIcon } from '../components/ui.jsx';
 import { LanguageSelect } from '../components/LanguageSwitcher.jsx';
+import { SignUpModal } from '../components/SignUpModal.jsx';
 
-export default function Login() {
+export default function Login({ defaultSignUpOpen = false }) {
   const { login } = useAuth();
   const { t } = useTranslation();
   const navigate = useNavigate();
@@ -15,6 +16,18 @@ export default function Login() {
   const [show, setShow] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [signUpOpen, setSignUpOpen] = useState(defaultSignUpOpen);
+
+  useEffect(() => {
+    setSignUpOpen(defaultSignUpOpen);
+  }, [defaultSignUpOpen]);
+
+  const closeSignUp = () => {
+    setSignUpOpen(false);
+    if (defaultSignUpOpen) {
+      navigate('/login', { replace: true });
+    }
+  };
 
   const [sessionNotice] = useState(() => {
     try {
@@ -146,15 +159,21 @@ export default function Login() {
         <div className="pt-2 text-center border-t border-slate-100">
           <p className="text-xs sm:text-sm text-slate-600">
             Don't have an account?{' '}
-            <Link to="/register" className="font-extrabold text-pitch-700 hover:text-pitch-800 hover:underline">
+            <button
+              type="button"
+              onClick={() => setSignUpOpen(true)}
+              className="font-extrabold text-pitch-700 hover:text-pitch-800 hover:underline"
+            >
               Create Account (Sign Up)
-            </Link>
+            </button>
           </p>
         </div>
 
         {/* Language selector (only rendered if enabled by Super Admin) */}
         <LanguageSelect className="pt-2 border-t border-slate-100 justify-center" />
       </form>
+
+      <SignUpModal open={signUpOpen} onClose={closeSignUp} onSwitchToLogin={closeSignUp} />
     </div>
   );
 }

@@ -32,6 +32,7 @@ import { useAuth } from '../context/AuthContext.jsx';
 import { api } from '../api.js';
 import { Spinner, ErrorBox, Modal, ConfirmDialog, SkeletonCard, SkeletonTournamentDetail, DropdownSelect } from '../components/ui.jsx';
 import { ScorerLoginModal } from '../components/ScorerLoginModal.jsx';
+import { TOURNAMENT_ROUND_OPTIONS, TOURNAMENT_BYE_ROUND_OPTIONS } from '../utils/tournamentRounds.js';
 
 const createDefaultCustomPlayers = () =>
   Array.from({ length: 15 }, (_, i) => ({
@@ -137,7 +138,13 @@ export default function TournamentDetail() {
   const [editTrnVenue, setEditTrnVenue] = useState('');
   const [editTrnOvers, setEditTrnOvers] = useState(8);
   const [editTrnMaxTeams, setEditTrnMaxTeams] = useState(16);
+  const [editTrnTeamMode, setEditTrnTeamMode] = useState('fixed');
   const [editTrnRules, setEditTrnRules] = useState('');
+
+  // Dedicated Declare Winner / Complete Tournament modal
+  const [declareWinnerOpen, setDeclareWinnerOpen] = useState(false);
+  const [winnerTeamId, setWinnerTeamId] = useState('');
+  const [winnerError, setWinnerError] = useState('');
 
   // Custom match scheduling states
   const [matchHomeTeam, setMatchHomeTeam] = useState('');
@@ -468,6 +475,7 @@ export default function TournamentDetail() {
     setEditTrnVenue(tournament.venue || '');
     setEditTrnOvers(tournament.defaultOvers || 8);
     setEditTrnMaxTeams(tournament.maxTeams || 16);
+    setEditTrnTeamMode(tournament.teamMode || 'fixed');
     setEditTrnRules(tournament.rules || '');
     setActionError('');
     setEditTournamentOpen(true);
@@ -488,7 +496,8 @@ export default function TournamentDetail() {
         winningTeamId: editTrnStatus === 'completed' ? (editTrnWinningTeam || '') : '',
         venue: editTrnVenue.trim(),
         defaultOvers: Number(editTrnOvers) || 8,
-        maxTeams: Math.max(teams.length || 2, Number(editTrnMaxTeams) || 16),
+        teamMode: editTrnTeamMode,
+        maxTeams: editTrnTeamMode === 'open' ? 128 : Math.max(teams.length || 2, Number(editTrnMaxTeams) || 16),
         rules: editTrnRules.trim(),
       });
       setEditTournamentOpen(false);
@@ -497,6 +506,38 @@ export default function TournamentDetail() {
       reload();
     } catch (err) {
       setActionError(err.message || 'Failed to update tournament');
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  const openDeclareWinner = () => {
+    const activeOnly = teams.filter((t) => t.status === 'approved' || !t.status);
+    const preselected = winningTeam?.id || (activeOnly.length === 1 ? activeOnly[0].id : '');
+    setWinnerTeamId(preselected);
+    setWinnerError('');
+    setDeclareWinnerOpen(true);
+  };
+
+  const handleDeclareWinner = async (e) => {
+    e.preventDefault();
+    if (!winnerTeamId) {
+      setWinnerError('Please select the winning team');
+      return;
+    }
+    setActionLoading(true);
+    setWinnerError('');
+    try {
+      await api.put(`/tournaments/${id}`, {
+        status: 'completed',
+        winningTeamId: winnerTeamId,
+      });
+      setDeclareWinnerOpen(false);
+      setActionSuccess('Tournament completed and Champion declared!');
+      setTimeout(() => setActionSuccess(''), 4000);
+      reload();
+    } catch (err) {
+      setWinnerError(err.message || 'Failed to declare winner');
     } finally {
       setActionLoading(false);
     }
@@ -596,8 +637,8 @@ export default function TournamentDetail() {
     }
   };
 
-  // Group matches by Round (Round 1, Quarter-Finals, Semi-Finals, Final)
-  const roundOrder = ['Round 1', 'Round 2', 'Quarter-Final', 'Semi-Final', 'Final'];
+  // Group matches by Round
+  const roundOrder = TOURNAMENT_ROUND_OPTIONS;
   const matchesByRound = matches.reduce((acc, m) => {
     const r = m.round || 'Round 1';
     if (!acc[r]) acc[r] = [];
@@ -709,9 +750,18 @@ export default function TournamentDetail() {
                 </button>
 
                 <button
+                  onClick={openDeclareWinner}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-900 px-3 py-1.5 text-xs font-black shadow-md transition"
+                  title="Mark tournament completed and choose Winning Team"
+                >
+                  <Trophy className="h-3.5 w-3.5" />
+                  <span>{tournament.status === 'completed' && winningTeam ? 'Change Winner' : 'Declare Winner'}</span>
+                </button>
+
+                <button
                   onClick={openEditTournament}
                   className="inline-flex items-center gap-1.5 rounded-xl bg-white/20 hover:bg-white/30 backdrop-blur-sm border border-white/40 px-3 py-1.5 text-xs font-black text-white shadow-sm transition"
-                  title="Edit tournament details, status & winning team"
+                  title="Edit tournament details & settings"
                 >
                   <Pencil className="h-3.5 w-3.5" />
                   <span>Edit Tournament</span>
@@ -723,7 +773,11 @@ export default function TournamentDetail() {
           {/* Quick Stats */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-3 border-t border-white/20">
             {[
-              { label: 'Teams', value: `${teams.length} / ${tournament.maxTeams || 16}`, isTeams: true },
+              {
+                label: 'Teams',
+                value: (tournament.teamMode || 'fixed') === 'open' ? `${teams.length} · Open` : `${teams.length} / ${tournament.maxTeams || 16}`,
+                isTeams: true,
+              },
               { label: 'Overs', value: `${tournament.defaultOvers || 8} ov` },
               { label: 'Byes', value: `${byes.length}` },
               { label: 'Grounds', value: grounds.length > 1 ? `${grounds.length} Pitches` : grounds[0] || 'Ground 1' },
@@ -1250,7 +1304,7 @@ export default function TournamentDetail() {
             <div>
               <div className="flex items-center gap-2">
                 <h3 className="font-black text-slate-900 text-base">
-                  🏏 Registered Teams ({approvedTeams.length} / {tournament.maxTeams || 16})
+                  🏏 Registered Teams ({(tournament.teamMode || 'fixed') === 'open' ? `${approvedTeams.length} · Open` : `${approvedTeams.length} / ${tournament.maxTeams || 16}`})
                 </h3>
                 {isOrganizer && (
                   <button
@@ -1265,7 +1319,9 @@ export default function TournamentDetail() {
                 )}
               </div>
               <p className="text-xs text-slate-500 mt-0.5">
-                Flexible bracket: Any number of teams (e.g. 9, 14, 16) can play. Manage active & eliminated teams.
+                {(tournament.teamMode || 'fixed') === 'open'
+                  ? 'Open entry: Add teams anytime (including a special Finalist / Host team). Check Active & Eliminated status below.'
+                  : 'Flexible knockout: Add custom/registered teams, track Active vs Eliminated teams, or award Byes at any stage.'}
               </p>
             </div>
             {isOrganizer && (
@@ -1287,6 +1343,28 @@ export default function TournamentDetail() {
               </div>
             )}
           </div>
+
+          {/* Elimination & Bracket Check Summary */}
+          {teams.length > 0 && (
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 rounded-2xl border border-slate-200 bg-slate-50/80 p-2.5 text-xs">
+              <div className="rounded-xl bg-white border border-emerald-200 px-3 py-2 flex items-center justify-between">
+                <span className="font-bold text-slate-600">🟢 Active</span>
+                <span className="font-black text-emerald-700">{teams.filter((t) => t.status === 'approved' || !t.status).length}</span>
+              </div>
+              <div className="rounded-xl bg-white border border-red-200 px-3 py-2 flex items-center justify-between">
+                <span className="font-bold text-slate-600">🔴 Eliminated</span>
+                <span className="font-black text-red-700">{teams.filter((t) => t.status === 'eliminated').length}</span>
+              </div>
+              <div className="rounded-xl bg-white border border-amber-200 px-3 py-2 flex items-center justify-between">
+                <span className="font-bold text-slate-600">⭐ With Bye</span>
+                <span className="font-black text-amber-700">{byes.length}</span>
+              </div>
+              <div className="rounded-xl bg-white border border-amber-300 px-3 py-2 flex items-center justify-between">
+                <span className="font-bold text-slate-600">🏆 Champion</span>
+                <span className="font-black text-amber-700 truncate max-w-[90px]">{winningTeam ? winningTeam.name : 'TBD'}</span>
+              </div>
+            </div>
+          )}
 
           {/* Teams Status Filter Pills */}
           <div className="flex flex-wrap items-center gap-1.5 bg-slate-100 p-1 rounded-xl text-xs font-bold text-slate-600">
@@ -1912,13 +1990,7 @@ export default function TournamentDetail() {
                   setByeReason('Direct Finalist (Bye to Final)');
                 }
               }}
-              options={[
-                { value: 'Round 1', label: 'Round 1 Bye (Advances to Round 2)' },
-                { value: 'Round 2', label: 'Round 2 Bye (Advances to Quarter-Final)' },
-                { value: 'Quarter-Final', label: 'Quarter-Final Bye' },
-                { value: 'Semi-Final', label: 'Semi-Final Bye' },
-                { value: 'Final', label: '🏆 Final (Direct Finalist)' },
-              ]}
+              options={TOURNAMENT_BYE_ROUND_OPTIONS}
               buttonClassName="font-semibold"
             />
             <p className="text-[11px] text-slate-500 mt-1">
@@ -2004,15 +2076,7 @@ export default function TournamentDetail() {
                 onChange={(val) => setMatchRound(val)}
                 options={[
                   `Match ${matches.length + 1}`,
-                  'Round 1',
-                  'Round 2',
-                  'Quarter-Final',
-                  'Semi-Final',
-                  'Final',
-                  'Qualifier 1',
-                  'Eliminator',
-                  'Qualifier 2',
-                  'Playoff',
+                  ...TOURNAMENT_ROUND_OPTIONS,
                   'Super Over',
                 ]}
                 buttonClassName="text-xs font-semibold"
@@ -2249,12 +2313,36 @@ export default function TournamentDetail() {
               />
             </div>
             <div>
+              <label className="label font-bold text-slate-700">Team Limit Mode</label>
+              <div className="grid grid-cols-2 gap-2">
+                {[
+                  ['fixed', 'Fixed Count'],
+                  ['open', 'Open Teams (No Cap)'],
+                ].map(([val, label]) => (
+                  <button
+                    key={val}
+                    type="button"
+                    onClick={() => setEditTrnTeamMode(val)}
+                    className={`px-3 py-2 rounded-xl border text-xs font-bold transition ${
+                      editTrnTeamMode === val
+                        ? 'bg-emerald-50 border-emerald-400 text-emerald-900'
+                        : 'bg-white border-slate-200 text-slate-600'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div>
               <label className="label font-bold text-slate-700">Max Teams</label>
               <input
                 type="number"
                 min={teams.length || 2}
                 max={128}
-                value={editTrnMaxTeams}
+                disabled={editTrnTeamMode === 'open'}
+                value={editTrnTeamMode === 'open' ? 128 : editTrnMaxTeams}
                 onChange={(e) => setEditTrnMaxTeams(Number(e.target.value) || 16)}
                 className="input py-2 text-xs font-bold"
               />
@@ -2277,6 +2365,53 @@ export default function TournamentDetail() {
             </button>
             <button type="submit" disabled={actionLoading} className="btn btn-green font-bold">
               {actionLoading ? 'Saving...' : 'Save Tournament'}
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Dedicated Declare Winner & Complete Tournament Modal */}
+      <Modal
+        open={declareWinnerOpen}
+        onClose={() => { setDeclareWinnerOpen(false); setWinnerError(''); }}
+        title="Declare Tournament Winner"
+      >
+        <form onSubmit={handleDeclareWinner} className="space-y-4 text-sm">
+          <p className="text-xs text-slate-600">
+            Select the Champion team to mark <strong>{tournament.name}</strong> as <strong>Completed</strong>. Team details and squads are not changed.
+          </p>
+
+          {winnerError && (
+            <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-bold text-rose-700">
+              {winnerError}
+            </div>
+          )}
+
+          <div>
+            <label className="label font-bold text-slate-700">🏆 Winning Team *</label>
+            <DropdownSelect
+              value={winnerTeamId}
+              onChange={(val) => { setWinnerTeamId(val); if (winnerError) setWinnerError(''); }}
+              options={[
+                { value: '', label: '-- Select Winning Team --' },
+                ...teams
+                  .filter((t) => t.status !== 'pending')
+                  .map((t) => ({
+                    value: t.id,
+                    label: `🏆 ${t.name}${t.status === 'eliminated' ? ' (Eliminated)' : t.status === 'winner' ? ' (Current Winner)' : ''}`,
+                  })),
+              ]}
+              placeholder="-- Select Winning Team --"
+              buttonClassName="font-bold"
+            />
+          </div>
+
+          <div className="flex gap-2 justify-end pt-2">
+            <button type="button" onClick={() => setDeclareWinnerOpen(false)} className="btn btn-outline">
+              Cancel
+            </button>
+            <button type="submit" disabled={actionLoading} className="btn btn-green font-bold">
+              {actionLoading ? 'Saving...' : 'Complete & Declare Winner'}
             </button>
           </div>
         </form>

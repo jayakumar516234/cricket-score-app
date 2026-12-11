@@ -14,6 +14,7 @@ import { downloadScorecardPDF } from '../utils/scorecardPDF.js';
 import { downloadMatchPoster } from '../utils/matchPoster.js';
 import { QRCodeModal } from '../components/QRCodeModal.jsx';
 import { LiveMatchChat } from '../components/LiveMatchChat.jsx';
+import { TOURNAMENT_ROUND_OPTIONS } from '../utils/tournamentRounds.js';
 import {
   getOfflineMatch,
   getOfflineMatchView,
@@ -260,7 +261,7 @@ export default function MatchPage() {
         <Link to={match.tournament ? `/tournaments/${match.tournament}` : '/matches'} className="btn btn-ghost !p-1.5 sm:!p-2" aria-label="Back"><ArrowLeft className="h-4 w-4 sm:h-5 sm:w-5" /></Link>
         <div className="min-w-0 flex-1">
           <h1 className="truncate text-base sm:text-lg font-bold text-slate-900 leading-tight">{match.homeTeam.name} vs {match.awayTeam.name}</h1>
-          <p className="text-[11px] sm:text-xs text-slate-500 truncate">{match.format} · {match.overs} overs{match.venue ? ` · ${match.venue}` : ''}{match.date ? ` · ${fmtDate(match.date)}` : ''}</p>
+          <p className="text-[11px] sm:text-xs text-slate-500 truncate">{match.format} · {match.overs} overs{match.tournament && match.tournamentRound ? ` · ${match.tournamentRound}` : ''}{match.venue ? ` · ${match.venue}` : ''}{match.date ? ` · ${fmtDate(match.date)}` : ''}</p>
         </div>
         <StatusBadge status={match.status} />
       </div>
@@ -381,6 +382,10 @@ function SetupView({ view, act, busy, id }) {
   const tossTeam = match.toss.winner === match.homeTeam.id ? match.homeTeam : match.awayTeam;
   const [home, setHome] = useState({ ids: [], guests: [] });
   const [away, setAway] = useState({ ids: [], guests: [] });
+  const [tournamentRound, setTournamentRound] = useState(match.tournamentRound || 'Round 1');
+  useEffect(() => {
+    if (match.tournamentRound) setTournamentRound(match.tournamentRound);
+  }, [match.tournamentRound]);
   const count = (v) => v.ids.length + v.guests.length;
   const ready = fixedXI ? (count(home) === XI && count(away) === XI) : (count(home) >= 2 && count(away) >= 2);
   const payload = (v) => ({ playerIds: v.ids, guests: v.guests.map(({ name, role }) => ({ name, role })) });
@@ -416,12 +421,42 @@ function SetupView({ view, act, busy, id }) {
               )}
             </div>
           </Banner>
+          {match.tournament && (
+            <div className="card p-3.5 border-amber-200 bg-amber-50/60 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+              <div>
+                <span className="text-xs font-black text-amber-900 block">
+                  🏆 Tournament Stage / Round
+                </span>
+                <span className="text-[11px] text-amber-800/80">
+                  Confirm match stage before starting ({match.tournamentName || 'Tournament'})
+                </span>
+              </div>
+              <div className="w-full sm:w-56 shrink-0">
+                <DropdownSelect
+                  value={tournamentRound}
+                  onChange={setTournamentRound}
+                  options={TOURNAMENT_ROUND_OPTIONS.includes(tournamentRound)
+                    ? TOURNAMENT_ROUND_OPTIONS
+                    : [tournamentRound, ...TOURNAMENT_ROUND_OPTIONS]}
+                  buttonClassName="text-xs font-bold bg-white border-amber-300"
+                />
+              </div>
+            </div>
+          )}
           <div className="grid gap-3 lg:grid-cols-2">
             <XISide team={match.homeTeam} editable={view.canEditTeams.home} fixedXI={fixedXI} value={home} onChange={setHome} />
             <XISide team={match.awayTeam} editable={view.canEditTeams.away} fixedXI={fixedXI} value={away} onChange={setAway} />
           </div>
           <button className="btn btn-green w-full" disabled={busy || !ready}
-            onClick={() => act(() => api(`/matches/${id}/start`, { method: 'POST', body: { fixedXI, home: payload(home), away: payload(away) } }))}>
+            onClick={() => act(() => api(`/matches/${id}/start`, {
+              method: 'POST',
+              body: {
+                fixedXI,
+                home: payload(home),
+                away: payload(away),
+                ...(match.tournament ? { tournamentRound } : {}),
+              },
+            }))}>
             {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />} Start Match
           </button>
           {!ready && (
@@ -1704,6 +1739,7 @@ function EditMatchDialog({ open, onClose, match, onSave, busy }) {
   const [overs, setOvers] = useState(match.overs || 20);
   const [tossWinner, setTossWinner] = useState(match.toss?.winner || match.homeTeam?.id);
   const [tossDecision, setTossDecision] = useState(match.toss?.decision || 'bat');
+  const [tournamentRound, setTournamentRound] = useState(match.tournamentRound || 'Round 1');
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -1715,6 +1751,7 @@ function EditMatchDialog({ open, onClose, match, onSave, busy }) {
       overs: Number(overs) || 20,
       tossWinner,
       tossDecision,
+      ...(match.tournament ? { tournamentRound } : {}),
     });
   };
 
@@ -1791,6 +1828,18 @@ function EditMatchDialog({ open, onClose, match, onSave, busy }) {
             <input type="date" className="input" value={date} onChange={(e) => setDate(e.target.value)} />
           </div>
         </div>
+        {match.tournament && (
+          <div>
+            <label className="label">Tournament Round / Stage</label>
+            <DropdownSelect
+              value={tournamentRound}
+              onChange={setTournamentRound}
+              options={TOURNAMENT_ROUND_OPTIONS.includes(tournamentRound)
+                ? TOURNAMENT_ROUND_OPTIONS
+                : [tournamentRound, ...TOURNAMENT_ROUND_OPTIONS]}
+            />
+          </div>
+        )}
         <div className="mt-5 flex justify-end gap-2 pt-2 border-t">
           <button type="button" className="btn btn-outline" onClick={onClose}>Cancel</button>
           <button type="submit" disabled={busy} className="btn btn-green flex items-center gap-1.5 font-bold">

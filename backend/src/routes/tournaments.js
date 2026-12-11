@@ -28,6 +28,7 @@ const createTournamentSchema = z.object({
   venue: z.string().trim().max(100).optional().default(''),
   grounds: z.array(z.string().trim().min(1)).optional().default(['Ground 1', 'Ground 2']),
   format: z.enum(['knockout', 'league', 'flexible']).optional().default('knockout'),
+  teamMode: z.enum(['fixed', 'open']).optional().default('fixed'),
   maxTeams: z.coerce.number().int().min(2).max(128).optional().default(16),
   defaultOvers: z.coerce.number().int().min(1).max(50).optional().default(8),
   visibility: z.enum(['public', 'invited']).optional().default('public'),
@@ -216,6 +217,7 @@ router.get('/', optionalAuth, wrap(async (req, res) => {
       venue: t.venue,
       grounds: t.grounds,
       format: t.format,
+      teamMode: t.teamMode || 'fixed',
       maxTeams: t.maxTeams,
       teamCount: t.teams.length,
       defaultOvers: t.defaultOvers,
@@ -258,7 +260,8 @@ router.post('/', requireAuth, wrap(async (req, res) => {
     venue: d.venue,
     grounds: d.grounds && d.grounds.length > 0 ? d.grounds : ['Ground 1', 'Ground 2'],
     format: d.format,
-    maxTeams: d.maxTeams,
+    teamMode: d.teamMode || 'fixed',
+    maxTeams: d.teamMode === 'open' ? 128 : d.maxTeams,
     defaultOvers: d.defaultOvers,
     visibility: d.visibility || 'public',
     startDate: d.startDate && !Number.isNaN(Date.parse(d.startDate)) ? new Date(d.startDate) : undefined,
@@ -278,6 +281,7 @@ router.post('/', requireAuth, wrap(async (req, res) => {
       name: tournament.name,
       code: tournament.code,
       format: tournament.format,
+      teamMode: tournament.teamMode || 'fixed',
       maxTeams: tournament.maxTeams,
       defaultOvers: tournament.defaultOvers,
       grounds: tournament.grounds,
@@ -441,6 +445,7 @@ router.get('/public/:codeOrId', wrap(async (req, res) => {
       venue: tournament.venue,
       grounds: tournament.grounds,
       format: tournament.format,
+      teamMode: tournament.teamMode || 'fixed',
       defaultOvers: tournament.defaultOvers,
       status: tournament.status,
       organizerName: tournament.organizer?.name || 'Organizer',
@@ -564,6 +569,7 @@ router.get('/:id', optionalAuth, wrap(async (req, res) => {
       venue: tournament.venue,
       grounds: tournament.grounds,
       format: tournament.format,
+      teamMode: tournament.teamMode || 'fixed',
       maxTeams: tournament.maxTeams,
       defaultOvers: tournament.defaultOvers,
       visibility: tournament.visibility || 'public',
@@ -627,8 +633,12 @@ router.post('/:id/teams', requireAuth, wrap(async (req, res) => {
     throw new HttpError(403, 'Only tournament organizer can add or invite teams');
   }
 
-  if (tournament.teams.length >= tournament.maxTeams) {
-    throw new HttpError(400, `Tournament is full (Maximum ${tournament.maxTeams} teams allowed). Please increase team limit first.`);
+  const isOpenMode = (tournament.teamMode || 'fixed') === 'open';
+  const effectiveMax = isOpenMode ? 128 : tournament.maxTeams;
+  if (tournament.teams.length >= effectiveMax) {
+    throw new HttpError(400, isOpenMode
+      ? 'Maximum 128 teams reached for this tournament.'
+      : `Tournament is full (Maximum ${tournament.maxTeams} teams allowed). Please increase team limit or switch to Open mode.`);
   }
 
   const { teamId, teamCode, isGuest, name, location, contact, players } = parse(addTeamSchema, req.body);
@@ -1165,12 +1175,17 @@ router.put('/:id', requireAuth, wrap(async (req, res) => {
   if (!tournament) throw new HttpError(404, 'Tournament not found');
   if (!canManageTournament(req.user, tournament)) throw new HttpError(403, 'Only organizer can update tournament');
 
-  const { name, description, venue, grounds, status, defaultOvers, maxTeams, rules, winningTeamId } = req.body;
+  const { name, description, venue, grounds, status, defaultOvers, maxTeams, teamMode, format, rules, winningTeamId } = req.body;
   if (name && String(name).trim()) tournament.name = String(name).trim();
   if (description !== undefined) tournament.description = description;
   if (venue !== undefined) tournament.venue = venue;
   if (grounds && Array.isArray(grounds)) tournament.grounds = grounds;
   if (status && ['upcoming', 'live', 'completed'].includes(status)) tournament.status = status;
+  if (format && ['knockout', 'league', 'flexible'].includes(format)) tournament.format = format;
+  if (teamMode && ['fixed', 'open'].includes(teamMode)) {
+    tournament.teamMode = teamMode;
+    if (teamMode === 'open' && !maxTeams) tournament.maxTeams = 128;
+  }
   if (defaultOvers) tournament.defaultOvers = Number(defaultOvers);
   if (maxTeams) tournament.maxTeams = Number(maxTeams);
   if (rules !== undefined) tournament.rules = rules;

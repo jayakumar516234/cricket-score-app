@@ -38,11 +38,22 @@ export const signupFields = {
   phone: z.string().trim().transform(normalizePhone).refine(isValidPhone, 'Enter a valid 10-digit mobile number'),
   password: z.string().min(4, 'Password must be at least 4 characters').max(100),
 };
-const registerSchema = z.object(signupFields);
+const registerSchema = z.object({
+  ...signupFields,
+  phone: z
+    .union([z.string(), z.null(), z.undefined()])
+    .transform((val) => {
+      if (val === undefined || val === null) return undefined;
+      const trimmed = String(val).trim();
+      if (!trimmed) return undefined;
+      return normalizePhone(trimmed);
+    })
+    .refine((val) => val === undefined || isValidPhone(val), 'Enter a valid 10-digit mobile number'),
+});
 
 export async function assertUnique({ username, phone }, exceptId) {
   const other = (q) => User.exists(exceptId ? { ...q, _id: { $ne: exceptId } } : q);
-  if (username && (await other({ username }))) throw new HttpError(409, 'This username is already taken');
+  if (username && (await other({ username }))) throw new HttpError(409, 'This username is already taken. Please choose a different username');
   if (phone && (await other({ phone }))) throw new HttpError(409, 'This phone number is already registered');
 }
 
@@ -78,12 +89,39 @@ router.post('/login', limiter, wrap(async (req, res) => {
   res.json({ token: signToken(user, sessionToken), user: publicUser(user, features) });
 }));
 
+// Check if a username is available across all teams/accounts
+router.get('/check-username', limiter, wrap(async (req, res) => {
+  const raw = String(req.query.username || '').trim().toLowerCase();
+  const parsed = signupFields.username.safeParse(raw);
+  if (!parsed.success) {
+    return res.json({ available: false, valid: false, error: parsed.error.issues[0]?.message || 'Invalid username' });
+  }
+  const taken = await User.exists({ username: parsed.data });
+  res.json({ available: !taken, valid: true });
+}));
+
 // Anyone can sign up. Every public sign-up is a normal "user" (never an admin).
 router.post('/register', limiter, wrap(async (req, res) => {
   const data = parse(registerSchema, req.body);
-  await assertUnique(data);
+  await assertUnique({ username: data.username, ...(data.phone ? { phone: data.phone } : {}) });
   const sessionToken = crypto.randomBytes(16).toString('hex');
-  const user = await User.create({ name: data.name, username: data.username, phone: data.phone, passwordHash: await bcrypt.hash(data.password, 10), role: 'user', sessionToken });
+  let user;
+  try {
+    user = await User.create({
+      name: data.name,
+      username: data.username,
+      ...(data.phone ? { phone: data.phone } : {}),
+      passwordHash: await bcrypt.hash(data.password, 10),
+      role: 'user',
+      sessionToken,
+    });
+  } catch (err) {
+    if (err?.code === 11000) {
+      if (err.keyPattern?.phone) throw new HttpError(409, 'This phone number is already registered');
+      throw new HttpError(409, 'This username is already taken. Please choose a different username');
+    }
+    throw err;
+  }
   await ensureDefaultTeamForUser(user).catch((err) => {
     console.warn('Could not auto-create default team on register:', err?.message);
   });

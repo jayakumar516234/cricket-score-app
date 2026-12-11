@@ -231,6 +231,17 @@ body { @apply bg-slate-100 text-slate-800 antialiased; }
   animation: modalSlideIn 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
+dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog::backdrop {
+  background-color: rgba(0, 0, 0, 0.6);
+  backdrop-filter: blur(2px);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
 .anim-tab-content {
   animation: tabFadeSlideIn 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
