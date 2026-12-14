@@ -76,6 +76,7 @@ export default function SuperAdminConfig() {
   const [visibility, setVisibility] = useState(null);
   const [features, setFeatures] = useState({
     liveMatchEnabled: true,
+    liveBallSyncInterval: 1,
     liveChatEnabled: true,
     tournamentsEnabled: true,
     languageSelectionEnabled: false,
@@ -104,6 +105,7 @@ export default function SuperAdminConfig() {
       api('/config/features').catch(() => ({
         features: {
           liveMatchEnabled: true,
+          liveBallSyncInterval: 1,
           liveChatEnabled: true,
           tournamentsEnabled: true,
           languageSelectionEnabled: false,
@@ -250,33 +252,73 @@ export default function SuperAdminConfig() {
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
-          {/* Live Score Broadcasting */}
-          <div className="rounded-xl bg-white/5 border border-white/10 p-3 flex items-center justify-between gap-3">
-            <div>
-              <div className="flex items-center gap-2">
-                <Zap className="h-4 w-4 text-emerald-400" />
-                <span className="text-xs sm:text-sm font-bold text-white">Live Broadcast</span>
+          {/* Live Score Updates Master Switch + Ball Sync Interval */}
+          <div className="rounded-xl bg-white/5 border border-white/10 p-3 flex flex-col gap-3 sm:col-span-2">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <div className="flex items-center gap-2">
+                  <Zap className="h-4 w-4 text-emerald-400" />
+                  <span className="text-xs sm:text-sm font-bold text-white">Live Score Updates (Ball-by-Ball)</span>
+                </div>
+                <p className="text-[10px] text-slate-300 mt-0.5">
+                  {features.liveMatchEnabled
+                    ? 'ON: Visible in User Settings. Live score syncs only when BOTH Super Admin & User Settings are ON.'
+                    : 'OFF: Hidden from User Settings. Scorers store balls locally until innings/match finishes, then upload to DB.'}
+                </p>
               </div>
-              <p className="text-[10px] text-slate-300 mt-0.5">
-                {features.liveMatchEnabled ? 'Active: Live score updates' : 'Disabled: Live broadcast paused'}
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => {
-                setFeatures((prev) => ({ ...prev, liveMatchEnabled: !prev.liveMatchEnabled }));
-                setSaved(false);
-              }}
-              className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
-                features.liveMatchEnabled ? 'bg-emerald-500' : 'bg-slate-700'
-              }`}
-            >
-              <span
-                className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-sm ring-0 transition duration-200 ease-in-out ${
-                  features.liveMatchEnabled ? 'translate-x-5' : 'translate-x-0'
+              <button
+                type="button"
+                onClick={() => {
+                  setFeatures((prev) => ({ ...prev, liveMatchEnabled: !prev.liveMatchEnabled }));
+                  setSaved(false);
+                }}
+                className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
+                  features.liveMatchEnabled ? 'bg-emerald-500' : 'bg-slate-700'
                 }`}
-              />
-            </button>
+              >
+                <span
+                  className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-sm ring-0 transition duration-200 ease-in-out ${
+                    features.liveMatchEnabled ? 'translate-x-5' : 'translate-x-0'
+                  }`}
+                />
+              </button>
+            </div>
+
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-2.5 border-t border-white/10">
+              <div>
+                <span className="text-xs font-bold text-white block">Live Update Interval (Every N Balls)</span>
+                <p className="text-[10px] text-slate-300">
+                  {(Number(features.liveBallSyncInterval) || 1) === 1
+                    ? 'Default (1 Ball): Live DB updates on every single ball.'
+                    : `Batched (${Number(features.liveBallSyncInterval)} Balls): Buffers locally and updates live DB every ${Number(features.liveBallSyncInterval)} balls.`}
+                </p>
+              </div>
+              <div className="flex items-center flex-wrap gap-1 rounded-xl bg-white/10 p-1 shrink-0 self-start sm:self-auto">
+                {[
+                  { val: 1, label: '1 Ball' },
+                  { val: 2, label: '2 Balls' },
+                  { val: 3, label: '3 Balls' },
+                  { val: 6, label: '6 Balls' },
+                ].map((opt) => {
+                  const active = (Number(features.liveBallSyncInterval) || 1) === opt.val;
+                  return (
+                    <button
+                      key={opt.val}
+                      type="button"
+                      onClick={() => {
+                        setFeatures((prev) => ({ ...prev, liveBallSyncInterval: opt.val }));
+                        setSaved(false);
+                      }}
+                      className={`px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer ${
+                        active ? 'bg-emerald-500 text-white shadow-sm' : 'text-slate-300 hover:text-white'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
           </div>
 
           {/* Live Fan Chat & Reactions */}
@@ -309,7 +351,7 @@ export default function SuperAdminConfig() {
           </div>
 
           {/* Tournaments Module Master Switch */}
-          <div className="rounded-xl bg-white/5 border border-white/10 p-3 flex items-center justify-between gap-3">
+          <div className="rounded-xl bg-white/5 border border-white/10 p-3 flex items-center justify-between gap-3 sm:col-span-3">
             <div>
               <div className="flex items-center gap-2">
                 <Trophy className="h-4 w-4 text-amber-400" />

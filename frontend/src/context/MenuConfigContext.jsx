@@ -19,7 +19,7 @@ export function MenuConfigProvider({ children }) {
   const userKey = userId ? `${userId}:${userRole}` : null;
 
   const [visibleKeys, setVisibleKeys] = useState(null); // null = not yet loaded
-  const [features, setFeatures] = useState({ offlineModeEnabled: false, liveMatchEnabled: true, tournamentsEnabled: true });
+  const [features, setFeatures] = useState({ offlineModeEnabled: false, liveMatchEnabled: true, liveBallSyncInterval: 1, tournamentsEnabled: true });
 
   const loadConfig = useCallback(async () => {
     const seq = ++latestConfigSeq;

@@ -16,7 +16,7 @@ import { getMonthlyUsage } from './subscriptions.js';
 import { HttpError, parse, wrap, escapeRegex, pageParams } from '../utils/http.js';
 import { audit } from '../utils/audit.js';
 import { canManageTeam, canManageMatch, canCreateMatches, isViewer, viewerMayViewMatch, buildMatchListScope } from '../utils/permissions.js';
-import { computeResult, pickPlayerOfMatch, validateBall, EXTRAS, WICKET_TYPES } from '../engine/scoring.js';
+import { computeInnings, computeResult, pickPlayerOfMatch, validateBall, EXTRAS, WICKET_TYPES } from '../engine/scoring.js';
 import { buildView, loadState, decorate, playerNames, resolveMatchXI } from '../services/matchService.js';
 import { MIN_SQUAD, MAX_SQUAD, XI_SIZE } from './teams.js';
 
@@ -126,6 +126,32 @@ const ballSchema = z.object({
     fielder: z.string().trim().max(60).optional(),
   }).nullable().optional(),
 });
+
+const batchBallsSchema = z.object({
+  balls: z.array(ballSchema).min(1).max(300),
+});
+
+function toBallCandidate(input) {
+  const wicket = input.wicket && input.wicket.type
+    ? { type: input.wicket.type, dismissed: input.wicket.dismissed || 'striker', fielder: input.wicket.fielder }
+    : null;
+  return { ...input, wicket };
+}
+
+function buildDeliveryDoc(matchId, inningsId, seq, candidate, userId) {
+  return {
+    match: matchId,
+    innings: inningsId,
+    seq,
+    striker: candidate.striker,
+    nonStriker: candidate.nonStriker,
+    bowler: candidate.bowler,
+    runs: candidate.runs,
+    extra: candidate.extra,
+    wicket: candidate.wicket || undefined,
+    createdBy: userId,
+  };
+}
 
 async function getMatch(id) {
   if (!mongoose.Types.ObjectId.isValid(id)) throw new HttpError(404, 'Match not found');
@@ -817,26 +843,42 @@ router.post('/:id/balls', wrap(async (req, res) => {
   const innings = await currentInnings(match);
   const { cfg, deliveries, state } = await loadState(match, innings);
 
-  const wicket = input.wicket && input.wicket.type
-    ? { type: input.wicket.type, dismissed: input.wicket.dismissed || 'striker', fielder: input.wicket.fielder }
-    : null;
-  const candidate = { ...input, wicket };
+  const candidate = toBallCandidate(input);
   const problem = validateBall(state, cfg, candidate);
   if (problem) throw new HttpError(400, problem);
 
   try {
-    await Delivery.create({
-      match: match._id,
-      innings: innings._id,
-      seq: deliveries.length + 1,
-      striker: input.striker,
-      nonStriker: input.nonStriker,
-      bowler: input.bowler,
-      runs: input.runs,
-      extra: input.extra,
-      wicket: wicket || undefined,
-      createdBy: req.user._id,
-    });
+    await Delivery.create(buildDeliveryDoc(match._id, innings._id, deliveries.length + 1, candidate, req.user._id));
+  } catch (e) {
+    if (e.code === 11000) throw new HttpError(409, 'Another scorer just added a ball. Refresh and try again');
+    throw e;
+  }
+  const next = await loadState(match, innings);
+  await syncSummary(innings, next.state);
+  res.status(201).json(await buildView(match, req.user));
+}));
+
+router.post('/:id/balls/batch', wrap(async (req, res) => {
+  const match = await getMatch(req.params.id);
+  await requireManage(req.user, match);
+  if (match.status !== 'live') throw new HttpError(409, 'Scoring is only available while the match is live');
+  const { balls: rawBalls } = parse(batchBallsSchema, req.body);
+  const innings = await currentInnings(match);
+  const { cfg, deliveries } = await loadState(match, innings);
+
+  const runningDeliveries = [...deliveries];
+  const docsToInsert = [];
+  for (let i = 0; i < rawBalls.length; i++) {
+    const candidate = toBallCandidate(rawBalls[i]);
+    const runningState = computeInnings(runningDeliveries, cfg);
+    const problem = validateBall(runningState, cfg, candidate);
+    if (problem) throw new HttpError(400, `Ball ${i + 1}: ${problem}`);
+    runningDeliveries.push(candidate);
+    docsToInsert.push(buildDeliveryDoc(match._id, innings._id, deliveries.length + 1 + i, candidate, req.user._id));
+  }
+
+  try {
+    await Delivery.insertMany(docsToInsert);
   } catch (e) {
     if (e.code === 11000) throw new HttpError(409, 'Another scorer just added a ball. Refresh and try again');
     throw e;

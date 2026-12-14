@@ -178,7 +178,8 @@ export function normalizeSubscriptionPlans(rawPlans) {
 
 // Default global feature flags controlled by Super Admin
 export const DEFAULT_FEATURE_FLAGS = {
-  liveMatchEnabled: true,       // Master switch for live score broadcasting
+  liveMatchEnabled: true,       // Master switch for live ball-by-ball score updates
+  liveBallSyncInterval: 1,      // Sync DB every N balls (1..6, default 1) when live sync is active
   liveChatEnabled: true,        // Master switch for live match fan chat & reactions
   tournamentsEnabled: true,     // Master switch for Tournaments module
   allowAllUsersOnline: true,    // When offline mode is disabled, allow all users to score online
@@ -200,9 +201,16 @@ export const DEFAULT_FEATURE_FLAGS = {
   adBannerAlt: 'Sponsored Banner',
 };
 
+export function normalizeBallSyncInterval(val) {
+  const n = Math.round(Number(val));
+  if (!Number.isFinite(n) || n < 1) return 1;
+  return Math.min(6, n);
+}
+
 export async function getFeatureFlags() {
   const doc = await AppConfig.findOne({ configKey: 'feature_flags' }).lean();
   const merged = { ...DEFAULT_FEATURE_FLAGS, ...(doc?.value || {}) };
+  merged.liveBallSyncInterval = normalizeBallSyncInterval(merged.liveBallSyncInterval);
   merged.subscriptionPlans = normalizeSubscriptionPlans(doc?.value?.subscriptionPlans);
   return merged;
 }

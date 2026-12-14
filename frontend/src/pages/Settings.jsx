@@ -43,6 +43,8 @@ export default function Settings() {
   const showOfflineFeature = Boolean(features?.offlineModeEnabled);
   const showLanguageFeature = Boolean(features?.languageSelectionEnabled) || Boolean(user?.role === 'superadmin');
   const showPlayingXiSetting = Boolean(features?.allowUserPlayingXiSetting) || Boolean(user?.role === 'superadmin');
+  const showLiveScoreSetting = Boolean(features?.liveMatchEnabled);
+  const syncInterval = Math.max(1, Math.min(6, Number(features?.liveBallSyncInterval) || 1));
   const showSubscriptionSection = Boolean(features?.subscriptionEnabled);
   const isSuper = user?.role === 'superadmin';
   const isViewerUser = user?.role === 'viewer';
@@ -194,6 +196,7 @@ export default function Settings() {
     const next = !liveUpdatesEnabled;
     setLiveUpdatesEnabled(next);
     localStorage.setItem('cricket_live_updates', String(next));
+    window.dispatchEvent(new Event('cricket-live-pref-change'));
   };
 
   // Toggle Live Chat
@@ -415,33 +418,41 @@ export default function Settings() {
             </button>
           </div>
 
-          {/* Live Score Auto-Updates Toggle */}
-          <div className="pt-2.5 flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2">
-              <Zap className={`h-4 w-4 ${liveUpdatesEnabled ? 'text-emerald-600' : 'text-slate-400'}`} />
-              <div>
-                <span className="text-xs sm:text-sm font-bold text-slate-800 block leading-tight">
-                  Live Match Score Updates
-                </span>
-                <span className="text-[10px] text-slate-400">Auto-refresh ball-by-ball score and animations</span>
+          {/* Live Score Auto-Updates Toggle (Only visible when Super Admin turns Live Score Updates ON) */}
+          {showLiveScoreSetting && (
+            <div className="pt-2.5 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <Zap className={`h-4 w-4 ${liveUpdatesEnabled ? 'text-emerald-600' : 'text-slate-400'}`} />
+                <div>
+                  <span className="text-xs sm:text-sm font-bold text-slate-800 block leading-tight">
+                    Live Match Score Updates
+                  </span>
+                  <span className="text-[10px] text-slate-400">
+                    {liveUpdatesEnabled
+                      ? syncInterval === 1
+                        ? 'ON: Updates live DB ball-by-ball (every 1 ball)'
+                        : `ON: Buffers locally & updates live DB every ${syncInterval} balls`
+                      : 'OFF: Stores balls locally until innings/match finishes, then saves to DB'}
+                  </span>
+                </div>
               </div>
-            </div>
-            <button
-              type="button"
-              onClick={toggleLiveUpdates}
-              className={`relative inline-flex h-5 w-10 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
-                liveUpdatesEnabled ? 'bg-emerald-600' : 'bg-slate-300'
-              }`}
-              role="switch"
-              aria-checked={liveUpdatesEnabled}
-            >
-              <span
-                className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow-sm ring-0 transition duration-200 ease-in-out ${
-                  liveUpdatesEnabled ? 'translate-x-5' : 'translate-x-0'
+              <button
+                type="button"
+                onClick={toggleLiveUpdates}
+                className={`relative inline-flex h-5 w-10 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
+                  liveUpdatesEnabled ? 'bg-emerald-600' : 'bg-slate-300'
                 }`}
-              />
-            </button>
-          </div>
+                role="switch"
+                aria-checked={liveUpdatesEnabled}
+              >
+                <span
+                  className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow-sm ring-0 transition duration-200 ease-in-out ${
+                    liveUpdatesEnabled ? 'translate-x-5' : 'translate-x-0'
+                  }`}
+                />
+              </button>
+            </div>
+          )}
 
           {/* Live Fan Chat Toggle */}
           <div className="pt-2.5 flex items-center justify-between gap-3">

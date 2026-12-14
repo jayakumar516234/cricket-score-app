@@ -2,7 +2,14 @@ import { useEffect, useRef, useState } from 'react';
 import { api } from './api.js';
 import { applyQueueToView, applyUndoToView } from './engine/scoring.js';
 
-export function useBallQueue({ matchId, view, setData, setActError, act }) {
+export function useBallQueue({
+  matchId,
+  view,
+  setData,
+  setActError,
+  liveSyncEnabled = true,
+  syncInterval = 1,
+}) {
   const [queue, setQueue] = useState(() => {
     try {
       const stored = localStorage.getItem(`cricket_ball_queue_${matchId}`);
@@ -11,10 +18,16 @@ export function useBallQueue({ matchId, view, setData, setActError, act }) {
       return [];
     }
   });
-  const [syncStatus, setSyncStatus] = useState('synced'); // 'synced' | 'syncing' | 'offline' | 'error'
+  const [syncStatus, setSyncStatus] = useState('synced'); // 'synced' | 'syncing' | 'buffered' | 'local' | 'offline' | 'error'
 
   const queueRef = useRef(queue);
   queueRef.current = queue;
+
+  const liveSyncRef = useRef(Boolean(liveSyncEnabled));
+  liveSyncRef.current = Boolean(liveSyncEnabled);
+
+  const intervalRef = useRef(Math.max(1, Math.min(6, Number(syncInterval) || 1)));
+  intervalRef.current = Math.max(1, Math.min(6, Number(syncInterval) || 1));
 
   const serverViewRef = useRef(view);
   // Keep serverViewRef updated with incoming server view when queue is empty
@@ -54,11 +67,30 @@ export function useBallQueue({ matchId, view, setData, setActError, act }) {
     }
   };
 
-  const processQueue = async () => {
+  const applyServerAndRemaining = (res, consumedCount) => {
+    serverViewRef.current = res;
+    const remaining = queueRef.current.slice(consumedCount);
+    saveQueue(remaining);
+    if (remaining.length === 0) {
+      setData(res);
+      setSyncStatus('synced');
+      if (setActError) setActError('');
+    } else {
+      const optimisticView = applyQueueToView(res, remaining);
+      setData(optimisticView);
+    }
+    return remaining;
+  };
+
+  const processQueue = async ({ force = false } = {}) => {
     if (isProcessingRef.current || queueRef.current.length === 0) {
       if (!isProcessingRef.current && queueRef.current.length === 0) {
         resolveWaiters({ ok: true });
       }
+      return;
+    }
+    if (!force && !liveSyncRef.current) {
+      setSyncStatus('local');
       return;
     }
     if (retryTimerRef.current) {
@@ -72,45 +104,59 @@ export function useBallQueue({ matchId, view, setData, setActError, act }) {
     let lastErrMessage = '';
 
     while (queueRef.current.length > 0) {
-      const item = queueRef.current[0];
+      const batch = [...queueRef.current];
       try {
-        const res = await api(`/matches/${matchId}/balls`, {
-          method: 'POST',
-          body: item.candidate,
-        });
-
-        // Ball successfully written on server!
-        serverViewRef.current = res;
-        const remaining = queueRef.current.slice(1);
-        saveQueue(remaining);
-
-        if (remaining.length === 0) {
-          setData(res);
-          setSyncStatus('synced');
-          if (setActError) setActError('');
+        if (batch.length > 1) {
+          const res = await api(`/matches/${matchId}/balls/batch`, {
+            method: 'POST',
+            body: { balls: batch.map((b) => b.candidate) },
+          });
+          applyServerAndRemaining(res, batch.length);
         } else {
-          // Re-apply remaining pending balls on top of new confirmed baseline
-          const optimisticView = applyQueueToView(res, remaining);
-          setData(optimisticView);
+          const res = await api(`/matches/${matchId}/balls`, {
+            method: 'POST',
+            body: batch[0].candidate,
+          });
+          applyServerAndRemaining(res, 1);
         }
       } catch (err) {
         console.error('Ball queue sync error:', err);
         lastErrMessage = err.message || 'Sync error';
 
-        // If client is offline or fetch failed (network down)
         const isNetwork = !navigator.onLine || err.message?.includes('network') || err.message?.includes('Failed to fetch');
         if (isNetwork) {
           setSyncStatus('offline');
           shouldScheduleRetry = true;
           break;
-        } else if (err.status >= 400 && err.status < 500) {
-          // Validation conflict (e.g. state was already modified on another device)
+        }
+
+        // If a multi-ball batch failed validation (4xx), process one-by-one so only the bad ball is isolated
+        if (batch.length > 1 && err.status >= 400 && err.status < 500) {
+          const item = queueRef.current[0];
+          try {
+            const singleRes = await api(`/matches/${matchId}/balls`, {
+              method: 'POST',
+              body: item.candidate,
+            });
+            applyServerAndRemaining(singleRes, 1);
+          } catch (singleErr) {
+            if (singleErr.status >= 400 && singleErr.status < 500) {
+              if (setActError) setActError(`Scoring error: ${singleErr.message}`);
+              setSyncStatus('error');
+              saveQueue(queueRef.current.slice(1));
+            } else {
+              setSyncStatus('error');
+              shouldScheduleRetry = true;
+              break;
+            }
+          }
+          continue;
+        }
+
+        if (err.status >= 400 && err.status < 500) {
           if (setActError) setActError(`Scoring error: ${err.message}`);
           setSyncStatus('error');
-          // Remove the invalid item so it does not block subsequent balls
-          const remaining = queueRef.current.slice(1);
-          saveQueue(remaining);
-          // Continue processing any remaining valid balls
+          saveQueue(queueRef.current.slice(1));
         } else {
           setSyncStatus('error');
           shouldScheduleRetry = true;
@@ -125,15 +171,19 @@ export function useBallQueue({ matchId, view, setData, setActError, act }) {
       resolveWaiters({ ok: true });
     } else if (shouldScheduleRetry) {
       resolveWaiters({ ok: false, error: lastErrMessage || 'Still syncing pending balls. Please wait and try again.' });
-      retryTimerRef.current = setTimeout(() => {
-        processQueue();
-      }, 3000);
+      if (liveSyncRef.current) {
+        retryTimerRef.current = setTimeout(() => {
+          processQueue();
+        }, 3000);
+      }
+    } else {
+      resolveWaiters({ ok: false, error: lastErrMessage || 'Pending balls could not be synced' });
     }
   };
 
   /**
    * Waits until all queued balls have finished syncing to the server.
-   * Useful before transitioning innings (POST /continue) or finishing match (POST /finish).
+   * Always flushes regardless of interval or live-sync gate (used on innings/match end & manual sync).
    */
   const flushQueue = () => {
     if (queueRef.current.length === 0 && !isProcessingRef.current) {
@@ -141,28 +191,48 @@ export function useBallQueue({ matchId, view, setData, setActError, act }) {
     }
     return new Promise((resolve) => {
       waitersRef.current.push(resolve);
-      processQueue();
+      processQueue({ force: true });
     });
   };
 
-  // Listen to browser coming online to resume queue sync
+  // Listen to browser coming online to resume queue sync when live sync threshold is met
   useEffect(() => {
     const handleOnline = () => {
-      processQueue();
+      if (liveSyncRef.current && queueRef.current.length >= intervalRef.current) {
+        processQueue();
+      }
     };
     window.addEventListener('online', handleOnline);
     return () => window.removeEventListener('online', handleOnline);
   }, [matchId]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Process any pending balls from previous session upon load
+  // Re-apply stored local balls upon load and auto-sync only if live gate + interval threshold allow
   useEffect(() => {
     if (queueRef.current.length > 0 && view) {
-      // Re-apply any stored balls optimistically to current view
-      const optimisticView = applyQueueToView(view, queueRef.current);
+      if (!serverViewRef.current || serverViewRef.current.match?.id !== view.match?.id) {
+        serverViewRef.current = view;
+      }
+      const optimisticView = applyQueueToView(serverViewRef.current || view, queueRef.current);
       setData(optimisticView);
-      processQueue();
+      const currIdx = (optimisticView?.match?.currentInnings || 1) - 1;
+      const innCompleted = Boolean(optimisticView?.innings?.[currIdx]?.state?.completed);
+      if (liveSyncRef.current && (queueRef.current.length >= intervalRef.current || innCompleted)) {
+        processQueue();
+      } else {
+        setSyncStatus(liveSyncRef.current ? 'buffered' : 'local');
+      }
     }
   }, [view?.match?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // React immediately when Super Admin / Settings live sync flags or interval change
+  useEffect(() => {
+    if (queueRef.current.length === 0) return;
+    if (liveSyncEnabled && queueRef.current.length >= intervalRef.current) {
+      processQueue();
+    } else if (!isProcessingRef.current) {
+      setSyncStatus(liveSyncEnabled ? 'buffered' : 'local');
+    }
+  }, [liveSyncEnabled, syncInterval]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // User submits a ball
   const sendBall = (candidate) => {
@@ -173,8 +243,18 @@ export function useBallQueue({ matchId, view, setData, setActError, act }) {
     const optimisticView = applyQueueToView(serverViewRef.current || view, newQueue);
     setData(optimisticView);
 
-    // Kick off queue processing in background
-    processQueue();
+    const currIdx = (optimisticView?.match?.currentInnings || 1) - 1;
+    const inningsCompleted = Boolean(optimisticView?.innings?.[currIdx]?.state?.completed);
+
+    if (liveSyncRef.current) {
+      if (newQueue.length >= intervalRef.current || inningsCompleted) {
+        processQueue();
+      } else {
+        setSyncStatus('buffered');
+      }
+    } else {
+      setSyncStatus('local');
+    }
     return true;
   };
 
@@ -186,6 +266,11 @@ export function useBallQueue({ matchId, view, setData, setActError, act }) {
       saveQueue(remaining);
       const optimisticView = applyQueueToView(serverViewRef.current || view, remaining);
       setData(optimisticView);
+      if (remaining.length === 0) {
+        setSyncStatus('synced');
+      } else if (!isProcessingRef.current) {
+        setSyncStatus(liveSyncRef.current ? 'buffered' : 'local');
+      }
       return { ok: true };
     }
 
@@ -226,6 +311,8 @@ export function useBallQueue({ matchId, view, setData, setActError, act }) {
   return {
     queue,
     syncStatus,
+    liveSyncEnabled: Boolean(liveSyncEnabled),
+    syncInterval: Math.max(1, Math.min(6, Number(syncInterval) || 1)),
     sendBall,
     undoBall,
     flushQueue,

@@ -4,6 +4,7 @@ import { ArrowLeft, Crosshair, Loader2, Play, Trophy, Undo2, Crown, UserPlus, X,
 import { api } from '../api.js';
 import { useFetch } from '../useFetch.js';
 import { useAuth } from '../context/AuthContext.jsx';
+import { useMenuConfig } from '../context/MenuConfigContext.jsx';
 import { ConfirmDialog, ErrorBox, Modal, Spinner, SkeletonScorecard, SkeletonList, StatusBadge, TeamLogo, DropdownSelect, fmtDate } from '../components/ui.jsx';
 import { BatTable, BowlTable, ExtrasLine, OverByOver, CurrentOverStrip, PreviousOversList, ScorecardTabs, teamOf } from '../components/ScoreParts.jsx';
 import { useBallQueue } from '../useBallQueue.js';
@@ -166,6 +167,24 @@ export default function MatchPage() {
   const { id } = useParams();
   const nav = useNavigate();
   const { isSuper } = useAuth();
+  const { features } = useMenuConfig() || {};
+  const [userLiveUpdates, setUserLiveUpdates] = useState(
+    () => typeof window === 'undefined' || localStorage.getItem('cricket_live_updates') !== 'false'
+  );
+  useEffect(() => {
+    const syncPref = () => setUserLiveUpdates(localStorage.getItem('cricket_live_updates') !== 'false');
+    window.addEventListener('storage', syncPref);
+    window.addEventListener('cricket-live-pref-change', syncPref);
+    return () => {
+      window.removeEventListener('storage', syncPref);
+      window.removeEventListener('cricket-live-pref-change', syncPref);
+    };
+  }, []);
+
+  const adminLiveEnabled = features?.liveMatchEnabled !== false;
+  const liveSyncEnabled = Boolean(adminLiveEnabled && userLiveUpdates);
+  const liveSyncInterval = Math.max(1, Math.min(6, Number(features?.liveBallSyncInterval) || 1));
+
   const isOffline = Boolean(id?.startsWith('offline_'));
   const [offlineView, setOfflineView] = useState(() => (isOffline ? getOfflineMatchView(id) : null));
   const [poll, setPoll] = useState(4000);
@@ -187,9 +206,9 @@ export default function MatchPage() {
     } else if (view.canManage || st === 'completed' || st === 'declined' || st === 'abandoned') {
       setPoll(0);
     } else {
-      setPoll(4000);
+      setPoll(liveSyncEnabled ? 4000 : 0);
     }
-  }, [view?.canManage, view?.match?.status]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [view?.canManage, view?.match?.status, liveSyncEnabled]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Runs an action (API or offline storage), replaces the view with the updated state.
   const act = async (fn) => {
@@ -207,7 +226,14 @@ export default function MatchPage() {
     }
   };
 
-  const onlineQueueProps = useBallQueue({ matchId: id, view, setData, setActError, act });
+  const onlineQueueProps = useBallQueue({
+    matchId: id,
+    view,
+    setData,
+    setActError,
+    liveSyncEnabled,
+    syncInterval: liveSyncInterval,
+  });
   const offlineQueueProps = useMemo(() => {
     if (!isOffline) return null;
     return {
@@ -601,7 +627,7 @@ function TargetView({ view, act, busy, id, queueProps }) {
 
   const queue = queueProps?.queue || [];
   const syncStatus = queueProps?.syncStatus || 'synced';
-  const isSyncing = !view.isOffline && (queue.length > 0 || syncStatus === 'syncing');
+  const isSyncing = !view.isOffline && (syncStatus === 'syncing' || continuing);
 
   const handleStartSecondInnings = async () => {
     if (view.isOffline) {
@@ -648,8 +674,14 @@ function TargetView({ view, act, busy, id, queueProps }) {
           <div className="mt-3 flex items-center justify-center gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-900">
             <Loader2 className="h-4 w-4 animate-spin text-amber-600 shrink-0" />
             <span>
-              Updating last {queue.length || 1} ball{queue.length === 1 ? '' : 's'} to live server… Please wait
+              Saving {queue.length || 1} ball{queue.length === 1 ? '' : 's'} to server… Please wait
             </span>
+          </div>
+        )}
+
+        {!isSyncing && !view.isOffline && queue.length > 0 && (
+          <div className="mt-3 rounded-xl border border-sky-200 bg-sky-50 px-3 py-2 text-xs font-semibold text-sky-900">
+            {queue.length} ball{queue.length === 1 ? '' : 's'} stored locally — will save to DB when you start 2nd Innings.
           </div>
         )}
 
@@ -667,17 +699,12 @@ function TargetView({ view, act, busy, id, queueProps }) {
               {continuing || busy ? (
                 <>
                   <Loader2 className="h-5 w-5 animate-spin" />
-                  <span>{isSyncing ? 'Updating last balls… Please wait' : 'Starting 2nd Innings…'}</span>
-                </>
-              ) : isSyncing ? (
-                <>
-                  <Loader2 className="h-5 w-5 animate-spin" />
-                  <span>Wait for update ({queue.length || 1}) & Start 2nd Innings</span>
+                  <span>{isSyncing ? 'Saving Innings to DB… Please wait' : 'Starting 2nd Innings…'}</span>
                 </>
               ) : (
                 <>
                   <Play className="h-5 w-5" />
-                  <span>Start 2nd Innings / Continue Scoring</span>
+                  <span>{queue.length > 0 ? 'Save Innings & Start 2nd Innings' : 'Start 2nd Innings / Continue Scoring'}</span>
                 </>
               )}
             </button>
@@ -856,9 +883,38 @@ function LiveView({ view, act, busy, id, queueProps }) {
                 Saved offline ({queue.length})
               </span>
             )}
+            {syncStatus === 'error' && queue.length > 0 && (
+              <button
+                type="button"
+                onClick={() => queueProps?.flushQueue?.()}
+                className="inline-flex items-center gap-1 rounded-full bg-rose-500/25 hover:bg-rose-500/40 px-2 py-0.5 text-[11px] text-rose-200 cursor-pointer"
+              >
+                Retry sync ({queue.length})
+              </button>
+            )}
+            {syncStatus !== 'syncing' && syncStatus !== 'offline' && syncStatus !== 'error' && queue.length > 0 && !queueProps?.liveSyncEnabled && (
+              <button
+                type="button"
+                onClick={() => queueProps?.flushQueue?.()}
+                title="Stored locally until innings/match finishes. Click to upload to DB now."
+                className="inline-flex items-center gap-1 rounded-full bg-amber-500/20 hover:bg-amber-500/35 px-2 py-0.5 text-[11px] text-amber-200 cursor-pointer"
+              >
+                Local ({queue.length}) · Sync
+              </button>
+            )}
+            {syncStatus !== 'syncing' && syncStatus !== 'offline' && syncStatus !== 'error' && queue.length > 0 && queueProps?.liveSyncEnabled && (
+              <button
+                type="button"
+                onClick={() => queueProps?.flushQueue?.()}
+                title={`Syncs automatically every ${queueProps?.syncInterval || 1} balls. Click to sync now.`}
+                className="inline-flex items-center gap-1 rounded-full bg-sky-500/20 hover:bg-sky-500/35 px-2 py-0.5 text-[11px] text-sky-200 cursor-pointer"
+              >
+                Batch ({queue.length}/{queueProps?.syncInterval || 1}) · Sync
+              </button>
+            )}
             {syncStatus === 'synced' && queue.length === 0 && (
               <span className="inline-flex items-center gap-1 text-[11px] text-emerald-400">
-                ✓ Saved
+                {view.isOffline || !queueProps?.liveSyncEnabled ? 'Local Mode' : '✓ Saved'}
               </span>
             )}
             <button
@@ -870,9 +926,15 @@ function LiveView({ view, act, busy, id, queueProps }) {
             >
               {soundOn ? <Volume2 className="h-3.5 w-3.5 sm:h-4 sm:w-4" /> : <VolumeX className="h-3.5 w-3.5 sm:h-4 sm:w-4" />}
             </button>
-            <span className="badge bg-red-600 text-white text-[10px] sm:text-xs py-0.5 px-2">
-              <span className="mr-1 h-1.5 w-1.5 animate-pulse rounded-full bg-white" />LIVE
-            </span>
+            {view.isOffline || !queueProps?.liveSyncEnabled ? (
+              <span className="badge bg-amber-500/25 text-amber-200 border border-amber-400/30 text-[10px] sm:text-xs py-0.5 px-2">
+                LOCAL
+              </span>
+            ) : (
+              <span className="badge bg-red-600 text-white text-[10px] sm:text-xs py-0.5 px-2">
+                <span className="mr-1 h-1.5 w-1.5 animate-pulse rounded-full bg-white" />LIVE
+              </span>
+            )}
           </div>
         </div>
         <div className="space-y-2 p-3 sm:p-4">

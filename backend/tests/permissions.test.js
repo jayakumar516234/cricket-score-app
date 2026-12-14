@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { canManageMatch, buildMatchListScope } from '../src/utils/permissions.js';
 import { resolveUserSubscription } from '../src/middleware/auth.js';
-import { DEFAULT_SUBSCRIPTION_PLANS, normalizeSubscriptionPlans } from '../src/models/AppConfig.js';
+import { DEFAULT_FEATURE_FLAGS, DEFAULT_SUBSCRIPTION_PLANS, normalizeBallSyncInterval, normalizeSubscriptionPlans } from '../src/models/AppConfig.js';
 
 const u1 = { _id: 'user1', role: 'user' };
 const u2 = { _id: 'user2', role: 'user' };
@@ -188,4 +188,15 @@ test('subscription plans: all 3 can toggle ON/OFF, free OFF retains basic limits
   assert.equal(customSub.planName, 'VIP Season');
   assert.equal(customSub.monthlyMatchLimit, 40);
   assert.equal(customSub.monthlyTournamentLimit, 5);
+});
+
+test('liveBallSyncInterval defaults to 1 and clamps cleanly between 1 and 6', () => {
+  assert.equal(DEFAULT_FEATURE_FLAGS.liveBallSyncInterval, 1);
+  assert.equal(DEFAULT_FEATURE_FLAGS.liveMatchEnabled, true);
+  assert.equal(normalizeBallSyncInterval(undefined), 1);
+  assert.equal(normalizeBallSyncInterval(0), 1);
+  assert.equal(normalizeBallSyncInterval(-3), 1);
+  assert.equal(normalizeBallSyncInterval(2), 2);
+  assert.equal(normalizeBallSyncInterval(3.4), 3);
+  assert.equal(normalizeBallSyncInterval(10), 6);
 });

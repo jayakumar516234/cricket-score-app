@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { requireAuth, requireRole } from '../middleware/auth.js';
 import { wrap } from '../utils/http.js';
-import { AppConfig, DEFAULT_MENU_VISIBILITY, ALL_MENU_KEYS, DEFAULT_FEATURE_FLAGS, getFeatureFlags, normalizeSubscriptionPlans } from '../models/AppConfig.js';
+import { AppConfig, DEFAULT_MENU_VISIBILITY, ALL_MENU_KEYS, DEFAULT_FEATURE_FLAGS, getFeatureFlags, normalizeSubscriptionPlans, normalizeBallSyncInterval } from '../models/AppConfig.js';
 import { audit } from '../utils/audit.js';
 
 const router = Router();
@@ -80,6 +80,7 @@ router.get('/features', requireAuth, requireRole('superadmin'), wrap(async (req,
 router.put('/features', requireAuth, requireRole('superadmin'), wrap(async (req, res) => {
   const {
     liveMatchEnabled,
+    liveBallSyncInterval,
     liveChatEnabled,
     tournamentsEnabled,
     allowAllUsersOnline,
@@ -143,6 +144,9 @@ router.put('/features', requireAuth, requireRole('superadmin'), wrap(async (req,
 
   const updated = {
     liveMatchEnabled: typeof liveMatchEnabled === 'boolean' ? liveMatchEnabled : current.liveMatchEnabled,
+    liveBallSyncInterval: liveBallSyncInterval !== undefined
+      ? normalizeBallSyncInterval(liveBallSyncInterval)
+      : normalizeBallSyncInterval(current.liveBallSyncInterval),
     liveChatEnabled: typeof liveChatEnabled === 'boolean' ? liveChatEnabled : current.liveChatEnabled,
     tournamentsEnabled: typeof tournamentsEnabled === 'boolean' ? tournamentsEnabled : (current.tournamentsEnabled ?? true),
     allowAllUsersOnline: typeof allowAllUsersOnline === 'boolean' ? allowAllUsersOnline : (current.allowAllUsersOnline ?? false),
