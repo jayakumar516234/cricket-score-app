@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { requireAuth, requireRole } from '../middleware/auth.js';
 import { wrap } from '../utils/http.js';
-import { AppConfig, DEFAULT_MENU_VISIBILITY, ALL_MENU_KEYS, DEFAULT_FEATURE_FLAGS, getFeatureFlags } from '../models/AppConfig.js';
+import { AppConfig, DEFAULT_MENU_VISIBILITY, ALL_MENU_KEYS, DEFAULT_FEATURE_FLAGS, getFeatureFlags, normalizeSubscriptionPlans } from '../models/AppConfig.js';
 import { audit } from '../utils/audit.js';
 
 const router = Router();
@@ -75,6 +75,9 @@ router.put('/features', requireAuth, requireRole('superadmin'), wrap(async (req,
     allowUserPlayingXiSetting,
     defaultPlayingXiMode,
     subscriptionEnabled,
+    subscriptionFreeTournamentLimit,
+    subscriptionMode,
+    subscriptionPlans,
     subscriptionTitle,
     subscriptionPrice,
     subscriptionDescription,
@@ -115,6 +118,15 @@ router.put('/features', requireAuth, requireRole('superadmin'), wrap(async (req,
     }
   }
 
+  const nextPlans = subscriptionPlans !== undefined
+    ? normalizeSubscriptionPlans(subscriptionPlans)
+    : normalizeSubscriptionPlans(current.subscriptionPlans);
+  const primaryPaidPlan = nextPlans.find((p) => p.key === 'tournament_pro') || nextPlans[2] || nextPlans[1];
+  const parsedFreeLimit = Number(subscriptionFreeTournamentLimit);
+  const nextFreeLimit = Number.isFinite(parsedFreeLimit) && parsedFreeLimit >= 0
+    ? Math.min(10, Math.round(parsedFreeLimit))
+    : Number(current.subscriptionFreeTournamentLimit ?? 1);
+
   const updated = {
     liveMatchEnabled: typeof liveMatchEnabled === 'boolean' ? liveMatchEnabled : current.liveMatchEnabled,
     liveChatEnabled: typeof liveChatEnabled === 'boolean' ? liveChatEnabled : current.liveChatEnabled,
@@ -126,9 +138,20 @@ router.put('/features', requireAuth, requireRole('superadmin'), wrap(async (req,
     allowUserPlayingXiSetting: typeof allowUserPlayingXiSetting === 'boolean' ? allowUserPlayingXiSetting : (current.allowUserPlayingXiSetting ?? false),
     defaultPlayingXiMode: nextDefaultMode,
     subscriptionEnabled: typeof subscriptionEnabled === 'boolean' ? subscriptionEnabled : (current.subscriptionEnabled ?? false),
-    subscriptionTitle: subscriptionTitle !== undefined ? String(subscriptionTitle).trim().slice(0, 80) : (current.subscriptionTitle || 'Pro & Tournament Plan'),
-    subscriptionPrice: subscriptionPrice !== undefined ? String(subscriptionPrice).trim().slice(0, 40) : (current.subscriptionPrice || '₹99 / month'),
-    subscriptionDescription: subscriptionDescription !== undefined ? String(subscriptionDescription).trim().slice(0, 200) : (current.subscriptionDescription || ''),
+    subscriptionFreeTournamentLimit: nextFreeLimit,
+    subscriptionMode: subscriptionMode === 'admin_only' || subscriptionMode === 'test'
+      ? subscriptionMode
+      : (current.subscriptionMode || 'test'),
+    subscriptionPlans: nextPlans,
+    subscriptionTitle: subscriptionTitle !== undefined
+      ? String(subscriptionTitle).trim().slice(0, 80)
+      : (primaryPaidPlan?.name || current.subscriptionTitle || 'Tournament Pro (All Access)'),
+    subscriptionPrice: subscriptionPrice !== undefined
+      ? String(subscriptionPrice).trim().slice(0, 40)
+      : (`₹${primaryPaidPlan?.price ?? 50} / month`),
+    subscriptionDescription: subscriptionDescription !== undefined
+      ? String(subscriptionDescription).trim().slice(0, 200)
+      : (primaryPaidPlan?.description || current.subscriptionDescription || ''),
     adBannerEnabled: typeof adBannerEnabled === 'boolean' ? adBannerEnabled : (current.adBannerEnabled ?? false),
     adBannerImage: nextBannerImage,
     adBannerLink: nextBannerLink,

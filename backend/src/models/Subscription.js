@@ -1,0 +1,27 @@
+import mongoose from 'mongoose';
+
+const subscriptionSchema = new mongoose.Schema(
+  {
+    user: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
+    team: { type: mongoose.Schema.Types.ObjectId, ref: 'Team', default: null, index: true },
+    teamName: { type: String, trim: true, default: '' },
+    teamCode: { type: String, trim: true, default: '' },
+    userName: { type: String, trim: true, default: '' },
+    username: { type: String, trim: true, default: '' },
+    planKey: { type: String, enum: ['free', 'ad_free', 'tournament_pro'], required: true, index: true },
+    planName: { type: String, required: true, trim: true, maxlength: 80 },
+    amount: { type: Number, required: true, min: 0 },
+    currency: { type: String, default: 'INR', maxlength: 10 },
+    status: { type: String, enum: ['active', 'expired', 'cancelled'], default: 'active', index: true },
+    source: { type: String, enum: ['test', 'admin', 'manual'], default: 'test' },
+    paymentRef: { type: String, required: true, trim: true },
+    periodDays: { type: Number, default: 30, min: 1 },
+    subscribedAt: { type: Date, default: Date.now, index: true },
+    expiresAt: { type: Date, default: null },
+    notes: { type: String, trim: true, maxlength: 300, default: '' },
+    createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+  },
+  { timestamps: true }
+);
+
+export const Subscription = mongoose.model('Subscription', subscriptionSchema);

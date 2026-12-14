@@ -81,6 +81,71 @@ export const requireRole = (...roles) => (req, _res, next) => {
   next();
 };
 
+export function resolveUserSubscription(u, features = {}) {
+  const enabled = Boolean(features?.subscriptionEnabled);
+  if (!enabled) {
+    return {
+      systemEnabled: false,
+      status: 'free',
+      planKey: 'free',
+      planName: 'Free (All Features Open)',
+      amount: 0,
+      currency: 'INR',
+      isProActive: false,
+      adFree: false,
+      allowTournaments: true,
+      unlimitedMatches: true,
+      monthlyMatchLimit: null,
+      unlimitedTournaments: true,
+      monthlyTournamentLimit: null,
+      startedAt: null,
+      expiresAt: null,
+      lastPaymentRef: '',
+      source: 'free',
+    };
+  }
+
+  const raw = u?.subscription || {};
+  const expiresAt = raw.expiresAt ? new Date(raw.expiresAt) : null;
+  const notExpired = !expiresAt || expiresAt.getTime() > Date.now();
+  const isPaidActive = raw.status === 'active' && raw.planKey && raw.planKey !== 'free' && notExpired;
+  const effectiveStatus = raw.status === 'active' && !notExpired ? 'expired' : (raw.status || 'free');
+  const activeKey = isPaidActive ? raw.planKey : 'free';
+
+  const plans = Array.isArray(features?.subscriptionPlans) ? features.subscriptionPlans : [];
+  const planCfg = plans.find((p) => p.key === activeKey);
+
+  const unlimitedMatches = planCfg ? Boolean(planCfg.unlimitedMatches) : activeKey === 'tournament_pro';
+  const monthlyMatchLimit = unlimitedMatches ? null : Number(planCfg?.monthlyMatchLimit ?? 15);
+  const allowTournaments = planCfg ? Boolean(planCfg.allowTournaments) : true;
+  const unlimitedTournaments = allowTournaments && (planCfg ? Boolean(planCfg.unlimitedTournaments) : activeKey === 'tournament_pro');
+  const monthlyTournamentLimit = !allowTournaments
+    ? 0
+    : unlimitedTournaments
+    ? null
+    : Number(planCfg?.monthlyTournamentLimit ?? 1);
+
+  return {
+    systemEnabled: true,
+    status: isPaidActive ? 'active' : effectiveStatus,
+    planKey: activeKey,
+    planName: isPaidActive ? (planCfg?.name || raw.planName || activeKey) : (planCfg?.name || 'Free'),
+    amount: isPaidActive ? (raw.amount ?? planCfg?.price ?? 0) : 0,
+    currency: raw.currency || 'INR',
+    isProActive: isPaidActive,
+    adFree: isPaidActive ? Boolean(planCfg?.adFree ?? raw.adFree) : Boolean(planCfg?.adFree),
+    allowTournaments,
+    unlimitedMatches,
+    monthlyMatchLimit,
+    unlimitedTournaments,
+    monthlyTournamentLimit,
+    startedAt: raw.startedAt || null,
+    expiresAt: raw.expiresAt || null,
+    lastPaymentRef: raw.lastPaymentRef || '',
+    source: raw.source || 'free',
+  };
+}
+
 export const publicUser = (u, features = {}) => {
   const lastActive = u.lastActiveAt ? new Date(u.lastActiveAt) : null;
   // Consider user "online" if active within the last 5 minutes
@@ -98,6 +163,7 @@ export const publicUser = (u, features = {}) => {
     fixedXIRaw: u.fixedXI === null || u.fixedXI === undefined ? null : Boolean(u.fixedXI),
     viewTeam: u.viewTeam ? String(u.viewTeam) : null,
     tournamentId: u.tournamentId ? String(u.tournamentId) : null,
+    subscription: resolveUserSubscription(u, features),
     lastActiveAt: u.lastActiveAt || null,
     lastLoginAt: u.lastLoginAt || null,
     isOnline,

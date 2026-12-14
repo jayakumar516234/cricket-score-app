@@ -9,10 +9,12 @@ import { Team, generateTeamCode } from '../models/Team.js';
 import { User } from '../models/User.js';
 import { Innings } from '../models/Innings.js';
 import { Player, PLAYER_ROLES } from '../models/Player.js';
-import { requireAuth, optionalAuth, publicUser, signToken } from '../middleware/auth.js';
+import { requireAuth, optionalAuth, publicUser, signToken, resolveUserSubscription } from '../middleware/auth.js';
+import { getFeatureFlags } from '../models/AppConfig.js';
 import { HttpError, wrap, parse, sid, escapeRegex } from '../utils/http.js';
 import { canManageMatch } from '../utils/permissions.js';
 import { syncActiveMatchesPlayerNames } from './teams.js';
+import { getMonthlyUsage } from './subscriptions.js';
 
 const router = express.Router();
 
@@ -150,9 +152,31 @@ router.get('/', optionalAuth, wrap(async (req, res) => {
   let myInvitations = [];
   let myTeamIds = [];
   let myTournamentCount = 0;
-  const maxTournaments = 2;
+  let myMonthlyTournamentCount = 0;
+  let maxTournaments = 2;
+  let unlimitedTournaments = false;
+  let requiresTournamentPlan = false;
+  let subscriptionEnabled = false;
+  const features = await getFeatureFlags();
+  subscriptionEnabled = Boolean(features.subscriptionEnabled);
   if (req.user) {
     myTournamentCount = await Tournament.countDocuments({ organizer: req.user._id });
+    if (subscriptionEnabled && req.user.role !== 'superadmin' && req.user.role !== 'admin') {
+      const [sub, usage] = [resolveUserSubscription(req.user, features), await getMonthlyUsage(req.user._id)];
+      myMonthlyTournamentCount = usage.monthlyTournamentsUsed;
+      if (!sub.allowTournaments) {
+        maxTournaments = 0;
+        requiresTournamentPlan = true;
+      } else if (sub.unlimitedTournaments) {
+        maxTournaments = null;
+        unlimitedTournaments = true;
+        requiresTournamentPlan = false;
+      } else {
+        const limit = Number(sub.monthlyTournamentLimit ?? features.subscriptionFreeTournamentLimit ?? 1);
+        maxTournaments = limit;
+        requiresTournamentPlan = myMonthlyTournamentCount >= limit;
+      }
+    }
     const myTeams = await Team.find({ createdBy: req.user._id }).select('_id name code');
     myTeamIds = myTeams.map((t) => String(t._id));
     if (myTeamIds.length > 0) {
@@ -233,8 +257,19 @@ router.get('/', optionalAuth, wrap(async (req, res) => {
     })),
     myInvitations,
     myTournamentCount,
+    myMonthlyTournamentCount,
     maxTournaments,
-    canCreateTournament: Boolean(req.user && req.user.role !== 'viewer' && (isSuperOrAdmin || myTournamentCount < maxTournaments)),
+    unlimitedTournaments,
+    subscriptionEnabled,
+    requiresTournamentPlan,
+    canCreateTournament: Boolean(
+      req.user &&
+      req.user.role !== 'viewer' &&
+      (isSuperOrAdmin ||
+        (subscriptionEnabled
+          ? !requiresTournamentPlan
+          : myTournamentCount < maxTournaments))
+    ),
   });
 }));
 
@@ -245,9 +280,26 @@ router.post('/', requireAuth, wrap(async (req, res) => {
   if (req.user?.role === 'viewer') throw new HttpError(403, 'Viewers cannot create tournaments');
   const isSuperOrAdmin = req.user.role === 'superadmin' || req.user.role === 'admin';
   if (!isSuperOrAdmin) {
-    const existingCount = await Tournament.countDocuments({ organizer: req.user._id });
-    if (existingCount >= 2) {
-      throw new HttpError(403, 'Maximum 2 tournaments allowed per account');
+    const features = await getFeatureFlags();
+    if (features.subscriptionEnabled) {
+      const [sub, usage] = [resolveUserSubscription(req.user, features), await getMonthlyUsage(req.user._id)];
+      if (!sub.allowTournaments) {
+        throw new HttpError(403, 'All Access subscription is required to create tournaments.');
+      }
+      if (!sub.unlimitedTournaments) {
+        const limit = Number(sub.monthlyTournamentLimit ?? features.subscriptionFreeTournamentLimit ?? 1);
+        if (usage.monthlyTournamentsUsed >= limit) {
+          throw new HttpError(
+            403,
+            `Monthly tournament limit reached (${usage.monthlyTournamentsUsed}/${limit} this month on ${sub.planName}). Upgrade to All Access for unlimited tournaments.`
+          );
+        }
+      }
+    } else {
+      const existingCount = await Tournament.countDocuments({ organizer: req.user._id });
+      if (existingCount >= 2) {
+        throw new HttpError(403, 'Maximum 2 tournaments allowed per account');
+      }
     }
   }
   const d = parse(createTournamentSchema, req.body);

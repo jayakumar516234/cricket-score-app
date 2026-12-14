@@ -20,6 +20,20 @@ const userSchema = new mongoose.Schema(
     sessionToken: { type: String, default: '' }, // random token set on login; used to enforce single-session for non-viewer users
     viewTeam: { type: mongoose.Schema.Types.ObjectId, ref: 'Team', index: true, sparse: true }, // viewers only: the one team they can see
     tournamentId: { type: mongoose.Schema.Types.ObjectId, ref: 'Tournament', index: true, sparse: true }, // tournament scorers
+    subscription: {
+      status: { type: String, enum: ['free', 'active', 'expired', 'cancelled'], default: 'free' },
+      planKey: { type: String, enum: ['free', 'ad_free', 'tournament_pro'], default: 'free' },
+      planName: { type: String, default: 'Free Plan' },
+      amount: { type: Number, default: 0 },
+      currency: { type: String, default: 'INR' },
+      adFree: { type: Boolean, default: false },
+      allowTournaments: { type: Boolean, default: false },
+      startedAt: { type: Date, default: null },
+      expiresAt: { type: Date, default: null },
+      lastSubscriptionId: { type: mongoose.Schema.Types.ObjectId, ref: 'Subscription', default: null },
+      lastPaymentRef: { type: String, default: '' },
+      source: { type: String, enum: ['test', 'admin', 'manual', 'free'], default: 'free' },
+    },
     lastActiveAt: { type: Date, default: null },
     lastLoginAt: { type: Date, default: null },
   },

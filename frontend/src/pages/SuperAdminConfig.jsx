@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
-import { Shield, Eye, EyeOff, Save, RotateCcw, Loader2, CheckCircle2, Info, Radio, MessageSquare, Zap, Trophy, Globe, Wifi, Users, Crown, ImagePlus, Trash2 } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { Shield, Eye, EyeOff, Save, RotateCcw, Loader2, CheckCircle2, Info, Radio, MessageSquare, Zap, Trophy, Globe, Wifi, Users, Crown, ImagePlus, Trash2, ChevronRight } from 'lucide-react';
 import { api } from '../api.js';
 import { invalidateCache } from '../useFetch.js';
 import { useAuth } from '../context/AuthContext.jsx';
@@ -504,82 +505,44 @@ export default function SuperAdminConfig() {
 
           {/* Subscription Plan Feature ON/OFF (Super Admin Only) */}
           <div className="rounded-xl bg-white/5 border border-white/10 p-3 flex flex-col gap-3 sm:col-span-3">
-            <div className="flex items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <div className="flex items-center gap-2">
                   <Crown className="h-4 w-4 text-amber-400" />
-                  <span className="text-xs sm:text-sm font-bold text-white">Subscription Feature (ON / OFF)</span>
+                  <span className="text-xs sm:text-sm font-bold text-white">Subscription System (3 Plans · Free / ₹29 Ad-Free / ₹50 Pro)</span>
                 </div>
                 <p className="text-[10px] text-slate-300 mt-0.5">
                   {features.subscriptionEnabled
-                    ? 'ON: Subscription plan card is visible in user Settings.'
-                    : 'OFF (Default): Subscription UI is completely hidden from all users.'}
+                    ? 'ON: 3-tier plans active (Free unlimited matches, ₹29 Ad-Free, ₹50 Tournament Pro).'
+                    : 'OFF (Default): Everything is 100% FREE for all users; no subscription cards or locks shown.'}
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setFeatures((prev) => ({ ...prev, subscriptionEnabled: !prev.subscriptionEnabled }));
-                  setSaved(false);
-                }}
-                className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
-                  features.subscriptionEnabled ? 'bg-amber-500' : 'bg-slate-700'
-                }`}
-              >
-                <span
-                  className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-sm ring-0 transition duration-200 ease-in-out ${
-                    features.subscriptionEnabled ? 'translate-x-5' : 'translate-x-0'
+              <div className="flex items-center gap-2.5">
+                <Link
+                  to="/superadmin/subscriptions"
+                  className="inline-flex items-center gap-1 rounded-lg bg-amber-400 hover:bg-amber-300 px-2.5 py-1 text-[11px] font-black text-slate-950 transition"
+                >
+                  <span>Plans &amp; Subscribers</span>
+                  <ChevronRight className="h-3.5 w-3.5" />
+                </Link>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFeatures((prev) => ({ ...prev, subscriptionEnabled: !prev.subscriptionEnabled }));
+                    setSaved(false);
+                  }}
+                  className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
+                    features.subscriptionEnabled ? 'bg-amber-500' : 'bg-slate-700'
                   }`}
-                />
-              </button>
-            </div>
-
-            {features.subscriptionEnabled && (
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-2.5 border-t border-white/10">
-                <div>
-                  <label className="block text-[10px] font-bold text-slate-300 mb-1">Plan Title</label>
-                  <input
-                    type="text"
-                    value={features.subscriptionTitle || ''}
-                    onChange={(e) => {
-                      setFeatures((prev) => ({ ...prev, subscriptionTitle: e.target.value }));
-                      setSaved(false);
-                    }}
-                    placeholder="Pro & Tournament Plan"
-                    maxLength={80}
-                    className="w-full rounded-lg border border-white/15 bg-white/10 px-2.5 py-1.5 text-xs text-white placeholder-slate-400 focus:border-amber-400 focus:outline-none"
+                >
+                  <span
+                    className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-sm ring-0 transition duration-200 ease-in-out ${
+                      features.subscriptionEnabled ? 'translate-x-5' : 'translate-x-0'
+                    }`}
                   />
-                </div>
-                <div>
-                  <label className="block text-[10px] font-bold text-slate-300 mb-1">Amount / Price Label</label>
-                  <input
-                    type="text"
-                    value={features.subscriptionPrice || ''}
-                    onChange={(e) => {
-                      setFeatures((prev) => ({ ...prev, subscriptionPrice: e.target.value }));
-                      setSaved(false);
-                    }}
-                    placeholder="₹99 / month"
-                    maxLength={40}
-                    className="w-full rounded-lg border border-white/15 bg-white/10 px-2.5 py-1.5 text-xs text-white placeholder-slate-400 focus:border-amber-400 focus:outline-none"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[10px] font-bold text-slate-300 mb-1">Plan Benefits</label>
-                  <input
-                    type="text"
-                    value={features.subscriptionDescription || ''}
-                    onChange={(e) => {
-                      setFeatures((prev) => ({ ...prev, subscriptionDescription: e.target.value }));
-                      setSaved(false);
-                    }}
-                    placeholder="Ad-free & unlimited tournaments"
-                    maxLength={200}
-                    className="w-full rounded-lg border border-white/15 bg-white/10 px-2.5 py-1.5 text-xs text-white placeholder-slate-400 focus:border-amber-400 focus:outline-none"
-                  />
-                </div>
+                </button>
               </div>
-            )}
+            </div>
           </div>
 
           {/* Ad Banner Image & Master Switch (Super Admin Only) */}

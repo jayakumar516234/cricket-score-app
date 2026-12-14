@@ -22,6 +22,7 @@ import PrivacyPolicy from './pages/PrivacyPolicy.jsx';
 import TermsAndConditions from './pages/TermsAndConditions.jsx';
 import Settings from './pages/Settings.jsx';
 import SuperAdminConfig from './pages/SuperAdminConfig.jsx';
+import SuperAdminSubscriptions from './pages/SuperAdminSubscriptions.jsx';
 import TournamentsList from './pages/TournamentsList.jsx';
 import TournamentDetail from './pages/TournamentDetail.jsx';
 import PublicLiveMatch from './pages/PublicLiveMatch.jsx';
@@ -168,6 +169,7 @@ export default function App() {
         <Route path="audit" element={<Protected superOnly><Audit /></Protected>} />
         <Route path="settings" element={<Settings />} />
         <Route path="superadmin/config" element={<Protected superOnly><SuperAdminConfig /></Protected>} />
+        <Route path="superadmin/subscriptions" element={<Protected superOnly><SuperAdminSubscriptions /></Protected>} />
       </Route>
       <Route element={<MatchProtectedLayout />}>
         <Route path="matches/:id" element={<MatchPage />} />

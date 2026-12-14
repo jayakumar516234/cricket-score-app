@@ -25,6 +25,7 @@ import { useFetch } from '../useFetch.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useMenuConfig } from '../context/MenuConfigContext.jsx';
 import { ErrorBox, SkeletonForm, TeamLogo, DropdownSelect, Modal } from '../components/ui.jsx';
+import { SubscriptionPlanCard } from '../components/SubscriptionPlanCard.jsx';
 import { playCoinFlipSound, playCoinWinSound } from '../utils/audio.js';
 import { createOfflineMatch, getOfflineTeams, saveOfflineTeam } from '../utils/offlineStorage.js';
 
@@ -39,8 +40,22 @@ export default function CreateMatch() {
   const isAdmin = isSuper || user?.role === 'admin';
 
   const { data, loading, error } = useFetch('/teams?limit=100');
+  const { data: subData, reload: reloadSub } = useFetch(
+    features?.subscriptionEnabled && !isAdmin ? '/subscriptions/me' : null
+  );
   const activeLiveMatch = data?.activeLiveMatch;
   const liveMatchBlocked = Boolean(activeLiveMatch && !isSuper);
+  const subInfo = subData?.subscription;
+  const subUsage = subData?.usage;
+  const monthlyMatchBlocked = Boolean(
+    features?.subscriptionEnabled &&
+    !isAdmin &&
+    subInfo &&
+    !subInfo.unlimitedMatches &&
+    subInfo.monthlyMatchLimit !== null &&
+    (subUsage?.monthlyMatchesUsed ?? 0) >= subInfo.monthlyMatchLimit
+  );
+  const [upgradeOpen, setUpgradeOpen] = useState(false);
 
   const [f, setF] = useState({
     name: '',
@@ -352,6 +367,12 @@ export default function CreateMatch() {
         setBusy(false);
         return;
       }
+      if (f.mode !== 'offline' && monthlyMatchBlocked) {
+        setUpgradeOpen(true);
+        setFormError(`Monthly match limit reached (${subUsage?.monthlyMatchesUsed}/${subInfo?.monthlyMatchLimit} matches). Upgrade to All Access for unlimited matches.`);
+        setBusy(false);
+        return;
+      }
 
       const isGuest = f.awayTeam === 'guest';
       const body = {
@@ -468,6 +489,29 @@ export default function CreateMatch() {
               <X className="h-4 w-4" />
             </button>
           </div>
+
+          {/* ⚠️ MONTHLY MATCH QUOTA REACHED BANNER */}
+          {monthlyMatchBlocked && f.mode !== 'offline' && (
+            <div className="mt-3 rounded-2xl border border-amber-400/80 bg-amber-500/15 p-3.5 backdrop-blur-md text-left">
+              <div className="flex flex-wrap items-center justify-between gap-2.5">
+                <div>
+                  <span className="badge bg-amber-400 text-navy-950 text-[9px] font-black uppercase px-1.5 py-0.5">
+                    Monthly Limit Reached ({subUsage?.monthlyMatchesUsed}/{subInfo?.monthlyMatchLimit})
+                  </span>
+                  <p className="text-xs font-medium text-slate-200 mt-1">
+                    You have used all {subInfo?.monthlyMatchLimit} matches this month on {subInfo?.planName}. Upgrade to All Access for unlimited matches.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setUpgradeOpen(true)}
+                  className="btn bg-amber-400 hover:bg-amber-300 text-navy-950 font-black text-xs !py-1.5 !px-3 rounded-xl"
+                >
+                  Upgrade Plan
+                </button>
+              </div>
+            </div>
+          )}
 
           {/* ⚠️ LIVE MATCH ACTIVE WARNING BANNER (for non-superadmin users) */}
           {liveMatchBlocked && (
@@ -1035,6 +1079,18 @@ export default function CreateMatch() {
         onConfirm={(winnerId, dec) => {
           set({ tossWinner: winnerId, tossDecision: dec });
           setCoinModalOpen(false);
+        }}
+      />
+
+      <SubscriptionPlanCard
+        features={features}
+        user={user}
+        externalOpen={upgradeOpen}
+        onExternalClose={() => setUpgradeOpen(false)}
+        onSubscribed={() => {
+          reloadSub();
+          setFormError('');
+          setUpgradeOpen(false);
         }}
       />
     </div>

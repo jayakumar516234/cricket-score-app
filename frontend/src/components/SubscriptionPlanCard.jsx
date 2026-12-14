@@ -1,90 +1,251 @@
 import { useState } from 'react';
-import { Crown, ChevronRight, CheckCircle2, MessageCircle } from 'lucide-react';
-import { Modal } from './ui.jsx';
+import { Crown, ChevronRight, CheckCircle2, Sparkles, ShieldCheck, Loader2 } from 'lucide-react';
+import { api } from '../api.js';
+import { useAuth } from '../context/AuthContext.jsx';
+import { invalidateCache, useFetch } from '../useFetch.js';
+import { ErrorBox, Modal, fmtDate } from './ui.jsx';
 
-export function SubscriptionPlanCard({ features, user, compact = false }) {
-  const [open, setOpen] = useState(false);
+export function SubscriptionPlanCard({
+  features,
+  user,
+  compact = false,
+  externalOpen,
+  onExternalClose,
+  onSubscribed,
+}) {
+  const { updateUser } = useAuth();
+  const [internalOpen, setInternalOpen] = useState(false);
+  const [busyKey, setBusyKey] = useState('');
+  const [error, setError] = useState('');
+  const [successMsg, setSuccessMsg] = useState('');
 
-  if (!features?.subscriptionEnabled) return null;
-
-  const title = features.subscriptionTitle || 'Pro & Tournament Plan';
-  const price = features.subscriptionPrice || '₹99 / month';
-  const description = features.subscriptionDescription || 'Ad-free experience & unlimited tournaments';
-  const waText = encodeURIComponent(
-    `Hello Cricket Score Admin, I want to activate "${title}" (${price}) for my team account (${user?.name || 'Team User'}${user?.username ? ` / @${user.username}` : ''}).`
+  const enabled = Boolean(features?.subscriptionEnabled);
+  const { data: meData, reload: reloadMe } = useFetch(
+    enabled && user ? '/subscriptions/me' : null,
+    { poll: 30000 }
   );
+
+  const open = externalOpen !== undefined ? externalOpen : internalOpen;
+  const setOpen = (v) => {
+    if (externalOpen !== undefined && !v) onExternalClose?.();
+    else setInternalOpen(v);
+  };
+
+  if (!enabled) return null;
+
+  const plans = Array.isArray(meData?.plans) && meData.plans.length
+    ? meData.plans
+    : (Array.isArray(features?.subscriptionPlans) ? features.subscriptionPlans : []);
+  const sub = meData?.subscription || user?.subscription || {};
+  const usage = meData?.usage || { monthlyMatchesUsed: 0, monthlyTournamentsUsed: 0 };
+  const activeKey = sub.isProActive ? sub.planKey : 'free';
+  const isTestMode = (meData?.mode || features?.subscriptionMode || 'test') === 'test';
+  const freeLimit = Number(features?.subscriptionFreeTournamentLimit ?? 1);
+
+  const proPlan = plans.find((p) => p.key === 'tournament_pro');
+  const adFreePlan = plans.find((p) => p.key === 'ad_free');
+  const freePlan = plans.find((p) => p.key === 'free');
+
+  const activeMatchLabel = sub.unlimitedMatches
+    ? `${usage.monthlyMatchesUsed || 0} / Unlimited`
+    : `${usage.monthlyMatchesUsed || 0} / ${sub.monthlyMatchLimit ?? freePlan?.monthlyMatchLimit ?? 15}`;
+
+  const activeTrnLabel = !sub.allowTournaments
+    ? 'Locked'
+    : sub.unlimitedTournaments
+    ? `${usage.monthlyTournamentsUsed || 0} / Unlimited`
+    : `${usage.monthlyTournamentsUsed || 0} / ${sub.monthlyTournamentLimit ?? freePlan?.monthlyTournamentLimit ?? 1}`;
+
+  const handleSelectPlan = async (planKey) => {
+    setBusyKey(planKey);
+    setError('');
+    setSuccessMsg('');
+    try {
+      const res = await api('/subscriptions/subscribe', {
+        method: 'POST',
+        body: { planKey },
+      });
+      if (res?.user) updateUser(res.user);
+      invalidateCache(['/subscriptions/me', '/matches', '/tournaments', '/stats', '/config/features/public']);
+      reloadMe();
+      setSuccessMsg(res?.message || 'Plan updated successfully!');
+      onSubscribed?.(res);
+    } catch (err) {
+      setError(err.message || 'Could not update subscription');
+    } finally {
+      setBusyKey('');
+    }
+  };
 
   return (
     <>
-      <section className={`card border border-amber-300 bg-gradient-to-r from-amber-50 via-yellow-50 to-orange-50 shadow-xs ${compact ? 'p-3' : 'p-3.5 sm:p-4'}`}>
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-start gap-2.5 min-w-0 flex-1">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-500 text-white shadow-xs">
-              <Crown className="h-4.5 w-4.5" />
-            </div>
-            <div className="min-w-0">
-              <div className="flex items-center gap-2 flex-wrap">
-                <h2 className="text-xs sm:text-sm font-black text-slate-900">{title}</h2>
-                <span className="rounded-full bg-amber-200/80 px-2 py-0.5 text-[10px] font-black text-amber-900">
-                  {price}
-                </span>
+      {externalOpen === undefined && (
+        <section className={`card border border-amber-300 bg-gradient-to-r from-amber-50 via-yellow-50 to-orange-50 shadow-xs ${compact ? 'p-3' : 'p-3.5 sm:p-4'}`}>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-start gap-2.5 min-w-0 flex-1">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-500 text-white shadow-xs">
+                <Crown className="h-4.5 w-4.5" />
               </div>
-              <p className="text-[11px] text-slate-600 mt-0.5 line-clamp-2">{description}</p>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h2 className="text-xs sm:text-sm font-black text-slate-900">
+                    {sub.isProActive ? sub.planName : `${freePlan?.name || 'Free'} Plan`}
+                  </h2>
+                  {sub.isProActive ? (
+                    <span className="rounded-full bg-emerald-100 border border-emerald-200 px-2 py-0.5 text-[10px] font-black text-emerald-800">
+                      ACTIVE{sub.expiresAt ? ` · Until ${new Date(sub.expiresAt).toLocaleDateString()}` : ''}
+                    </span>
+                  ) : (
+                    <span className="rounded-full bg-amber-200/80 px-2 py-0.5 text-[10px] font-black text-amber-900">
+                      {adFreePlan?.name || 'Ad-Free'} ₹{adFreePlan?.price ?? 29} · {proPlan?.name || 'All Access'} ₹{proPlan?.price ?? 50}
+                    </span>
+                  )}
+                </div>
+                <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-slate-700 font-semibold">
+                  <span>Matches this month: <strong>{activeMatchLabel}</strong></span>
+                  <span>Tournaments this month: <strong>{activeTrnLabel}</strong></span>
+                  <span className={sub.adFree ? 'text-emerald-700 font-bold' : 'text-slate-500'}>
+                    {sub.adFree ? '✓ Ad-Free' : 'Standard Ads'}
+                  </span>
+                </div>
+              </div>
             </div>
+            <button
+              type="button"
+              onClick={() => { setError(''); setSuccessMsg(''); setOpen(true); }}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 px-3 py-2 text-xs font-bold text-white shadow-xs transition shrink-0"
+            >
+              <span>{sub.isProActive ? 'Manage Plan' : 'Upgrade Plan'}</span>
+              <ChevronRight className="h-3.5 w-3.5" />
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={() => setOpen(true)}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 px-3 py-2 text-xs font-bold text-white shadow-xs transition shrink-0"
-          >
-            <span>View Plan</span>
-            <ChevronRight className="h-3.5 w-3.5" />
-          </button>
-        </div>
-      </section>
+        </section>
+      )}
 
-      <Modal open={open} onClose={() => setOpen(false)} title={title}>
-        <div className="space-y-4 text-sm">
-          <div className="rounded-2xl border border-amber-200 bg-gradient-to-br from-amber-50 via-yellow-50 to-orange-50 p-4 space-y-2">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-bold uppercase tracking-wider text-amber-800">Plan Amount</span>
-              <span className="rounded-full bg-amber-500 px-3 py-1 text-xs font-black text-white shadow-xs">
-                {price}
+      <Modal open={open} onClose={() => setOpen(false)} title="Subscription Plans & Monthly Usage" wide>
+        <div className="space-y-3.5 text-xs sm:text-sm">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50/70 px-3 py-2 text-xs">
+            <div className="flex items-center gap-1.5 font-bold text-amber-950">
+              <Sparkles className="h-4 w-4 text-amber-600 shrink-0" />
+              <span>
+                {isTestMode
+                  ? 'Test / Preview Mode: Activate any plan instantly without bank details.'
+                  : 'Contact Super Admin to activate your selected plan.'}
               </span>
             </div>
-            <p className="text-xs text-slate-700 leading-relaxed">{description}</p>
+            <div className="text-[11px] font-bold text-slate-700">
+              This Month: <span className="text-emerald-700">{activeMatchLabel} matches</span> · <span className="text-amber-800">{activeTrnLabel} trn</span>
+            </div>
           </div>
 
-          <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-1.5 text-xs">
-            <div className="font-bold text-slate-800">Included Benefits</div>
-            <div className="flex items-center gap-2 text-slate-600">
-              <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
-              <span>Team &amp; Tournament Organizer support</span>
+          {sub.isProActive && sub.expiresAt && (
+            <div className="text-[11px] font-bold text-emerald-700 px-1">
+              Current Plan ({sub.planName}) expires on {fmtDate(sub.expiresAt)}
             </div>
-            <div className="flex items-center gap-2 text-slate-600">
-              <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
-              <span>Full live scoring &amp; scorecard downloads</span>
-            </div>
-            {user?.username && (
-              <div className="pt-1 border-t border-slate-200 text-[11px] text-slate-500">
-                Account: <strong className="text-slate-800">{user.name}</strong> (@{user.username})
-              </div>
-            )}
-          </div>
+          )}
 
-          <div className="flex gap-2 justify-end pt-1">
-            <button type="button" onClick={() => setOpen(false)} className="btn btn-outline text-xs">
-              Close
-            </button>
-            <a
-              href={`https://wa.me/919363639612?text=${waText}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="btn btn-green text-xs font-bold inline-flex items-center gap-1.5"
-            >
-              <MessageCircle className="h-3.5 w-3.5" />
-              <span>Activate on WhatsApp</span>
-            </a>
+          {successMsg && (
+            <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-800 flex items-center gap-2">
+              <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
+              <span>{successMsg}</span>
+            </div>
+          )}
+          <ErrorBox message={error} />
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            {plans.filter((p) => p.enabled || p.key === 'free').map((plan) => {
+              const isCurrent = activeKey === plan.key;
+              const isPro = plan.key === 'tournament_pro';
+              const isAdFree = plan.key === 'ad_free';
+              const matchPerk = plan.unlimitedMatches
+                ? 'Unlimited monthly matches'
+                : `${plan.monthlyMatchLimit ?? 15} matches / month`;
+              const trnPerk = !plan.allowTournaments
+                ? 'No Tournament creation'
+                : plan.unlimitedTournaments
+                ? 'Unlimited tournaments'
+                : `${plan.monthlyTournamentLimit ?? freeLimit} tournament / month`;
+
+              return (
+                <div
+                  key={plan.key}
+                  className={`rounded-2xl border p-3.5 flex flex-col justify-between gap-3 transition ${
+                    isCurrent
+                      ? 'border-2 border-emerald-500 bg-emerald-50/40 shadow-sm'
+                      : isPro
+                      ? 'border-amber-300 bg-gradient-to-b from-amber-50/60 to-white shadow-xs'
+                      : isAdFree
+                      ? 'border-sky-200 bg-sky-50/30'
+                      : 'border-slate-200 bg-white'
+                  }`}
+                >
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between gap-1.5">
+                      <span className="font-black text-slate-900 text-sm">{plan.name}</span>
+                      {isCurrent && (
+                        <span className="rounded-full bg-emerald-600 px-2 py-0.5 text-[9.5px] font-black text-white uppercase">
+                          Current
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="flex items-baseline gap-1">
+                      <span className="text-2xl font-black text-slate-900">₹{plan.price}</span>
+                      <span className="text-[11px] text-slate-500">
+                        {plan.price > 0 ? `/ ${plan.periodDays} days` : 'Free'}
+                      </span>
+                    </div>
+
+                    <p className="text-[11px] text-slate-600 leading-snug">{plan.description}</p>
+
+                    <ul className="space-y-1 pt-1 text-[11px] text-slate-700">
+                      <li className="flex items-center gap-1.5">
+                        <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
+                        <span className={plan.unlimitedMatches ? 'font-bold text-slate-900' : ''}>{matchPerk}</span>
+                      </li>
+                      <li className="flex items-center gap-1.5">
+                        <CheckCircle2 className={`h-3.5 w-3.5 shrink-0 ${plan.adFree ? 'text-emerald-600' : 'text-slate-300'}`} />
+                        <span className={plan.adFree ? 'font-semibold text-slate-900' : 'text-slate-400'}>
+                          {plan.adFree ? '100% Ad-Free App' : 'Standard Ads'}
+                        </span>
+                      </li>
+                      <li className="flex items-center gap-1.5">
+                        <CheckCircle2 className={`h-3.5 w-3.5 shrink-0 ${plan.allowTournaments ? 'text-emerald-600' : 'text-slate-300'}`} />
+                        <span className={plan.unlimitedTournaments ? 'font-bold text-slate-900' : plan.allowTournaments ? 'text-slate-700' : 'text-slate-400'}>
+                          {trnPerk}
+                        </span>
+                      </li>
+                    </ul>
+                  </div>
+
+                  {isCurrent ? (
+                    <div className="rounded-xl bg-emerald-100 text-emerald-800 font-bold text-xs py-2 text-center flex items-center justify-center gap-1">
+                      <ShieldCheck className="h-3.5 w-3.5" /> Active Plan
+                    </div>
+                  ) : isTestMode ? (
+                    <button
+                      type="button"
+                      disabled={Boolean(busyKey)}
+                      onClick={() => handleSelectPlan(plan.key)}
+                      className={`btn w-full text-xs font-black !py-2 ${
+                        isPro
+                          ? 'bg-amber-500 hover:bg-amber-600 text-white'
+                          : isAdFree
+                          ? 'btn-primary'
+                          : 'btn-outline'
+                      }`}
+                    >
+                      {busyKey === plan.key ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
+                      <span>{plan.key === 'free' ? 'Switch to Free' : `Activate ₹${plan.price}`}</span>
+                    </button>
+                  ) : (
+                    <div className="rounded-xl border border-slate-200 bg-slate-50 py-2 px-2 text-center text-[11px] font-semibold text-slate-600">
+                      Super Admin Activates
+                    </div>
+                  )}
+                </div>
+              );
+            })}
           </div>
         </div>
       </Modal>

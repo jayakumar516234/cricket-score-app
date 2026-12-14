@@ -3,17 +3,21 @@ import { Link, useNavigate } from 'react-router-dom';
 import { Medal, Plus, Search, Trophy, KeyRound, MapPin, Users, Clock, Check, Copy, Flame, ChevronRight, Zap, Shield, X } from 'lucide-react';
 import { useFetch } from '../useFetch.js';
 import { useAuth } from '../context/AuthContext.jsx';
+import { useMenuConfig } from '../context/MenuConfigContext.jsx';
 import { api } from '../api.js';
 import { Spinner, ErrorBox, SkeletonCard, SkeletonTournamentList } from '../components/ui.jsx';
 import { TournamentCreateModal } from '../components/TournamentCreateModal.jsx';
 import { ScorerLoginModal } from '../components/ScorerLoginModal.jsx';
+import { SubscriptionPlanCard } from '../components/SubscriptionPlanCard.jsx';
 
 export default function TournamentsList() {
   const nav = useNavigate();
   const { user, isSuper, isAdmin } = useAuth();
+  const { features } = useMenuConfig() ?? {};
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState('all');
   const [createOpen, setCreateOpen] = useState(false);
+  const [upgradeOpen, setUpgradeOpen] = useState(false);
   const [scorerOpen, setScorerOpen] = useState(false);
   const [copiedCode, setCopiedCode] = useState(null);
 
@@ -28,6 +32,7 @@ export default function TournamentsList() {
   const myInvitations = data?.myInvitations || [];
   const maxTournaments = data?.maxTournaments ?? 2;
   const myTournamentCount = data?.myTournamentCount ?? tournaments.filter((t) => t.isOrganizer).length;
+  const requiresTournamentPlan = Boolean(data?.requiresTournamentPlan && features?.subscriptionEnabled);
   const hasReachedLimit = Boolean(user && user.role !== 'viewer' && !isSuper && !isAdmin && myTournamentCount >= maxTournaments);
 
   const handleConfirmSpot = async (tournamentId, teamId) => {
@@ -108,6 +113,13 @@ export default function TournamentsList() {
                 {statusCounts.live} LIVE right now
               </div>
             )}
+            {data?.subscriptionEnabled && user && user.role !== 'viewer' && !isSuper && !isAdmin && (
+              <div className="mt-2 ml-1.5 inline-flex items-center gap-1.5 rounded-full bg-black/25 backdrop-blur-sm px-2.5 py-0.5 text-[10px] font-bold border border-white/20">
+                {data?.unlimitedTournaments
+                  ? 'Monthly Tournaments: Unlimited (All Access)'
+                  : `This Month: ${data?.myMonthlyTournamentCount ?? 0} / ${data?.maxTournaments ?? 1} tournament`}
+              </div>
+            )}
           </div>
 
           <div className="flex items-center gap-2 flex-wrap">
@@ -122,21 +134,34 @@ export default function TournamentsList() {
 
             {user && user.role !== 'viewer' && (
               <button
-                onClick={() => !hasReachedLimit && setCreateOpen(true)}
-                disabled={hasReachedLimit}
+                onClick={() => {
+                  if (requiresTournamentPlan) setUpgradeOpen(true);
+                  else if (!hasReachedLimit) setCreateOpen(true);
+                }}
+                disabled={hasReachedLimit && !requiresTournamentPlan}
                 title={
-                  hasReachedLimit
+                  requiresTournamentPlan
+                    ? 'Upgrade to Tournament Pro to create more tournaments'
+                    : hasReachedLimit
                     ? `Maximum ${maxTournaments} tournaments allowed per user (${myTournamentCount}/${maxTournaments})`
                     : 'Create a new tournament'
                 }
                 className={`inline-flex items-center gap-1.5 rounded-xl min-h-[38px] px-4 py-2 text-xs sm:text-sm font-black shadow-md transition ${
-                  hasReachedLimit
+                  requiresTournamentPlan
+                    ? 'bg-amber-300 hover:bg-amber-200 text-slate-950'
+                    : hasReachedLimit
                     ? 'bg-white/40 text-white/80 cursor-not-allowed border border-white/30'
                     : 'bg-white text-orange-600 hover:bg-orange-50'
                 }`}
               >
                 <Plus className="h-4 w-4" />
-                <span>{hasReachedLimit ? `Limit Reached (${myTournamentCount}/${maxTournaments})` : 'New Tournament'}</span>
+                <span>
+                  {requiresTournamentPlan
+                    ? 'Upgrade to Create Tournament'
+                    : hasReachedLimit
+                    ? `Limit Reached (${myTournamentCount}/${maxTournaments})`
+                    : 'New Tournament'}
+                </span>
               </button>
             )}
           </div>
@@ -446,6 +471,16 @@ export default function TournamentsList() {
       <ScorerLoginModal
         open={scorerOpen}
         onClose={() => setScorerOpen(false)}
+      />
+      <SubscriptionPlanCard
+        features={features}
+        user={user}
+        externalOpen={upgradeOpen}
+        onExternalClose={() => setUpgradeOpen(false)}
+        onSubscribed={() => {
+          reload();
+          setUpgradeOpen(false);
+        }}
       />
     </div>
   );

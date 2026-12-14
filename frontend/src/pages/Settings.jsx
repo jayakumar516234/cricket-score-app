@@ -590,17 +590,26 @@ export default function Settings() {
               <div>
                 <h2 className="text-xs sm:text-sm font-black text-white">Super Admin Controls</h2>
                 <p className="text-[10.5px] text-slate-300">
-                  Manage Subscription ON/OFF, Ad Banner (1200×200), Menus &amp; Global Switches
+                  Manage Subscription Plans, Subscribed Teams List, Ad Banner &amp; Switches
                 </p>
               </div>
             </div>
-            <Link
-              to="/superadmin/config"
-              className="inline-flex items-center gap-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 px-3 py-1.5 text-xs font-black text-slate-950 shadow-xs transition"
-            >
-              <span>Open Controls</span>
-              <ChevronRight className="h-3.5 w-3.5" />
-            </Link>
+            <div className="flex items-center gap-2 flex-wrap">
+              <Link
+                to="/superadmin/subscriptions"
+                className="inline-flex items-center gap-1 rounded-xl bg-white/15 hover:bg-white/25 border border-white/25 px-3 py-1.5 text-xs font-bold text-white transition"
+              >
+                <span>Subscriptions</span>
+                <ChevronRight className="h-3.5 w-3.5" />
+              </Link>
+              <Link
+                to="/superadmin/config"
+                className="inline-flex items-center gap-1 rounded-xl bg-amber-400 hover:bg-amber-300 px-3 py-1.5 text-xs font-black text-slate-950 shadow-xs transition"
+              >
+                <span>Open Controls</span>
+                <ChevronRight className="h-3.5 w-3.5" />
+              </Link>
+            </div>
           </div>
         </section>
       )}

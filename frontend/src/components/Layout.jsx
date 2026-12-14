@@ -17,6 +17,7 @@ import {
   Bell,
   WifiOff,
   Eye,
+  Crown,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useFetch } from '../useFetch.js';
@@ -66,7 +67,8 @@ export default function Layout() {
   const activeFeatures = { ...(menuFeatures || {}), ...(featData?.features || {}) };
   const tournamentsEnabled = activeFeatures.tournamentsEnabled !== false;
   const offlineModeEnabled = Boolean(activeFeatures.offlineModeEnabled);
-  const hideAdOnPreview = location.pathname === '/superadmin/config';
+  const isSubscriberAdFree = Boolean(activeFeatures.subscriptionEnabled && user?.subscription?.adFree);
+  const hideAdOnPreview = isSubscriberAdFree || location.pathname === '/superadmin/config';
 
   // All possible nav links with visibility keys
   const allAdminLinks = [
@@ -76,7 +78,10 @@ export default function Layout() {
     { to: '/tournaments', label: t('nav.tournaments'), icon: Medal, key: 'tournaments' },
     { to: '/users', label: t('nav.users'), icon: Users, key: 'users' },
     { to: '/support', label: 'Support & Feedback', icon: MessageSquare, key: 'support' },
-    ...(isSuper ? [{ to: '/audit', label: t('nav.auditLog'), icon: ScrollText, key: 'audit' }] : []),
+    ...(isSuper ? [
+      { to: '/superadmin/subscriptions', label: 'Subscriptions', icon: Crown, key: 'subscriptions' },
+      { to: '/audit', label: t('nav.auditLog'), icon: ScrollText, key: 'audit' },
+    ] : []),
     { to: '/settings', label: t('nav.settings'), icon: SettingsIcon, key: 'settings' },
   ];
 

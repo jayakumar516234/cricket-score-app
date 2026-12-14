@@ -22,6 +22,7 @@ import { useAuth } from '../context/AuthContext.jsx';
 import { useFetch } from '../useFetch.js';
 import { getOfflineMatches, deleteOfflineMatch } from '../utils/offlineStorage.js';
 import { useMenuConfig } from '../context/MenuConfigContext.jsx';
+import { SubscriptionPlanCard } from '../components/SubscriptionPlanCard.jsx';
 import {
   ConfirmDialog,
   Empty,
@@ -83,7 +84,7 @@ export function MatchScoreLine({ match }) {
 
 export default function Matches() {
   const nav = useNavigate();
-  const { isSuper } = useAuth();
+  const { user, isSuper } = useAuth();
   const { features } = useMenuConfig() || {};
   const showOfflineFeature = Boolean(features?.offlineModeEnabled);
   const [search, setSearch] = useState('');
@@ -96,6 +97,7 @@ export default function Matches() {
   const [actionError, setActionError] = useState('');
   const [copiedId, setCopiedId] = useState(null);
   const [offlineTick, setOfflineTick] = useState(0);
+  const [upgradeOpen, setUpgradeOpen] = useState(false);
 
   const offlineMatches = useMemo(() => {
     return getOfflineMatches().map((m) => {
@@ -214,6 +216,8 @@ export default function Matches() {
   ];
 
   const currentLiveMatch = data?.activeLiveMatch || (data?.items || []).find((m) => m.status === 'live');
+  const matchLimitInfo = data?.matchLimitInfo;
+  const matchLimitReached = Boolean(matchLimitInfo?.enabled && matchLimitInfo?.reached);
 
   return (
     <div className="space-y-3 sm:space-y-4">
@@ -227,6 +231,15 @@ export default function Matches() {
           <p className="text-[10px] sm:text-[11px] text-slate-500">
             Live ball-by-ball scoring, scheduled matches and completed scorecards
           </p>
+          {matchLimitInfo?.enabled && (
+            <div className="mt-1 inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 text-[10.5px] font-bold text-slate-700">
+              <span>
+                This month: {matchLimitInfo.unlimited ? `${matchLimitInfo.used} · Unlimited` : `${matchLimitInfo.used} / ${matchLimitInfo.limit} matches`}
+              </span>
+              <span className="text-slate-400">·</span>
+              <span className="text-amber-700">{matchLimitInfo.planName}</span>
+            </div>
+          )}
         </div>
 
         <div className="flex items-center gap-1.5 flex-wrap">
@@ -240,13 +253,24 @@ export default function Matches() {
             </Link>
           )}
           {data?.canCreate && (!currentLiveMatch || isSuper) && (
-            <Link
-              to="/matches/new"
-              className="btn btn-green bg-emerald-600 hover:bg-emerald-700 text-white font-bold shadow-xs text-xs !py-1.5 !px-3.5 inline-flex items-center gap-1.5 rounded-xl"
-            >
-              <Plus className="h-3.5 w-3.5" />
-              <span>{currentLiveMatch ? 'Create New Match' : 'Start Match'}</span>
-            </Link>
+            matchLimitReached ? (
+              <button
+                type="button"
+                onClick={() => setUpgradeOpen(true)}
+                className="btn bg-amber-400 hover:bg-amber-300 text-slate-950 font-black shadow-xs text-xs !py-1.5 !px-3.5 inline-flex items-center gap-1.5 rounded-xl"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                <span>Upgrade for More Matches ({matchLimitInfo.used}/{matchLimitInfo.limit})</span>
+              </button>
+            ) : (
+              <Link
+                to="/matches/new"
+                className="btn btn-green bg-emerald-600 hover:bg-emerald-700 text-white font-bold shadow-xs text-xs !py-1.5 !px-3.5 inline-flex items-center gap-1.5 rounded-xl"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                <span>{currentLiveMatch ? 'Create New Match' : 'Start Match'}</span>
+              </Link>
+            )
           )}
         </div>
       </div>
@@ -600,6 +624,17 @@ export default function Matches() {
         message={`This permanently deletes "${del?.name}" including every ball scored. ${
           del?.status === 'completed' ? 'Only the Super Admin can delete completed matches.' : ''
         }`}
+      />
+
+      <SubscriptionPlanCard
+        features={features}
+        user={user}
+        externalOpen={upgradeOpen}
+        onExternalClose={() => setUpgradeOpen(false)}
+        onSubscribed={() => {
+          reload();
+          setUpgradeOpen(false);
+        }}
       />
     </div>
   );

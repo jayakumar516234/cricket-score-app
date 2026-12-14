@@ -11,7 +11,8 @@ import { Delivery } from '../models/Delivery.js';
 import { Scorecard } from '../models/Scorecard.js';
 import { MatchMessage } from '../models/MatchMessage.js';
 import { AppConfig, DEFAULT_FEATURE_FLAGS, getFeatureFlags, resolveEffectiveFixedXI } from '../models/AppConfig.js';
-import { requireAuth, requireRole } from '../middleware/auth.js';
+import { requireAuth, requireRole, resolveUserSubscription } from '../middleware/auth.js';
+import { getMonthlyUsage } from './subscriptions.js';
 import { HttpError, parse, wrap, escapeRegex, pageParams } from '../utils/http.js';
 import { audit } from '../utils/audit.js';
 import { canManageTeam, canManageMatch, canCreateMatches, isViewer, viewerMayViewMatch, buildMatchListScope } from '../utils/permissions.js';
@@ -320,6 +321,25 @@ router.get('/', wrap(async (req, res) => {
     page,
     pages: Math.ceil(total / limit) || 1,
     canCreate: canCreateMatches(req.user),
+    matchLimitInfo: await (async () => {
+      const features = await getFeatureFlags();
+      if (!features.subscriptionEnabled || isAdmin || isViewer(req.user)) {
+        return { enabled: false, unlimited: true, used: 0, limit: null, reached: false };
+      }
+      const sub = resolveUserSubscription(req.user, features);
+      const usage = await getMonthlyUsage(req.user._id);
+      const limit = sub.unlimitedMatches ? null : sub.monthlyMatchLimit;
+      const reached = limit !== null && usage.monthlyMatchesUsed >= limit;
+      return {
+        enabled: true,
+        unlimited: sub.unlimitedMatches,
+        used: usage.monthlyMatchesUsed,
+        limit,
+        reached,
+        planName: sub.planName,
+        planKey: sub.planKey,
+      };
+    })(),
     activeLiveMatch: await (async () => {
       const userTeams = await Team.find({ createdBy: req.user._id }).select('_id');
       const userTeamIds = userTeams.map((t) => t._id);
@@ -384,6 +404,20 @@ router.post('/', wrap(async (req, res) => {
 
   // Prevent creating a new match while a live match is currently in progress for this user
   if (req.user.role !== 'superadmin') {
+    const features = await getFeatureFlags();
+    if (features.subscriptionEnabled && req.user.role !== 'admin') {
+      const sub = resolveUserSubscription(req.user, features);
+      if (!sub.unlimitedMatches && sub.monthlyMatchLimit !== null) {
+        const usage = await getMonthlyUsage(req.user._id);
+        if (usage.monthlyMatchesUsed >= sub.monthlyMatchLimit) {
+          throw new HttpError(
+            403,
+            `Monthly match limit reached (${usage.monthlyMatchesUsed}/${sub.monthlyMatchLimit} matches on ${sub.planName}). Upgrade to All Access for unlimited matches.`
+          );
+        }
+      }
+    }
+
     const userTeams = await Team.find({ createdBy: req.user._id }).select('_id');
     const userTeamIds = userTeams.map((t) => t._id);
     const existingLive = await Match.findOne({

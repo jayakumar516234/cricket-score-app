@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { canManageMatch, buildMatchListScope } from '../src/utils/permissions.js';
+import { resolveUserSubscription } from '../src/middleware/auth.js';
+import { DEFAULT_SUBSCRIPTION_PLANS, normalizeSubscriptionPlans } from '../src/models/AppConfig.js';
 
 const u1 = { _id: 'user1', role: 'user' };
 const u2 = { _id: 'user2', role: 'user' };
@@ -72,4 +74,63 @@ test('match list scope: team users see only created/played/organized matches wit
   // Ensure no catch-all non-pending status clause leaks unrelated teams' matches
   const hasGlobalStatusClause = userScope.$or.some((clause) => Object.prototype.hasOwnProperty.call(clause, 'status'));
   assert.equal(hasGlobalStatusClause, false);
+});
+
+test('subscription gating: everything is free when disabled; 3 tiers enforce adFree, monthly limits & tournament rights when enabled', () => {
+  const plans = normalizeSubscriptionPlans(DEFAULT_SUBSCRIPTION_PLANS);
+  assert.equal(plans.length, 3);
+  assert.equal(plans[0].monthlyMatchLimit, 15);
+  assert.equal(plans[0].monthlyTournamentLimit, 1);
+  assert.equal(plans[1].price, 29);
+  assert.equal(plans[1].monthlyMatchLimit, 15);
+  assert.equal(plans[2].price, 50);
+  assert.equal(plans[2].unlimitedMatches, true);
+  assert.equal(plans[2].unlimitedTournaments, true);
+
+  const disabledSub = resolveUserSubscription({ subscription: { status: 'free' } }, { subscriptionEnabled: false, subscriptionPlans: plans });
+  assert.equal(disabledSub.systemEnabled, false);
+  assert.equal(disabledSub.allowTournaments, true);
+  assert.equal(disabledSub.unlimitedMatches, true);
+  assert.equal(disabledSub.isProActive, false);
+
+  const future = new Date(Date.now() + 86400000);
+  const past = new Date(Date.now() - 86400000);
+
+  const freeUser = resolveUserSubscription(
+    { subscription: { status: 'free' } },
+    { subscriptionEnabled: true, subscriptionPlans: plans }
+  );
+  assert.equal(freeUser.adFree, false);
+  assert.equal(freeUser.unlimitedMatches, false);
+  assert.equal(freeUser.monthlyMatchLimit, 15);
+  assert.equal(freeUser.monthlyTournamentLimit, 1);
+
+  const adFreeUser = resolveUserSubscription(
+    { subscription: { status: 'active', planKey: 'ad_free', amount: 29, adFree: true, allowTournaments: true, expiresAt: future } },
+    { subscriptionEnabled: true, subscriptionPlans: plans }
+  );
+  assert.equal(adFreeUser.isProActive, true);
+  assert.equal(adFreeUser.adFree, true);
+  assert.equal(adFreeUser.unlimitedMatches, false);
+  assert.equal(adFreeUser.monthlyMatchLimit, 15);
+
+  const proUser = resolveUserSubscription(
+    { subscription: { status: 'active', planKey: 'tournament_pro', amount: 50, adFree: true, allowTournaments: true, expiresAt: future } },
+    { subscriptionEnabled: true, subscriptionPlans: plans }
+  );
+  assert.equal(proUser.isProActive, true);
+  assert.equal(proUser.adFree, true);
+  assert.equal(proUser.unlimitedMatches, true);
+  assert.equal(proUser.unlimitedTournaments, true);
+  assert.equal(proUser.allowTournaments, true);
+
+  const expiredUser = resolveUserSubscription(
+    { subscription: { status: 'active', planKey: 'tournament_pro', amount: 50, adFree: true, allowTournaments: true, expiresAt: past } },
+    { subscriptionEnabled: true, subscriptionPlans: plans }
+  );
+  assert.equal(expiredUser.status, 'expired');
+  assert.equal(expiredUser.isProActive, false);
+  assert.equal(expiredUser.adFree, false);
+  assert.equal(expiredUser.unlimitedMatches, false);
+  assert.equal(expiredUser.monthlyMatchLimit, 15);
 });

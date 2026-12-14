@@ -24,6 +24,88 @@ export const DEFAULT_MENU_VISIBILITY = {
 
 export const ALL_MENU_KEYS = ['home', 'teams', 'matches', 'tournaments', 'users', 'support', 'audit', 'settings'];
 
+export const DEFAULT_SUBSCRIPTION_PLANS = [
+  {
+    key: 'free',
+    name: 'Free',
+    price: 0,
+    periodDays: 30,
+    enabled: true,
+    adFree: false,
+    allowTournaments: true,
+    unlimitedMatches: false,
+    monthlyMatchLimit: 15,
+    unlimitedTournaments: false,
+    monthlyTournamentLimit: 1,
+    description: '15 matches/month · 1 tournament/month · Standard ads',
+  },
+  {
+    key: 'ad_free',
+    name: 'Ad-Free',
+    price: 29,
+    periodDays: 30,
+    enabled: true,
+    adFree: true,
+    allowTournaments: true,
+    unlimitedMatches: false,
+    monthlyMatchLimit: 15,
+    unlimitedTournaments: false,
+    monthlyTournamentLimit: 1,
+    description: '100% Ad-Free · 15 matches/month · 1 tournament/month',
+  },
+  {
+    key: 'tournament_pro',
+    name: 'All Access',
+    price: 50,
+    periodDays: 30,
+    enabled: true,
+    adFree: true,
+    allowTournaments: true,
+    unlimitedMatches: true,
+    monthlyMatchLimit: 0,
+    unlimitedTournaments: true,
+    monthlyTournamentLimit: 0,
+    description: '100% Ad-Free · Unlimited matches & tournaments · All modules',
+  },
+];
+
+export function normalizeSubscriptionPlans(rawPlans) {
+  const byKey = new Map(
+    (Array.isArray(rawPlans) ? rawPlans : [])
+      .filter((p) => p && typeof p.key === 'string')
+      .map((p) => [p.key, p])
+  );
+  return DEFAULT_SUBSCRIPTION_PLANS.map((def) => {
+    const incoming = byKey.get(def.key) || {};
+    const parsedPrice = Number(incoming.price);
+    const parsedDays = Number(incoming.periodDays);
+    const parsedMatchLimit = Number(incoming.monthlyMatchLimit);
+    const parsedTrnLimit = Number(incoming.monthlyTournamentLimit);
+    const unlimitedMatches = typeof incoming.unlimitedMatches === 'boolean' ? incoming.unlimitedMatches : def.unlimitedMatches;
+    const unlimitedTournaments = typeof incoming.unlimitedTournaments === 'boolean' ? incoming.unlimitedTournaments : def.unlimitedTournaments;
+    return {
+      key: def.key,
+      name: typeof incoming.name === 'string' && incoming.name.trim() ? incoming.name.trim().slice(0, 80) : def.name,
+      price: Number.isFinite(parsedPrice) && parsedPrice >= 0 ? Math.min(100000, Math.round(parsedPrice)) : def.price,
+      periodDays: Number.isFinite(parsedDays) && parsedDays >= 1 ? Math.min(3650, Math.round(parsedDays)) : def.periodDays,
+      enabled: typeof incoming.enabled === 'boolean' ? incoming.enabled : def.enabled,
+      adFree: def.key === 'free' ? (typeof incoming.adFree === 'boolean' ? incoming.adFree : false) : (typeof incoming.adFree === 'boolean' ? incoming.adFree : def.adFree),
+      allowTournaments: typeof incoming.allowTournaments === 'boolean' ? incoming.allowTournaments : def.allowTournaments,
+      unlimitedMatches,
+      monthlyMatchLimit: unlimitedMatches
+        ? 0
+        : (Number.isFinite(parsedMatchLimit) && parsedMatchLimit >= 0 ? Math.min(1000, Math.round(parsedMatchLimit)) : def.monthlyMatchLimit),
+      unlimitedTournaments,
+      monthlyTournamentLimit: unlimitedTournaments
+        ? 0
+        : (Number.isFinite(parsedTrnLimit) && parsedTrnLimit >= 0 ? Math.min(100, Math.round(parsedTrnLimit)) : def.monthlyTournamentLimit),
+      description: typeof incoming.description === 'string' && incoming.description.trim()
+        ? incoming.description.trim().slice(0, 200)
+        : def.description,
+    };
+  });
+}
+
 // Default global feature flags controlled by Super Admin
 export const DEFAULT_FEATURE_FLAGS = {
   liveMatchEnabled: true,       // Master switch for live score broadcasting
@@ -35,10 +117,13 @@ export const DEFAULT_FEATURE_FLAGS = {
   openSquadEnabled: true,       // Legacy flag kept for backwards compatibility
   allowUserPlayingXiSetting: false, // Master switch: when true, regular users see & change Playing XI Mode in Settings
   defaultPlayingXiMode: process.env.NODE_ENV === 'test' ? 'fixed' : 'any', // 'any' = Any Players (Open Squad) | 'fixed' = Fixed 11 Players
-  subscriptionEnabled: false,   // Master switch: when true, Subscription plan section is shown to users
-  subscriptionTitle: 'Pro & Tournament Plan',
-  subscriptionPrice: '₹99 / month',
-  subscriptionDescription: 'Ad-free experience & unlimited tournaments',
+  subscriptionEnabled: false,   // Master switch: when false, ALL features are free for everyone
+  subscriptionFreeTournamentLimit: 1, // When subscriptionEnabled is true: 0 = requires Tournament Pro, 1 = 1 free tournament allowed
+  subscriptionMode: 'test',     // 'test' (in-app test activation) | 'admin_only' (Super Admin assigns)
+  subscriptionPlans: DEFAULT_SUBSCRIPTION_PLANS,
+  subscriptionTitle: 'Tournament Pro (All Access)',
+  subscriptionPrice: '₹50 / month',
+  subscriptionDescription: 'Ad-Free + Create & manage Tournaments + All Access',
   adBannerEnabled: false,       // Master switch: when true & adBannerImage set, banner ad shows in app
   adBannerImage: '',            // 1200x200 (6:1) banner data URL or https image URL
   adBannerLink: '',             // Optional sponsor click URL
@@ -47,7 +132,9 @@ export const DEFAULT_FEATURE_FLAGS = {
 
 export async function getFeatureFlags() {
   const doc = await AppConfig.findOne({ configKey: 'feature_flags' }).lean();
-  return { ...DEFAULT_FEATURE_FLAGS, ...(doc?.value || {}) };
+  const merged = { ...DEFAULT_FEATURE_FLAGS, ...(doc?.value || {}) };
+  merged.subscriptionPlans = normalizeSubscriptionPlans(doc?.value?.subscriptionPlans);
+  return merged;
 }
 
 export function resolveEffectiveFixedXI(user, features = {}) {
