@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router-dom';
 import { Trophy, MapPin, Swords, RefreshCw, Share2 } from 'lucide-react';
 import { useFetch } from '../useFetch.js';
 import { ErrorBox, SkeletonTournamentDetail } from '../components/ui.jsx';
+import { AdBanner } from '../components/AdBanner.jsx';
 
 export default function PublicTournamentView() {
   const { code } = useParams();
@@ -12,6 +13,7 @@ export default function PublicTournamentView() {
     code ? `/tournaments/public/${encodeURIComponent(code)}` : null,
     { poll }
   );
+  const { data: featData } = useFetch('/config/features/public', { poll: 30000 });
 
   useEffect(() => {
     if (!data?.tournament) return;
@@ -255,6 +257,8 @@ export default function PublicTournamentView() {
             </div>
           )}
         </section>
+
+        <AdBanner features={featData?.features} />
 
         <footer className="text-center pt-4 text-xs text-slate-400">
           Cricket Score App · Public Tournament Score View

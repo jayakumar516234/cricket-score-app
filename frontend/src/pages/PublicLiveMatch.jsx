@@ -8,6 +8,7 @@ import { BatTable, BowlTable, ExtrasLine, OverByOver, ScorecardTabs, teamOf } fr
 import { WhatsAppShareButton } from '../components/WhatsAppShare.jsx';
 import { OverBarChart } from '../components/OverBarChart.jsx';
 import { LiveMatchChat } from '../components/LiveMatchChat.jsx';
+import { AdBanner } from '../components/AdBanner.jsx';
 
 export default function PublicLiveMatch() {
   const { id } = useParams();
@@ -249,6 +250,8 @@ export default function PublicLiveMatch() {
           <h3 className="font-bold text-slate-900 text-sm">Full Scorecard & Commentary</h3>
           <ScorecardTabs view={view} />
         </section>
+
+        <AdBanner features={features} />
 
         {/* Footer */}
         <footer className="text-center pt-4 text-xs text-slate-500 space-y-1">

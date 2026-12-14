@@ -74,11 +74,47 @@ router.put('/features', requireAuth, requireRole('superadmin'), wrap(async (req,
     openSquadEnabled,
     allowUserPlayingXiSetting,
     defaultPlayingXiMode,
+    subscriptionEnabled,
+    subscriptionTitle,
+    subscriptionPrice,
+    subscriptionDescription,
+    adBannerEnabled,
+    adBannerImage,
+    adBannerLink,
+    adBannerAlt,
   } = req.body;
   const current = await getFeatureFlags();
   const nextDefaultMode = defaultPlayingXiMode === 'fixed' || defaultPlayingXiMode === 'any'
     ? defaultPlayingXiMode
     : current.defaultPlayingXiMode;
+
+  let nextBannerImage = current.adBannerImage || '';
+  if (adBannerImage !== undefined) {
+    const rawImg = String(adBannerImage || '').trim();
+    if (!rawImg) {
+      nextBannerImage = '';
+    } else if (/^data:image\/(png|jpe?g|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(rawImg) || /^https?:\/\//i.test(rawImg)) {
+      if (rawImg.length > 500000) {
+        return res.status(400).json({ error: 'Ad banner image is too large (max ~350KB)' });
+      }
+      nextBannerImage = rawImg;
+    } else {
+      return res.status(400).json({ error: 'Invalid ad banner image format' });
+    }
+  }
+
+  let nextBannerLink = current.adBannerLink || '';
+  if (adBannerLink !== undefined) {
+    const rawLink = String(adBannerLink || '').trim();
+    if (!rawLink) {
+      nextBannerLink = '';
+    } else if (/^https?:\/\/\S+$/i.test(rawLink)) {
+      nextBannerLink = rawLink.slice(0, 300);
+    } else {
+      return res.status(400).json({ error: 'Ad banner link must start with http:// or https://' });
+    }
+  }
+
   const updated = {
     liveMatchEnabled: typeof liveMatchEnabled === 'boolean' ? liveMatchEnabled : current.liveMatchEnabled,
     liveChatEnabled: typeof liveChatEnabled === 'boolean' ? liveChatEnabled : current.liveChatEnabled,
@@ -89,6 +125,14 @@ router.put('/features', requireAuth, requireRole('superadmin'), wrap(async (req,
     openSquadEnabled: typeof openSquadEnabled === 'boolean' ? openSquadEnabled : (current.openSquadEnabled ?? true),
     allowUserPlayingXiSetting: typeof allowUserPlayingXiSetting === 'boolean' ? allowUserPlayingXiSetting : (current.allowUserPlayingXiSetting ?? false),
     defaultPlayingXiMode: nextDefaultMode,
+    subscriptionEnabled: typeof subscriptionEnabled === 'boolean' ? subscriptionEnabled : (current.subscriptionEnabled ?? false),
+    subscriptionTitle: subscriptionTitle !== undefined ? String(subscriptionTitle).trim().slice(0, 80) : (current.subscriptionTitle || 'Pro & Tournament Plan'),
+    subscriptionPrice: subscriptionPrice !== undefined ? String(subscriptionPrice).trim().slice(0, 40) : (current.subscriptionPrice || '₹99 / month'),
+    subscriptionDescription: subscriptionDescription !== undefined ? String(subscriptionDescription).trim().slice(0, 200) : (current.subscriptionDescription || ''),
+    adBannerEnabled: typeof adBannerEnabled === 'boolean' ? adBannerEnabled : (current.adBannerEnabled ?? false),
+    adBannerImage: nextBannerImage,
+    adBannerLink: nextBannerLink,
+    adBannerAlt: adBannerAlt !== undefined ? String(adBannerAlt).trim().slice(0, 80) : (current.adBannerAlt || 'Sponsored Banner'),
   };
   await AppConfig.findOneAndUpdate(
     { configKey: 'feature_flags' },

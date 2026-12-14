@@ -1,8 +1,45 @@
-import { useState, useEffect } from 'react';
-import { Shield, Eye, EyeOff, Save, RotateCcw, Loader2, CheckCircle2, Info, Radio, MessageSquare, Zap, Trophy, Globe, Wifi, Users } from 'lucide-react';
+import { useState, useEffect, useRef } from 'react';
+import { Shield, Eye, EyeOff, Save, RotateCcw, Loader2, CheckCircle2, Info, Radio, MessageSquare, Zap, Trophy, Globe, Wifi, Users, Crown, ImagePlus, Trash2 } from 'lucide-react';
 import { api } from '../api.js';
+import { invalidateCache } from '../useFetch.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useMenuConfig } from '../context/MenuConfigContext.jsx';
+
+/** Resizes & center-crops an uploaded image to standard 1200x200 (6:1) leaderboard banner size. */
+function resizeBannerImage(file, targetW = 1200, targetH = 200, quality = 0.85) {
+  return new Promise((resolve, reject) => {
+    if (!file?.type?.startsWith('image/')) return reject(new Error('Please choose a valid image file'));
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Could not read the selected image'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('Selected file is not a valid image'));
+      img.onload = () => {
+        const canvas = document.createElement('canvas');
+        canvas.width = targetW;
+        canvas.height = targetH;
+        const ctx = canvas.getContext('2d');
+        const targetRatio = targetW / targetH;
+        const srcRatio = img.width / img.height;
+        let sx = 0;
+        let sy = 0;
+        let sw = img.width;
+        let sh = img.height;
+        if (srcRatio > targetRatio) {
+          sw = img.height * targetRatio;
+          sx = (img.width - sw) / 2;
+        } else if (srcRatio < targetRatio) {
+          sh = img.width / targetRatio;
+          sy = (img.height - sh) / 2;
+        }
+        ctx.drawImage(img, sx, sy, sw, sh, 0, 0, targetW, targetH);
+        resolve(canvas.toDataURL('image/jpeg', quality));
+      };
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  });
+}
 
 const MENU_LABELS = {
   home:        { label: 'Home / Dashboard', desc: 'Main dashboard overview' },
@@ -43,7 +80,17 @@ export default function SuperAdminConfig() {
     languageSelectionEnabled: false,
     allowUserPlayingXiSetting: false,
     defaultPlayingXiMode: 'any',
+    subscriptionEnabled: false,
+    subscriptionTitle: 'Pro & Tournament Plan',
+    subscriptionPrice: '₹99 / month',
+    subscriptionDescription: 'Ad-free experience & unlimited tournaments',
+    adBannerEnabled: false,
+    adBannerImage: '',
+    adBannerLink: '',
+    adBannerAlt: 'Sponsored Banner',
   });
+  const bannerInputRef = useRef(null);
+  const [bannerBusy, setBannerBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -87,6 +134,23 @@ export default function SuperAdminConfig() {
     setSaved(false);
   };
 
+  const handleBannerPick = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setBannerBusy(true);
+    setError('');
+    try {
+      const dataUrl = await resizeBannerImage(file, 1200, 200, 0.85);
+      setFeatures((prev) => ({ ...prev, adBannerImage: dataUrl }));
+      setSaved(false);
+    } catch (err) {
+      setError(err.message || 'Failed to process banner image');
+    } finally {
+      setBannerBusy(false);
+    }
+  };
+
   const handleSave = async () => {
     setSaving(true);
     setError('');
@@ -95,6 +159,7 @@ export default function SuperAdminConfig() {
         api('/config/menu-visibility', { method: 'PUT', body: { visibility } }),
         api('/config/features', { method: 'PUT', body: features }),
       ]);
+      invalidateCache(['/config/features/public']);
       if (reloadMenuConfig) await reloadMenuConfig();
       if (user && !user.fixedXICustom) {
         updateUser({ fixedXI: (features.defaultPlayingXiMode || 'any') === 'fixed' });
@@ -434,6 +499,217 @@ export default function SuperAdminConfig() {
                   Fixed 11
                 </button>
               </div>
+            </div>
+          </div>
+
+          {/* Subscription Plan Feature ON/OFF (Super Admin Only) */}
+          <div className="rounded-xl bg-white/5 border border-white/10 p-3 flex flex-col gap-3 sm:col-span-3">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <div className="flex items-center gap-2">
+                  <Crown className="h-4 w-4 text-amber-400" />
+                  <span className="text-xs sm:text-sm font-bold text-white">Subscription Feature (ON / OFF)</span>
+                </div>
+                <p className="text-[10px] text-slate-300 mt-0.5">
+                  {features.subscriptionEnabled
+                    ? 'ON: Subscription plan card is visible in user Settings.'
+                    : 'OFF (Default): Subscription UI is completely hidden from all users.'}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setFeatures((prev) => ({ ...prev, subscriptionEnabled: !prev.subscriptionEnabled }));
+                  setSaved(false);
+                }}
+                className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
+                  features.subscriptionEnabled ? 'bg-amber-500' : 'bg-slate-700'
+                }`}
+              >
+                <span
+                  className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-sm ring-0 transition duration-200 ease-in-out ${
+                    features.subscriptionEnabled ? 'translate-x-5' : 'translate-x-0'
+                  }`}
+                />
+              </button>
+            </div>
+
+            {features.subscriptionEnabled && (
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-2.5 border-t border-white/10">
+                <div>
+                  <label className="block text-[10px] font-bold text-slate-300 mb-1">Plan Title</label>
+                  <input
+                    type="text"
+                    value={features.subscriptionTitle || ''}
+                    onChange={(e) => {
+                      setFeatures((prev) => ({ ...prev, subscriptionTitle: e.target.value }));
+                      setSaved(false);
+                    }}
+                    placeholder="Pro & Tournament Plan"
+                    maxLength={80}
+                    className="w-full rounded-lg border border-white/15 bg-white/10 px-2.5 py-1.5 text-xs text-white placeholder-slate-400 focus:border-amber-400 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-bold text-slate-300 mb-1">Amount / Price Label</label>
+                  <input
+                    type="text"
+                    value={features.subscriptionPrice || ''}
+                    onChange={(e) => {
+                      setFeatures((prev) => ({ ...prev, subscriptionPrice: e.target.value }));
+                      setSaved(false);
+                    }}
+                    placeholder="₹99 / month"
+                    maxLength={40}
+                    className="w-full rounded-lg border border-white/15 bg-white/10 px-2.5 py-1.5 text-xs text-white placeholder-slate-400 focus:border-amber-400 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-bold text-slate-300 mb-1">Plan Benefits</label>
+                  <input
+                    type="text"
+                    value={features.subscriptionDescription || ''}
+                    onChange={(e) => {
+                      setFeatures((prev) => ({ ...prev, subscriptionDescription: e.target.value }));
+                      setSaved(false);
+                    }}
+                    placeholder="Ad-free & unlimited tournaments"
+                    maxLength={200}
+                    className="w-full rounded-lg border border-white/15 bg-white/10 px-2.5 py-1.5 text-xs text-white placeholder-slate-400 focus:border-amber-400 focus:outline-none"
+                  />
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Ad Banner Image & Master Switch (Super Admin Only) */}
+          <div className="rounded-xl bg-white/5 border border-white/10 p-3 flex flex-col gap-3 sm:col-span-3">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <div className="flex items-center gap-2">
+                  <ImagePlus className="h-4 w-4 text-sky-400" />
+                  <span className="text-xs sm:text-sm font-bold text-white">Ad Banner Image (ON / OFF)</span>
+                </div>
+                <p className="text-[10px] text-slate-300 mt-0.5">
+                  {features.adBannerEnabled
+                    ? 'ON: Uploaded banner displays across the app (1200 × 200 px / 6:1 responsive).'
+                    : 'OFF (Default): No ad banner is displayed to users.'}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setFeatures((prev) => ({ ...prev, adBannerEnabled: !prev.adBannerEnabled }));
+                  setSaved(false);
+                }}
+                className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
+                  features.adBannerEnabled ? 'bg-sky-500' : 'bg-slate-700'
+                }`}
+              >
+                <span
+                  className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-sm ring-0 transition duration-200 ease-in-out ${
+                    features.adBannerEnabled ? 'translate-x-5' : 'translate-x-0'
+                  }`}
+                />
+              </button>
+            </div>
+
+            <div className="pt-2.5 border-t border-white/10 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <span className="text-[11px] font-bold text-white block">
+                    Banner Image (Auto-fitted to 1200 × 200 px · 6:1 Ratio)
+                  </span>
+                  <span className="text-[10px] text-slate-300">
+                    Recommended: wide landscape banner image. Automatically cropped &amp; optimized to 1200×200.
+                  </span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <input
+                    ref={bannerInputRef}
+                    type="file"
+                    accept="image/*"
+                    onChange={handleBannerPick}
+                    className="hidden"
+                  />
+                  <button
+                    type="button"
+                    disabled={bannerBusy}
+                    onClick={() => bannerInputRef.current?.click()}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-sky-500 hover:bg-sky-600 px-3 py-1.5 text-xs font-bold text-white transition"
+                  >
+                    {bannerBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ImagePlus className="h-3.5 w-3.5" />}
+                    <span>{features.adBannerImage ? 'Replace Banner' : 'Upload Banner'}</span>
+                  </button>
+                  {features.adBannerImage && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setFeatures((prev) => ({ ...prev, adBannerImage: '' }));
+                        setSaved(false);
+                      }}
+                      className="inline-flex items-center gap-1 rounded-lg bg-red-500/20 hover:bg-red-500/30 border border-red-400/30 px-2.5 py-1.5 text-xs font-bold text-red-200 transition"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      <span>Remove</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {features.adBannerImage ? (
+                <div className="space-y-2">
+                  <div className="relative w-full aspect-[6/1] max-h-24 overflow-hidden rounded-xl border border-white/20 bg-slate-950">
+                    <img
+                      src={features.adBannerImage}
+                      alt={features.adBannerAlt || 'Ad Banner Preview'}
+                      className="h-full w-full object-cover"
+                    />
+                    <span className="absolute top-1.5 right-1.5 rounded bg-black/65 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-white">
+                      1200×200 Preview
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <div>
+                      <label className="block text-[10px] font-bold text-slate-300 mb-1">
+                        Click Link URL (Optional)
+                      </label>
+                      <input
+                        type="url"
+                        value={features.adBannerLink || ''}
+                        onChange={(e) => {
+                          setFeatures((prev) => ({ ...prev, adBannerLink: e.target.value }));
+                          setSaved(false);
+                        }}
+                        placeholder="https://example.com"
+                        className="w-full rounded-lg border border-white/15 bg-white/10 px-2.5 py-1.5 text-xs text-white placeholder-slate-400 focus:border-sky-400 focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-bold text-slate-300 mb-1">
+                        Banner Label / Alt Text
+                      </label>
+                      <input
+                        type="text"
+                        value={features.adBannerAlt || ''}
+                        onChange={(e) => {
+                          setFeatures((prev) => ({ ...prev, adBannerAlt: e.target.value }));
+                          setSaved(false);
+                        }}
+                        placeholder="Sponsored Banner"
+                        maxLength={80}
+                        className="w-full rounded-lg border border-white/15 bg-white/10 px-2.5 py-1.5 text-xs text-white placeholder-slate-400 focus:border-sky-400 focus:outline-none"
+                      />
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <div className="rounded-xl border border-dashed border-white/20 bg-white/5 py-4 text-center text-[11px] text-slate-400">
+                  {features.adBannerEnabled
+                    ? '⚠️ Ad Banner is ON, please upload a banner image (1200 × 200 px) and click Save Changes.'
+                    : 'No banner uploaded yet. Upload an image (auto-sized to 1200 × 200 px) and toggle ON when ready.'}
+                </div>
+              )}
             </div>
           </div>
         </div>

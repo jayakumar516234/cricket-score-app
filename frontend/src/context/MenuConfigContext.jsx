@@ -37,6 +37,22 @@ export function MenuConfigProvider({ children }) {
 
   useEffect(() => {
     loadConfig();
+    const refreshFeatures = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      api('/config/features/public')
+        .then((featRes) => {
+          if (featRes?.features) setFeatures(featRes.features);
+        })
+        .catch(() => {});
+    };
+    const interval = setInterval(refreshFeatures, 30000);
+    window.addEventListener('focus', refreshFeatures);
+    document.addEventListener('visibilitychange', refreshFeatures);
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener('focus', refreshFeatures);
+      document.removeEventListener('visibilitychange', refreshFeatures);
+    };
   }, [loadConfig]);
 
   // When language selection is disabled by Super Admin, force non-superadmin users to English

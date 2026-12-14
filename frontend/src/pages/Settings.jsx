@@ -34,6 +34,7 @@ import { useAuth } from '../context/AuthContext.jsx';
 import { useMenuConfig } from '../context/MenuConfigContext.jsx';
 import { api } from '../api.js';
 import { ErrorBox, Modal } from '../components/ui.jsx';
+import { SubscriptionPlanCard } from '../components/SubscriptionPlanCard.jsx';
 import { APP_VERSION } from '../version.js';
 
 export default function Settings() {
@@ -42,6 +43,8 @@ export default function Settings() {
   const showOfflineFeature = Boolean(features?.offlineModeEnabled);
   const showLanguageFeature = Boolean(features?.languageSelectionEnabled) || Boolean(user?.role === 'superadmin');
   const showPlayingXiSetting = Boolean(features?.allowUserPlayingXiSetting) || Boolean(user?.role === 'superadmin');
+  const showSubscriptionSection = Boolean(features?.subscriptionEnabled);
+  const isSuper = user?.role === 'superadmin';
   const isViewerUser = user?.role === 'viewer';
   const fixedXI = user?.fixedXI !== undefined ? Boolean(user.fixedXI) : (features?.defaultPlayingXiMode || 'any') === 'fixed';
   const [xiBusy, setXiBusy] = useState(false);
@@ -575,6 +578,35 @@ export default function Settings() {
           )}
         </div>
       </section>
+
+      {/* ─── Super Admin App Controls Shortcut (Super Admin Only) ─── */}
+      {isSuper && (
+        <section className="card p-3 sm:p-4 border border-amber-300/80 bg-gradient-to-r from-slate-900 to-navy-950 text-white shadow-sm">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-500/20 text-amber-300 border border-amber-400/30">
+                <Shield className="h-4.5 w-4.5" />
+              </div>
+              <div>
+                <h2 className="text-xs sm:text-sm font-black text-white">Super Admin Controls</h2>
+                <p className="text-[10.5px] text-slate-300">
+                  Manage Subscription ON/OFF, Ad Banner (1200×200), Menus &amp; Global Switches
+                </p>
+              </div>
+            </div>
+            <Link
+              to="/superadmin/config"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 px-3 py-1.5 text-xs font-black text-slate-950 shadow-xs transition"
+            >
+              <span>Open Controls</span>
+              <ChevronRight className="h-3.5 w-3.5" />
+            </Link>
+          </div>
+        </section>
+      )}
+
+      {/* ─── Subscription Plan Card (Only visible when Super Admin turns Subscription ON) ─── */}
+      {showSubscriptionSection && <SubscriptionPlanCard features={features} user={user} />}
 
       {/* ─── Support & Legal Hub (Compact 2-Col Grid) ─── */}
       <section className="card p-3 sm:p-3.5 space-y-2 border border-slate-200/80 shadow-xs">

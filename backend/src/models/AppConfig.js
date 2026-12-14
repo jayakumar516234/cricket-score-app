@@ -35,6 +35,14 @@ export const DEFAULT_FEATURE_FLAGS = {
   openSquadEnabled: true,       // Legacy flag kept for backwards compatibility
   allowUserPlayingXiSetting: false, // Master switch: when true, regular users see & change Playing XI Mode in Settings
   defaultPlayingXiMode: process.env.NODE_ENV === 'test' ? 'fixed' : 'any', // 'any' = Any Players (Open Squad) | 'fixed' = Fixed 11 Players
+  subscriptionEnabled: false,   // Master switch: when true, Subscription plan section is shown to users
+  subscriptionTitle: 'Pro & Tournament Plan',
+  subscriptionPrice: '₹99 / month',
+  subscriptionDescription: 'Ad-free experience & unlimited tournaments',
+  adBannerEnabled: false,       // Master switch: when true & adBannerImage set, banner ad shows in app
+  adBannerImage: '',            // 1200x200 (6:1) banner data URL or https image URL
+  adBannerLink: '',             // Optional sponsor click URL
+  adBannerAlt: 'Sponsored Banner',
 };
 
 export async function getFeatureFlags() {

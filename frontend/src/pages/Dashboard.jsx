@@ -23,8 +23,10 @@ import {
 } from 'lucide-react';
 import { api } from '../api.js';
 import { useAuth } from '../context/AuthContext.jsx';
+import { useMenuConfig } from '../context/MenuConfigContext.jsx';
 import { useFetch } from '../useFetch.js';
 import { Empty, ErrorBox, StatusBadge, TeamLogo } from '../components/ui.jsx';
+import { SubscriptionPlanCard } from '../components/SubscriptionPlanCard.jsx';
 import { MatchScoreLine } from './Matches.jsx';
 
 function ShimmerBar({ className = '' }) {
@@ -624,6 +626,7 @@ function AdminDashboardView({ data, user, t, myTeam }) {
 
 export default function Dashboard() {
   const { user } = useAuth();
+  const { features } = useMenuConfig() ?? {};
   const { t } = useTranslation();
   const { data, error, loading, reload } = useFetch('/stats', { poll: 15000 });
 
@@ -658,7 +661,10 @@ export default function Dashboard() {
       {isAdmin ? (
         <AdminDashboardView data={data} user={user} t={t} myTeam={myTeam} />
       ) : (
-        <UserHomeView data={data} user={user} myTeam={myTeam} t={t} isViewer={isViewer} reload={reload} />
+        <>
+          <UserHomeView data={data} user={user} myTeam={myTeam} t={t} isViewer={isViewer} reload={reload} />
+          <SubscriptionPlanCard features={features} user={user} compact />
+        </>
       )}
     </div>
   );

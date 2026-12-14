@@ -1,4 +1,4 @@
-import { NavLink, Outlet, useNavigate, Link } from 'react-router-dom';
+import { NavLink, Outlet, useLocation, useNavigate, Link } from 'react-router-dom';
 import { useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
@@ -22,14 +22,16 @@ import { useAuth } from '../context/AuthContext.jsx';
 import { useFetch } from '../useFetch.js';
 import { useMenuConfig } from '../context/MenuConfigContext.jsx';
 import { CricketBallIcon } from './ui.jsx';
+import { AdBanner } from './AdBanner.jsx';
 import { APP_VERSION } from '../version.js';
 
 export default function Layout() {
   const { user, logout, isSuper, isAdmin, isViewer, isImpersonating, exitImpersonation } = useAuth();
   const { t } = useTranslation();
   const navigate = useNavigate();
+  const location = useLocation();
   const [open, setOpen] = useState(false);
-  const { isVisible } = useMenuConfig() ?? {};
+  const { isVisible, features: menuFeatures } = useMenuConfig() ?? {};
 
   // Real-time network status tracking for offline mode
   const [isOnline, setIsOnline] = useState(typeof navigator !== 'undefined' ? navigator.onLine : true);
@@ -59,10 +61,12 @@ export default function Layout() {
 
   const totalPendingNotifs = pendingCount + pendingMatchCount + pendingTrnCount;
 
-  // Poll for global feature flags (e.g. tournamentsEnabled, offlineModeEnabled)
+  // Poll for global feature flags (e.g. tournamentsEnabled, offlineModeEnabled, adBannerEnabled)
   const { data: featData } = useFetch('/config/features/public', { poll: 30000 });
-  const tournamentsEnabled = featData?.features?.tournamentsEnabled !== false;
-  const offlineModeEnabled = Boolean(featData?.features?.offlineModeEnabled);
+  const activeFeatures = { ...(menuFeatures || {}), ...(featData?.features || {}) };
+  const tournamentsEnabled = activeFeatures.tournamentsEnabled !== false;
+  const offlineModeEnabled = Boolean(activeFeatures.offlineModeEnabled);
+  const hideAdOnPreview = location.pathname === '/superadmin/config';
 
   // All possible nav links with visibility keys
   const allAdminLinks = [
@@ -344,6 +348,7 @@ export default function Layout() {
 
         <main className="mx-auto w-full max-w-5xl flex-1 px-2.5 py-2.5 pb-20 sm:px-6 sm:py-5 lg:pb-8">
           <Outlet />
+          {!hideAdOnPreview && <AdBanner features={activeFeatures} className="mt-4" />}
         </main>
 
         {/* Mobile App Bottom Navigation Dock - Exactly 4 fields, spacious, sleek & animated */}
