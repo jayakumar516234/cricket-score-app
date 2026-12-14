@@ -80,6 +80,7 @@ export async function api(path, { method = 'GET', body, timeout = 25000, retries
     try {
       const res = await fetch(`${BASE}${path}`, {
         method,
+        cache: 'no-store',
         headers: {
           'Content-Type': 'application/json',
           ...(getToken() ? { Authorization: `Bearer ${getToken()}` } : {}),

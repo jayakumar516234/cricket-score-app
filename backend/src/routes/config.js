@@ -47,12 +47,26 @@ router.put('/menu-visibility', requireAuth, requireRole('superadmin'), wrap(asyn
 
 // GET /api/config/menu-visibility/public  — any authenticated user (to load their own visible keys)
 router.get('/menu-visibility/public', requireAuth, wrap(async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const role = req.user.role;
+  if (role === 'superadmin') {
+    const superDefaults = DEFAULT_MENU_VISIBILITY.superadmin || ALL_MENU_KEYS;
+    const visibleKeys = Array.from(new Set([...ALL_MENU_KEYS, ...superDefaults, 'subscriptions']));
+    return res.json({ visibleKeys });
+  }
   const doc = await AppConfig.findOne({ configKey: 'menu_visibility' }).lean();
   const all = doc?.value ?? DEFAULT_MENU_VISIBILITY;
-  const role = req.user.role;
   // Map scorer → viewer for menu purposes
   const effectiveRole = role === 'scorer' ? 'viewer' : role;
-  const visibleKeys = all[effectiveRole] ?? all['user'] ?? ALL_MENU_KEYS;
+  const roleDefaults = DEFAULT_MENU_VISIBILITY[effectiveRole] ?? DEFAULT_MENU_VISIBILITY.user ?? ALL_MENU_KEYS;
+  const savedKeys = Array.isArray(all[effectiveRole]) ? all[effectiveRole] : roleDefaults;
+  // Preserve newly introduced module keys (tournaments, support) if DB doc predates them
+  const knownKeys = Array.isArray(all._knownKeys) ? all._knownKeys : [];
+  const NEW_DEFAULT_KEYS = ['tournaments', 'support'];
+  const missingNewDefaults = roleDefaults.filter(
+    (k) => NEW_DEFAULT_KEYS.includes(k) && !knownKeys.includes(k) && !savedKeys.includes(k)
+  );
+  const visibleKeys = Array.from(new Set([...savedKeys, ...missingNewDefaults]));
   res.json({ visibleKeys });
 }));
 

@@ -9,31 +9,69 @@ export const useMenuConfig = () => useContext(MenuConfigContext);
 // Keys that are always visible regardless of config
 const ALWAYS_VISIBLE = ['home', 'settings'];
 
+let latestConfigSeq = 0;
+let lastLoadedUserKey = null;
+
 export function MenuConfigProvider({ children }) {
   const { user } = useAuth();
+  const userId = user?.id || user?._id || null;
+  const userRole = user?.role || null;
+  const userKey = userId ? `${userId}:${userRole}` : null;
+
   const [visibleKeys, setVisibleKeys] = useState(null); // null = not yet loaded
-  const [features, setFeatures] = useState({ offlineModeEnabled: false, liveMatchEnabled: true });
+  const [features, setFeatures] = useState({ offlineModeEnabled: false, liveMatchEnabled: true, tournamentsEnabled: true });
 
   const loadConfig = useCallback(async () => {
+    const seq = ++latestConfigSeq;
+
+    if (!userKey) {
+      lastLoadedUserKey = null;
+      setVisibleKeys(null);
+      try {
+        const featRes = await api('/config/features/public').catch(() => null);
+        if (seq === latestConfigSeq && featRes?.features) {
+          setFeatures(featRes.features);
+        }
+      } catch {}
+      return;
+    }
+
+    if (lastLoadedUserKey !== userKey) {
+      setVisibleKeys(null);
+    }
+
     try {
-      const featRes = await api('/config/features/public').catch(() => null);
+      const [featRes, menuRes] = await Promise.all([
+        api('/config/features/public').catch(() => null),
+        userRole === 'superadmin'
+          ? Promise.resolve(null)
+          : api('/config/menu-visibility/public'),
+      ]);
+
+      if (seq !== latestConfigSeq) return;
+
       if (featRes?.features) {
         setFeatures(featRes.features);
       }
-    } catch {}
 
-    if (!user) {
-      setVisibleKeys(null);
-      return;
-    }
-    try {
-      const d = await api('/config/menu-visibility/public');
-      setVisibleKeys(d.visibleKeys);
+      if (userRole === 'superadmin') {
+        lastLoadedUserKey = userKey;
+        setVisibleKeys(null);
+        return;
+      }
+
+      if (Array.isArray(menuRes?.visibleKeys) && menuRes.visibleKeys.length > 0) {
+        lastLoadedUserKey = userKey;
+        setVisibleKeys(menuRes.visibleKeys);
+      }
     } catch {
-      // On error, show all menus (fail open)
-      setVisibleKeys(null);
+      if (seq !== latestConfigSeq) return;
+      // Preserve previously loaded keys for the same user on transient errors
+      if (lastLoadedUserKey !== userKey) {
+        setVisibleKeys(null);
+      }
     }
-  }, [user]);
+  }, [userKey, userRole]);
 
   useEffect(() => {
     loadConfig();
@@ -75,11 +113,12 @@ export function MenuConfigProvider({ children }) {
 
   const isVisible = useCallback(
     (key) => {
-      if (!visibleKeys) return true; // not loaded yet → show all
+      if (userRole === 'superadmin') return true;
       if (ALWAYS_VISIBLE.includes(key)) return true;
+      if (!visibleKeys) return true; // not loaded yet → show all
       return visibleKeys.includes(key);
     },
-    [visibleKeys]
+    [visibleKeys, userRole]
   );
 
   return (

@@ -95,10 +95,10 @@ export default function Layout() {
   ];
 
   const rawLinks = isAdmin ? allAdminLinks : allUserLinks;
-  // Filter by menu visibility config (home + settings always shown)
+  // Filter by menu visibility config (superadmin + home + settings always shown)
   const links = rawLinks.filter(({ key }) => {
-    if (key === 'home' || key === 'settings') return true;
-    if (key === 'tournaments' && !tournamentsEnabled && !isSuper) return false;
+    if (isSuper || key === 'home' || key === 'settings') return true;
+    if (key === 'tournaments' && !tournamentsEnabled) return false;
     if (!isVisible) return true; // config not yet loaded → show all
     return isVisible(key);
   });
