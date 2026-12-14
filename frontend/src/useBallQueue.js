@@ -308,6 +308,16 @@ export function useBallQueue({
     }
   };
 
+  const syncServerView = (res) => {
+    if (!res?.match) return;
+    serverViewRef.current = res;
+    if (queueRef.current.length > 0) {
+      setData(applyQueueToView(res, queueRef.current));
+    } else {
+      setData(res);
+    }
+  };
+
   return {
     queue,
     syncStatus,
@@ -316,5 +326,6 @@ export function useBallQueue({
     sendBall,
     undoBall,
     flushQueue,
+    syncServerView,
   };
 }

@@ -335,3 +335,52 @@ export function finishOfflineMatch(matchId) {
   saveOfflineMatch(match);
   return getOfflineMatchView(matchId);
 }
+
+/**
+ * Updates an offline match player's name (and matching local team roster if present).
+ */
+export function updateOfflineMatchPlayer(matchId, playerId, { name }) {
+  const cleanName = String(name || '').trim();
+  if (!cleanName) throw new Error('Enter the player name');
+  const match = getOfflineMatch(matchId);
+  if (!match) throw new Error('Offline match not found');
+
+  const updateList = (list = []) =>
+    list.map((p) => (p.id === playerId ? { ...p, name: cleanName } : p));
+
+  if (match.xi?.home) match.xi.home = updateList(match.xi.home);
+  if (match.xi?.away) match.xi.away = updateList(match.xi.away);
+  if (match.homeTeam?.players) match.homeTeam.players = updateList(match.homeTeam.players);
+  if (match.awayTeam?.players) match.awayTeam.players = updateList(match.awayTeam.players);
+
+  const names = {};
+  [...(match.xi?.home || []), ...(match.xi?.away || [])].forEach((p) => { names[p.id] = p.name; });
+
+  match.innings = (match.innings || []).map((inn) => {
+    const isHomeBatting = inn.battingTeam === match.homeTeam.id;
+    const battingXI = ((isHomeBatting ? match.xi?.home : match.xi?.away) || []).map((p) => p.id);
+    const bowlingXI = ((isHomeBatting ? match.xi?.away : match.xi?.home) || []).map((p) => p.id);
+    return {
+      ...inn,
+      state: computeDecoratedInnings(
+        inn.deliveries || [],
+        { maxOvers: match.overs, battingXI, bowlingXI, target: inn.target ?? inn.state?.target ?? null },
+        names
+      ),
+    };
+  });
+
+  const teams = getOfflineTeams();
+  let teamsChanged = false;
+  const updatedTeams = teams.map((t) => {
+    if (!Array.isArray(t.players) || !t.players.some((p) => p.id === playerId)) return t;
+    teamsChanged = true;
+    return { ...t, players: updateList(t.players) };
+  });
+  if (teamsChanged) {
+    localStorage.setItem(TEAMS_KEY, JSON.stringify(updatedTeams));
+  }
+
+  saveOfflineMatch(match);
+  return getOfflineMatchView(matchId);
+}

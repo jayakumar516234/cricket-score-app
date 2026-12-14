@@ -24,6 +24,7 @@ import {
   finishOfflineMatch,
   deleteOfflineMatch,
   saveOfflineMatch,
+  updateOfflineMatchPlayer,
 } from '../utils/offlineStorage.js';
 import { WifiOff } from 'lucide-react';
 
@@ -210,13 +211,18 @@ export default function MatchPage() {
     }
   }, [view?.canManage, view?.match?.status, liveSyncEnabled]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const queueSyncRef = useRef(null);
+
   // Runs an action (API or offline storage), replaces the view with the updated state.
   const act = async (fn) => {
     setBusy(true);
     setActError('');
     try {
       const res = await fn();
-      if (res?.match) setData(res);
+      if (res?.match) {
+        if (!isOffline && queueSyncRef.current) queueSyncRef.current(res);
+        else setData(res);
+      }
       return { ok: true, res };
     } catch (e) {
       setActError(e.message);
@@ -234,6 +240,7 @@ export default function MatchPage() {
     liveSyncEnabled,
     syncInterval: liveSyncInterval,
   });
+  queueSyncRef.current = onlineQueueProps?.syncServerView;
   const offlineQueueProps = useMemo(() => {
     if (!isOffline) return null;
     return {
@@ -785,6 +792,7 @@ function LiveView({ view, act, busy, id, queueProps }) {
   const [soundOn, setSoundOn] = useState(() => isSoundEnabled());
   const [qrOpen, setQrOpen] = useState(false);
   const [addPlayerSide, setAddPlayerSide] = useState(null); // null | 'home' | 'away'
+  const [editingPlayer, setEditingPlayer] = useState(null);
   const canAddSquadPlayer = !view.isOffline && match.fixedXI === false && manage && !st.completed;
   const battingSide = inn.battingTeam === match.homeTeam.id ? 'home' : 'away';
   const bowlingSide = battingSide === 'home' ? 'away' : 'home';
@@ -896,6 +904,34 @@ function LiveView({ view, act, busy, id, queueProps }) {
     if (r.ok) setEndOpen(false);
   };
 
+  const openPlayerEditor = (p, kind) => {
+    if (!manage || st.completed || p.isPlaceholder) return;
+    const allXi = [...(match.xi?.home || []), ...(match.xi?.away || []), ...(batting?.players || []), ...(bowling?.players || [])];
+    const xiEntry = allXi.find((x) => (x.id || x.player) === p.id);
+    const slotKey =
+      kind === 'bowler'
+        ? 'bowler'
+        : p.id === striker
+        ? 'striker'
+        : p.id === nonStriker
+        ? 'nonStriker'
+        : null;
+    const isUnbowledSelection =
+      (slotKey === 'striker' && !st.striker && p.id === sel.striker) ||
+      (slotKey === 'nonStriker' && !st.nonStriker && p.id === sel.nonStriker) ||
+      (slotKey === 'bowler' && !st.bowler && p.id === sel.bowler);
+
+    setEditingPlayer({
+      id: p.id,
+      name: xiEntry?.name || p.name,
+      role: xiEntry?.role || 'Batsman',
+      jerseyNumber: xiEntry?.jerseyNumber ?? '',
+      kind,
+      slotKey,
+      isUnbowledSelection,
+    });
+  };
+
   return (
     <div className="space-y-2.5 sm:space-y-3.5">
       {/* ─── Compact Live Scoreboard (One-Screen Ready) ─── */}
@@ -983,11 +1019,21 @@ function LiveView({ view, act, busy, id, queueProps }) {
           )}
 
           {/* Batters at crease (shows immediately upon choosing, before first ball!) */}
-          {displayBatters.length > 0 && <BatTable dark state={{ ...st, battingCard: displayBatters }} />}
+          {displayBatters.length > 0 && (
+            <BatTable
+              dark
+              state={{ ...st, battingCard: displayBatters }}
+              onEditPlayer={manage && !st.completed ? openPlayerEditor : undefined}
+            />
+          )}
           
           {/* Active Bowler (shows immediately upon choosing, before first ball!) */}
           {displayBowlingCard.length > 0 && (
-            <BowlTable dark state={{ ...st, bowler: bowler, bowlingCard: displayBowlingCard }} />
+            <BowlTable
+              dark
+              state={{ ...st, bowler: bowler, bowlingCard: displayBowlingCard }}
+              onEditPlayer={manage && !st.completed ? openPlayerEditor : undefined}
+            />
           )}
           
           {/* Current Over Balls Strip */}
@@ -1326,6 +1372,29 @@ function LiveView({ view, act, busy, id, queueProps }) {
           }}
         />
       )}
+
+      <EditMatchPlayerModal
+        player={editingPlayer}
+        isOffline={Boolean(view.isOffline)}
+        onClose={() => setEditingPlayer(null)}
+        onChangeSelection={(slotKey) => {
+          if (slotKey) setSel((prev) => ({ ...prev, [slotKey]: '' }));
+          setEditingPlayer(null);
+        }}
+        onSave={async ({ name, role, jerseyNumber }) => {
+          const targetId = editingPlayer.id;
+          const r = await act(() => {
+            if (view.isOffline) {
+              return updateOfflineMatchPlayer(id, targetId, { name });
+            }
+            return api(`/matches/${id}/players/${targetId}`, {
+              method: 'PATCH',
+              body: { name, role, jerseyNumber },
+            });
+          });
+          if (!r.ok) throw new Error(r.error?.message || 'Could not update player');
+        }}
+      />
 
       <ConfirmDialog open={undoOpen} title="Undo last ball?" confirmLabel="Undo last ball" busy={busy} onCancel={() => setUndoOpen(false)}
         message="The last ball will be removed and the scorecard recalculated."
@@ -1740,6 +1809,105 @@ function ManagerTools({ view, act, busy, id, nav }) {
         )}
       </ConfirmDialog>
     </section>
+  );
+}
+
+function EditMatchPlayerModal({ player, isOffline, onClose, onSave, onChangeSelection }) {
+  const [f, setF] = useState({ name: '', role: 'Batsman', jersey: '' });
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (player) {
+      setF({
+        name: player.name || '',
+        role: player.role || 'Batsman',
+        jersey: player.jerseyNumber !== undefined && player.jerseyNumber !== null ? String(player.jerseyNumber) : '',
+      });
+      setErr('');
+    }
+  }, [player]);
+
+  const submit = async (e) => {
+    e.preventDefault();
+    if (!f.name.trim()) return setErr('Enter the player name');
+    setBusy(true);
+    setErr('');
+    try {
+      await onSave({
+        name: f.name.trim(),
+        role: f.role,
+        jerseyNumber: f.jersey === '' ? null : Number(f.jersey),
+      });
+      onClose();
+    } catch (x) {
+      setErr(x.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Modal open={!!player} onClose={onClose} title={`Edit ${player?.kind === 'bowler' ? 'Bowler' : 'Batter'}`}>
+      <form onSubmit={submit} className="space-y-3 text-sm">
+        <ErrorBox message={err} />
+        <div>
+          <label className="label" htmlFor="edit-player-name">Player Name</label>
+          <input
+            id="edit-player-name"
+            className="input font-semibold"
+            maxLength={60}
+            value={f.name}
+            onChange={(e) => setF({ ...f, name: e.target.value })}
+            required
+          />
+        </div>
+        {!isOffline && (
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="label" htmlFor="edit-player-role">Role</label>
+              <DropdownSelect
+                id="edit-player-role"
+                value={f.role}
+                onChange={(v) => setF({ ...f, role: v })}
+                options={['Batsman', 'Bowler', 'All-rounder', 'Wicket Keeper']}
+              />
+            </div>
+            <div>
+              <label className="label" htmlFor="edit-player-jersey">Jersey # (optional)</label>
+              <input
+                id="edit-player-jersey"
+                className="input"
+                type="number"
+                min={0}
+                max={999}
+                value={f.jersey}
+                onChange={(e) => setF({ ...f, jersey: e.target.value })}
+              />
+            </div>
+          </div>
+        )}
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
+          {player?.isUnbowledSelection ? (
+            <button
+              type="button"
+              onClick={() => onChangeSelection?.(player.slotKey)}
+              className="btn btn-outline text-xs"
+            >
+              Choose Different {player.kind === 'bowler' ? 'Bowler' : 'Batter'}
+            </button>
+          ) : (
+            <span />
+          )}
+          <div className="flex gap-2 ml-auto">
+            <button type="button" className="btn btn-outline" onClick={onClose}>Cancel</button>
+            <button className="btn btn-green font-bold" disabled={busy}>
+              {busy ? 'Saving…' : 'Save Player'}
+            </button>
+          </div>
+        </div>
+      </form>
+    </Modal>
   );
 }
 

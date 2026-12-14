@@ -1,8 +1,9 @@
 import { useState } from 'react';
+import { Pencil } from 'lucide-react';
 
 export const teamOf = (view, id) => (view.match.homeTeam.id === id ? view.match.homeTeam : view.match.awayTeam);
 
-export function BatTable({ state, dark }) {
+export function BatTable({ state, dark, onEditPlayer }) {
   const th = dark ? 'text-slate-400' : 'text-slate-500';
   return (
     <div className="overflow-x-auto">
@@ -32,7 +33,21 @@ export function BatTable({ state, dark }) {
               ) : (
                 <>
                   <td className="py-1 pr-2">
-                    <span className="font-semibold">{b.name}{b.onStrike ? '*' : ''}</span>
+                    {onEditPlayer ? (
+                      <button
+                        type="button"
+                        onClick={() => onEditPlayer(b, 'batter')}
+                        className={`inline-flex items-center gap-1.5 font-semibold text-left rounded px-1 -mx-1 transition cursor-pointer ${
+                          dark ? 'hover:bg-white/10 text-white' : 'hover:bg-slate-100 text-slate-900'
+                        }`}
+                        title={`Edit ${b.name}`}
+                      >
+                        <span>{b.name}{b.onStrike ? '*' : ''}</span>
+                        <Pencil className={`h-3 w-3 shrink-0 ${dark ? 'text-pitch-300/80' : 'text-slate-400'}`} />
+                      </button>
+                    ) : (
+                      <span className="font-semibold">{b.name}{b.onStrike ? '*' : ''}</span>
+                    )}
                     {b.dismissalText && <span className={`block text-[11px] ${th}`}>{b.dismissalText}</span>}
                   </td>
                   <td className="px-1.5 sm:px-2 text-right font-bold">{b.runs}</td>
@@ -50,7 +65,7 @@ export function BatTable({ state, dark }) {
   );
 }
 
-export function BowlTable({ state, dark }) {
+export function BowlTable({ state, dark, onEditPlayer }) {
   const th = dark ? 'text-slate-400' : 'text-slate-500';
   if (!state.bowlingCard.length) return <p className={`py-1 text-xs ${th}`}>No overs bowled yet.</p>;
   return (
@@ -80,7 +95,23 @@ export function BowlTable({ state, dark }) {
                 </>
               ) : (
                 <>
-                  <td className="py-1 pr-2 font-semibold">{b.name}{state.bowler === b.id ? '*' : ''}</td>
+                  <td className="py-1 pr-2 font-semibold">
+                    {onEditPlayer ? (
+                      <button
+                        type="button"
+                        onClick={() => onEditPlayer(b, 'bowler')}
+                        className={`inline-flex items-center gap-1.5 font-semibold text-left rounded px-1 -mx-1 transition cursor-pointer ${
+                          dark ? 'hover:bg-white/10 text-white' : 'hover:bg-slate-100 text-slate-900'
+                        }`}
+                        title={`Edit ${b.name}`}
+                      >
+                        <span>{b.name}{state.bowler === b.id ? '*' : ''}</span>
+                        <Pencil className={`h-3 w-3 shrink-0 ${dark ? 'text-pitch-300/80' : 'text-slate-400'}`} />
+                      </button>
+                    ) : (
+                      <span>{b.name}{state.bowler === b.id ? '*' : ''}</span>
+                    )}
+                  </td>
                   <td className="px-1.5 sm:px-2 text-right">{b.overs}</td>
                   <td className="px-1.5 sm:px-2 text-right">{b.maidens}</td>
                   <td className="px-1.5 sm:px-2 text-right">{b.runs}</td>

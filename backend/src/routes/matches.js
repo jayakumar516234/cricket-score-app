@@ -1094,4 +1094,70 @@ router.post('/:id/players', wrap(async (req, res) => {
   res.status(201).json(await buildView(match, req.user));
 }));
 
+const updateMatchPlayerSchema = z.object({
+  name: z.string().trim().min(1, 'Enter the player name').max(60),
+  role: z.enum(PLAYER_ROLES).optional(),
+  jerseyNumber: z.coerce.number().int().min(0).max(999).nullable().optional(),
+});
+
+// Edit an active/squad player's details directly during a match (updates match.xi and Team roster if owned)
+router.patch('/:id/players/:playerId', wrap(async (req, res) => {
+  const match = await getMatch(req.params.id);
+  await requireManage(req.user, match);
+  if (match.status === 'completed' || match.status === 'abandoned') {
+    throw new HttpError(409, 'Players cannot be edited after the match has finished');
+  }
+  const { playerId } = req.params;
+  if (!mongoose.Types.ObjectId.isValid(playerId)) throw new HttpError(404, 'Player not found');
+  const body = parse(updateMatchPlayerSchema, req.body || {});
+
+  let side = null;
+  let idx = (match.xi?.home || []).findIndex((p) => sid(p.player) === playerId);
+  if (idx >= 0) {
+    side = 'home';
+  } else {
+    idx = (match.xi?.away || []).findIndex((p) => sid(p.player) === playerId);
+    if (idx >= 0) side = 'away';
+  }
+
+  let squadPlayerDoc = null;
+  if (!side) {
+    squadPlayerDoc = await Player.findOne({ _id: playerId, team: { $in: [match.homeTeam, match.awayTeam] } });
+    if (!squadPlayerDoc) throw new HttpError(404, 'Player not found in this match');
+    side = sid(squadPlayerDoc.team) === sid(match.homeTeam) ? 'home' : 'away';
+  }
+
+  const teamId = side === 'home' ? match.homeTeam : match.awayTeam;
+  const resolvedXI = await resolveMatchXI(match);
+  const sidePlayers = resolvedXI[side] || [];
+  if (sidePlayers.some((p) => sid(p.player) !== playerId && String(p.name || '').toLowerCase() === body.name.toLowerCase())) {
+    throw new HttpError(400, `There is already a player named ${body.name}`);
+  }
+
+  if (idx >= 0) {
+    const entry = match.xi[side][idx];
+    entry.name = body.name;
+    if (body.role !== undefined) entry.role = body.role;
+    if (body.jerseyNumber !== undefined) entry.jerseyNumber = body.jerseyNumber ?? undefined;
+  } else if (squadPlayerDoc) {
+    match.xi[side].push({
+      player: squadPlayerDoc._id,
+      name: body.name,
+      role: body.role || squadPlayerDoc.role,
+      jerseyNumber: body.jerseyNumber !== undefined ? (body.jerseyNumber ?? undefined) : squadPlayerDoc.jerseyNumber,
+    });
+  }
+  await match.save();
+
+  const teamDoc = await Team.findById(teamId);
+  if (teamDoc && canManageTeam(req.user, teamDoc)) {
+    const patch = { name: body.name };
+    if (body.role !== undefined) patch.role = body.role;
+    if (body.jerseyNumber !== undefined) patch.jerseyNumber = body.jerseyNumber ?? null;
+    await Player.findOneAndUpdate({ _id: playerId, team: teamDoc._id }, { $set: patch });
+  }
+
+  res.json(await buildView(match, req.user));
+}));
+
 export default router;
