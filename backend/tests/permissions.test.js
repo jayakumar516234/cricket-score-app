@@ -79,11 +79,16 @@ test('match list scope: team users see only created/played/organized matches wit
 test('subscription gating: everything is free when disabled; 3 tiers enforce adFree, monthly limits & tournament rights when enabled', () => {
   const plans = normalizeSubscriptionPlans(DEFAULT_SUBSCRIPTION_PLANS);
   assert.equal(plans.length, 3);
+  assert.equal(plans[0].key, 'free');
+  assert.equal(plans[0].enabled, true);
+  assert.equal(plans[0].isDefault, true);
   assert.equal(plans[0].monthlyMatchLimit, 15);
   assert.equal(plans[0].monthlyTournamentLimit, 1);
   assert.equal(plans[1].price, 29);
+  assert.equal(plans[1].enabled, false);
   assert.equal(plans[1].monthlyMatchLimit, 15);
   assert.equal(plans[2].price, 50);
+  assert.equal(plans[2].enabled, false);
   assert.equal(plans[2].unlimitedMatches, true);
   assert.equal(plans[2].unlimitedTournaments, true);
 
@@ -133,4 +138,54 @@ test('subscription gating: everything is free when disabled; 3 tiers enforce adF
   assert.equal(expiredUser.adFree, false);
   assert.equal(expiredUser.unlimitedMatches, false);
   assert.equal(expiredUser.monthlyMatchLimit, 15);
+});
+
+test('subscription plans: all 3 can toggle ON/OFF, free OFF retains basic limits, and extra custom plans work', () => {
+  const future = new Date(Date.now() + 86400000);
+  const customized = normalizeSubscriptionPlans([
+    { key: 'free', enabled: false },
+    { key: 'ad_free', enabled: true },
+    { key: 'tournament_pro', enabled: false },
+    {
+      key: 'vip_season',
+      name: 'VIP Season',
+      price: 149,
+      periodDays: 90,
+      enabled: true,
+      adFree: true,
+      allowTournaments: true,
+      unlimitedMatches: false,
+      monthlyMatchLimit: 40,
+      unlimitedTournaments: false,
+      monthlyTournamentLimit: 5,
+    },
+  ]);
+
+  assert.equal(customized.length, 4);
+  assert.equal(customized[0].enabled, false);
+  assert.equal(customized[0].isDefault, true);
+  assert.equal(customized[1].enabled, true);
+  assert.equal(customized[2].enabled, false);
+  assert.equal(customized[3].key, 'vip_season');
+  assert.equal(customized[3].isCustom, true);
+  assert.equal(customized[3].monthlyMatchLimit, 40);
+
+  // When Free plan card is turned OFF, unsubscribed users still fall back to Free basic limits
+  const fallbackUser = resolveUserSubscription(
+    { subscription: { status: 'free' } },
+    { subscriptionEnabled: true, subscriptionPlans: customized }
+  );
+  assert.equal(fallbackUser.monthlyMatchLimit, 15);
+  assert.equal(fallbackUser.monthlyTournamentLimit, 1);
+
+  // Subscribing to a custom extra plan enforces its configured perks and limits
+  const customSub = resolveUserSubscription(
+    { subscription: { status: 'active', planKey: 'vip_season', amount: 149, adFree: true, allowTournaments: true, expiresAt: future } },
+    { subscriptionEnabled: true, subscriptionPlans: customized }
+  );
+  assert.equal(customSub.isProActive, true);
+  assert.equal(customSub.planKey, 'vip_season');
+  assert.equal(customSub.planName, 'VIP Season');
+  assert.equal(customSub.monthlyMatchLimit, 40);
+  assert.equal(customSub.monthlyTournamentLimit, 5);
 });

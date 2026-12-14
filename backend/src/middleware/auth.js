@@ -108,12 +108,14 @@ export function resolveUserSubscription(u, features = {}) {
   const raw = u?.subscription || {};
   const expiresAt = raw.expiresAt ? new Date(raw.expiresAt) : null;
   const notExpired = !expiresAt || expiresAt.getTime() > Date.now();
+  const plans = Array.isArray(features?.subscriptionPlans) ? features.subscriptionPlans : [];
+  const defaultPlanCfg = plans.find((p) => p.isDefault) || plans.find((p) => p.key === 'free') || plans[0];
+  const fallbackKey = defaultPlanCfg?.key || 'free';
   const isPaidActive = raw.status === 'active' && raw.planKey && raw.planKey !== 'free' && notExpired;
   const effectiveStatus = raw.status === 'active' && !notExpired ? 'expired' : (raw.status || 'free');
-  const activeKey = isPaidActive ? raw.planKey : 'free';
+  const activeKey = isPaidActive ? raw.planKey : fallbackKey;
 
-  const plans = Array.isArray(features?.subscriptionPlans) ? features.subscriptionPlans : [];
-  const planCfg = plans.find((p) => p.key === activeKey);
+  const planCfg = plans.find((p) => p.key === activeKey) || defaultPlanCfg;
 
   const unlimitedMatches = planCfg ? Boolean(planCfg.unlimitedMatches) : activeKey === 'tournament_pro';
   const monthlyMatchLimit = unlimitedMatches ? null : Number(planCfg?.monthlyMatchLimit ?? 15);

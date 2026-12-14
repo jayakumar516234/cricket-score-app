@@ -22,7 +22,7 @@ const userSchema = new mongoose.Schema(
     tournamentId: { type: mongoose.Schema.Types.ObjectId, ref: 'Tournament', index: true, sparse: true }, // tournament scorers
     subscription: {
       status: { type: String, enum: ['free', 'active', 'expired', 'cancelled'], default: 'free' },
-      planKey: { type: String, enum: ['free', 'ad_free', 'tournament_pro'], default: 'free' },
+      planKey: { type: String, trim: true, maxlength: 60, default: 'free' },
       planName: { type: String, default: 'Free Plan' },
       amount: { type: Number, default: 0 },
       currency: { type: String, default: 'INR' },

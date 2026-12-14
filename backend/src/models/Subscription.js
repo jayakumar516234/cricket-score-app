@@ -8,7 +8,7 @@ const subscriptionSchema = new mongoose.Schema(
     teamCode: { type: String, trim: true, default: '' },
     userName: { type: String, trim: true, default: '' },
     username: { type: String, trim: true, default: '' },
-    planKey: { type: String, enum: ['free', 'ad_free', 'tournament_pro'], required: true, index: true },
+    planKey: { type: String, required: true, trim: true, maxlength: 60, index: true },
     planName: { type: String, required: true, trim: true, maxlength: 80 },
     amount: { type: Number, required: true, min: 0 },
     currency: { type: String, default: 'INR', maxlength: 10 },

@@ -15,6 +15,7 @@ import {
   ArrowLeft,
   XCircle,
   Sparkles,
+  Trash2,
 } from 'lucide-react';
 import { api, qs } from '../api.js';
 import { useAuth } from '../context/AuthContext.jsx';
@@ -136,6 +137,55 @@ export default function SuperAdminSubscriptions() {
     setEditPlansOpen(true);
   };
 
+  const togglePlanEnabled = async (planKey) => {
+    if (!features || savingConfig) return;
+    const currentPlans = Array.isArray(features.subscriptionPlans) ? features.subscriptionPlans : [];
+    const target = currentPlans.find((p) => p.key === planKey);
+    if (!target) return;
+
+    const nextPlans = currentPlans.map((p) => (p.key === planKey ? { ...p, enabled: !p.enabled } : p));
+    setSavingConfig(true);
+    setActionError('');
+    try {
+      const res = await api('/config/features', {
+        method: 'PUT',
+        body: { subscriptionPlans: nextPlans },
+      });
+      setFeatures(res.features);
+      invalidateCache(['/config/features/public', '/tournaments', '/subscriptions/me']);
+      if (reloadMenuConfig) await reloadMenuConfig();
+      notify(`${target.name} plan turned ${!target.enabled ? 'ON' : 'OFF'}.`);
+    } catch (err) {
+      setActionError(err.message || 'Failed to update plan status');
+    } finally {
+      setSavingConfig(false);
+    }
+  };
+
+  const addExtraPlanDraft = () => {
+    if (planDrafts.length >= 15) return;
+    const suffix = Date.now().toString(36).slice(-4);
+    setPlanDrafts((prev) => [
+      ...prev,
+      {
+        key: `custom_${suffix}_${prev.length + 1}`,
+        name: `Custom Plan ${prev.length - 2}`,
+        price: 99,
+        periodDays: 30,
+        enabled: true,
+        isDefault: false,
+        isCustom: true,
+        adFree: true,
+        allowTournaments: true,
+        unlimitedMatches: false,
+        monthlyMatchLimit: 30,
+        unlimitedTournaments: false,
+        monthlyTournamentLimit: 2,
+        description: 'Custom matches, tournaments & ad-free benefits',
+      },
+    ]);
+  };
+
   const handleSavePlans = async (e) => {
     e.preventDefault();
     setSavingConfig(true);
@@ -164,10 +214,14 @@ export default function SuperAdminSubscriptions() {
   const openAssignModal = async () => {
     setActionError('');
     setAssignOpen(true);
-    setAssignPlanKey('tournament_pro');
-    const proPlan = features?.subscriptionPlans?.find((p) => p.key === 'tournament_pro');
-    setAssignAmount(String(proPlan?.price ?? 50));
-    setAssignDays(String(proPlan?.periodDays ?? 30));
+    const availablePlans = features?.subscriptionPlans || [];
+    const preferred =
+      availablePlans.find((p) => p.enabled && p.key !== 'free') ||
+      availablePlans.find((p) => p.key === 'tournament_pro') ||
+      availablePlans[0];
+    setAssignPlanKey(preferred?.key || 'free');
+    setAssignAmount(String(preferred?.price ?? 50));
+    setAssignDays(String(preferred?.periodDays ?? 30));
     setAssignNotes('');
     try {
       const res = await api('/subscriptions/admin/candidates');
@@ -333,21 +387,48 @@ export default function SuperAdminSubscriptions() {
           </button>
         </div>
 
-        {/* 3 Plan Quick Summary Cards */}
+        {/* Plan Quick Summary Cards (All 3 Defaults + Extra Plans, 1-Click ON/OFF) */}
         {plans.length > 0 && (
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-2 border-t border-white/10">
             {plans.map((p) => (
-              <div key={p.key} className="rounded-xl bg-white/5 border border-white/10 p-3 space-y-1">
+              <div
+                key={p.key}
+                className={`rounded-xl border p-3 space-y-1.5 transition ${
+                  p.enabled ? 'bg-white/10 border-emerald-400/40' : 'bg-white/5 border-white/10 opacity-80'
+                }`}
+              >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-black text-white">{p.name}</span>
-                  <span className="rounded-full bg-amber-400/20 text-amber-200 px-2 py-0.5 text-[11px] font-black">
-                    ₹{p.price}
-                  </span>
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <span className="text-xs font-black text-white truncate">{p.name}</span>
+                    {p.isDefault && (
+                      <span className="rounded-full bg-emerald-500/25 border border-emerald-400/40 px-1.5 py-0.5 text-[9px] font-black text-emerald-200 uppercase shrink-0">
+                        Default
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <span className="rounded-full bg-amber-400/20 text-amber-200 px-2 py-0.5 text-[11px] font-black">
+                      ₹{p.price}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={savingConfig}
+                      onClick={() => togglePlanEnabled(p.key)}
+                      title={p.enabled ? `Turn OFF ${p.name}` : `Turn ON ${p.name}`}
+                      className={`rounded-full px-2 py-0.5 text-[10px] font-black transition cursor-pointer ${
+                        p.enabled
+                          ? 'bg-emerald-500 text-white hover:bg-emerald-600'
+                          : 'bg-slate-700 text-slate-300 hover:bg-slate-600'
+                      }`}
+                    >
+                      {p.enabled ? 'ON' : 'OFF'}
+                    </button>
+                  </div>
                 </div>
                 <p className="text-[10.5px] text-slate-300">{p.description}</p>
-                <div className="flex flex-wrap items-center gap-1.5 pt-1 text-[10px] font-bold">
+                <div className="flex flex-wrap items-center gap-1.5 pt-0.5 text-[10px] font-bold">
                   <span className={p.enabled ? 'text-emerald-300' : 'text-rose-300'}>
-                    {p.enabled ? '● Enabled' : '○ Disabled'}
+                    {p.enabled ? '● ON (Visible)' : '○ OFF (Hidden)'}
                   </span>
                   <span className="text-slate-400">
                     · {p.unlimitedMatches ? 'Unlimited' : `${p.monthlyMatchLimit ?? 15}`} matches/mo
@@ -411,8 +492,7 @@ export default function SuperAdminSubscriptions() {
             onChange={(v) => { setPlanFilter(v); setPage(1); }}
             options={[
               { value: '', label: 'All Plans' },
-              { value: 'ad_free', label: plans.find((p) => p.key === 'ad_free')?.name || 'Ad-Free' },
-              { value: 'tournament_pro', label: plans.find((p) => p.key === 'tournament_pro')?.name || 'All Access' },
+              ...plans.map((p) => ({ value: p.key, label: `${p.name} (₹${p.price})` })),
             ]}
             buttonClassName="text-xs font-semibold"
           />
@@ -523,13 +603,54 @@ export default function SuperAdminSubscriptions() {
             </div>
           </div>
 
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-black text-slate-700">
+              Subscription Plans ({planDrafts.length})
+            </span>
+            {planDrafts.length < 15 && (
+              <button
+                type="button"
+                onClick={addExtraPlanDraft}
+                className="btn btn-outline !py-1.5 !px-2.5 text-[11px] font-bold"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                <span>Add Extra Plan</span>
+              </button>
+            )}
+          </div>
+
           <div className="space-y-3">
-            {planDrafts.map((plan, idx) => (
+            {planDrafts.map((plan, idx) => {
+              const isCore = plan.key === 'free' || plan.key === 'ad_free' || plan.key === 'tournament_pro';
+              return (
               <div key={plan.key} className="rounded-xl border border-slate-200 p-3 space-y-2.5 bg-white">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className={`badge border text-[11px] font-black ${PLAN_BADGES[plan.key]}`}>
-                    {plan.key === 'free' ? '1. Free Tier' : plan.key === 'ad_free' ? '2. Ad-Free Tier' : '3. All Access Tier'}
-                  </span>
+                  <div className="flex items-center gap-2">
+                    <span className={`badge border text-[11px] font-black ${PLAN_BADGES[plan.key] || 'bg-purple-100 text-purple-800 border-purple-200'}`}>
+                      {plan.key === 'free'
+                        ? '1. Free Tier'
+                        : plan.key === 'ad_free'
+                        ? '2. Ad-Free Tier'
+                        : plan.key === 'tournament_pro'
+                        ? '3. All Access Tier'
+                        : `${idx + 1}. Extra Plan`}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPlanDrafts((prev) =>
+                          prev.map((p, i) => ({ ...p, isDefault: i === idx }))
+                        );
+                      }}
+                      className={`rounded-full px-2 py-0.5 text-[10px] font-black border transition cursor-pointer ${
+                        plan.isDefault
+                          ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                          : 'bg-slate-50 text-slate-500 border-slate-200 hover:bg-slate-100'
+                      }`}
+                    >
+                      {plan.isDefault ? '★ Default Plan' : 'Set Default'}
+                    </button>
+                  </div>
                   <div className="flex flex-wrap items-center gap-3">
                     <label className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-700 cursor-pointer">
                       <input
@@ -557,20 +678,30 @@ export default function SuperAdminSubscriptions() {
                       />
                       <span>Tournaments</span>
                     </label>
-                    {plan.key !== 'free' && (
-                      <label className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-700 cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={plan.enabled}
-                          onChange={(e) => {
-                            const next = [...planDrafts];
-                            next[idx] = { ...next[idx], enabled: e.target.checked };
-                            setPlanDrafts(next);
-                          }}
-                          className="rounded border-slate-300"
-                        />
-                        <span>Enabled</span>
-                      </label>
+                    <label className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-700 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(plan.enabled)}
+                        onChange={(e) => {
+                          const next = [...planDrafts];
+                          next[idx] = { ...next[idx], enabled: e.target.checked };
+                          setPlanDrafts(next);
+                        }}
+                        className="rounded border-slate-300"
+                      />
+                      <span>ON / Enabled</span>
+                    </label>
+                    {!isCore && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPlanDrafts((prev) => prev.filter((_, i) => i !== idx));
+                        }}
+                        className="text-rose-600 hover:text-rose-700 p-1 rounded hover:bg-rose-50"
+                        title="Remove extra plan"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
                     )}
                   </div>
                 </div>
@@ -704,7 +835,8 @@ export default function SuperAdminSubscriptions() {
                   />
                 </div>
               </div>
-            ))}
+              );
+            })}
           </div>
 
           <div className="flex justify-end gap-2 pt-2 border-t">
@@ -786,11 +918,10 @@ export default function SuperAdminSubscriptions() {
                   setAssignDays(String(p.periodDays));
                 }
               }}
-              options={[
-                { value: 'ad_free', label: `Ad-Free Plan (₹${plans.find((p) => p.key === 'ad_free')?.price ?? 29})` },
-                { value: 'tournament_pro', label: `Tournament Pro (₹${plans.find((p) => p.key === 'tournament_pro')?.price ?? 50})` },
-                { value: 'free', label: 'Reset to Free Plan (₹0)' },
-              ]}
+              options={plans.map((p) => ({
+                value: p.key,
+                label: `${p.name} (₹${p.price})${p.enabled ? '' : ' [OFF]'}`,
+              }))}
             />
           </div>
 

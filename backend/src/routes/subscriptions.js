@@ -15,14 +15,14 @@ import { audit } from '../utils/audit.js';
 const router = Router();
 
 const subscribeSchema = z.object({
-  planKey: z.enum(['free', 'ad_free', 'tournament_pro']),
+  planKey: z.string().trim().min(1).max(60),
   notes: z.string().trim().max(200).optional().default(''),
 });
 
 const adminAssignSchema = z.object({
   userId: z.string().regex(/^[a-f\d]{24}$/i, 'Invalid user ID').optional(),
   teamId: z.string().regex(/^[a-f\d]{24}$/i, 'Invalid team ID').optional(),
-  planKey: z.enum(['free', 'ad_free', 'tournament_pro']),
+  planKey: z.string().trim().min(1).max(60),
   amount: z.coerce.number().min(0).max(100000).optional(),
   periodDays: z.coerce.number().int().min(1).max(3650).optional(),
   notes: z.string().trim().max(300).optional().default(''),
@@ -205,7 +205,7 @@ router.post('/subscribe', requireAuth, wrap(async (req, res) => {
 
   const { planKey, notes } = parse(subscribeSchema, req.body);
   const plan = (features.subscriptionPlans || []).find((p) => p.key === planKey);
-  if (!plan || (!plan.enabled && planKey !== 'free')) {
+  if (!plan || !plan.enabled) {
     throw new HttpError(400, 'Selected subscription plan is not currently available');
   }
 
@@ -246,8 +246,8 @@ router.post('/subscribe', requireAuth, wrap(async (req, res) => {
 router.get('/admin/list', requireAuth, requireRole('superadmin'), wrap(async (req, res) => {
   const { page, limit, skip } = pageParams(req.query);
   const filter = {};
-  if (['free', 'ad_free', 'tournament_pro'].includes(req.query.planKey)) {
-    filter.planKey = req.query.planKey;
+  if (typeof req.query.planKey === 'string' && req.query.planKey.trim()) {
+    filter.planKey = req.query.planKey.trim().slice(0, 60);
   }
   if (['active', 'expired', 'cancelled'].includes(req.query.status)) {
     filter.status = req.query.status;

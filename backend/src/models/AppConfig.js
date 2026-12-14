@@ -31,6 +31,8 @@ export const DEFAULT_SUBSCRIPTION_PLANS = [
     price: 0,
     periodDays: 30,
     enabled: true,
+    isDefault: true,
+    isCustom: false,
     adFree: false,
     allowTournaments: true,
     unlimitedMatches: false,
@@ -44,7 +46,9 @@ export const DEFAULT_SUBSCRIPTION_PLANS = [
     name: 'Ad-Free',
     price: 29,
     periodDays: 30,
-    enabled: true,
+    enabled: false,
+    isDefault: false,
+    isCustom: false,
     adFree: true,
     allowTournaments: true,
     unlimitedMatches: false,
@@ -58,7 +62,9 @@ export const DEFAULT_SUBSCRIPTION_PLANS = [
     name: 'All Access',
     price: 50,
     periodDays: 30,
-    enabled: true,
+    enabled: false,
+    isDefault: false,
+    isCustom: false,
     adFree: true,
     allowTournaments: true,
     unlimitedMatches: true,
@@ -69,41 +75,105 @@ export const DEFAULT_SUBSCRIPTION_PLANS = [
   },
 ];
 
+const CORE_PLAN_KEYS = new Set(DEFAULT_SUBSCRIPTION_PLANS.map((p) => p.key));
+
+function normalizePlanEntry(incoming = {}, def = {}, fallbackKey = 'custom_plan', isCustom = false) {
+  const parsedPrice = Number(incoming.price);
+  const parsedDays = Number(incoming.periodDays);
+  const parsedMatchLimit = Number(incoming.monthlyMatchLimit);
+  const parsedTrnLimit = Number(incoming.monthlyTournamentLimit);
+  const unlimitedMatches = typeof incoming.unlimitedMatches === 'boolean' ? incoming.unlimitedMatches : Boolean(def.unlimitedMatches);
+  const unlimitedTournaments = typeof incoming.unlimitedTournaments === 'boolean' ? incoming.unlimitedTournaments : Boolean(def.unlimitedTournaments);
+  const key = def.key || fallbackKey;
+
+  return {
+    key,
+    name: typeof incoming.name === 'string' && incoming.name.trim() ? incoming.name.trim().slice(0, 80) : (def.name || 'Custom Plan'),
+    price: Number.isFinite(parsedPrice) && parsedPrice >= 0 ? Math.min(100000, Math.round(parsedPrice)) : (def.price ?? 0),
+    periodDays: Number.isFinite(parsedDays) && parsedDays >= 1 ? Math.min(3650, Math.round(parsedDays)) : (def.periodDays ?? 30),
+    enabled: typeof incoming.enabled === 'boolean' ? incoming.enabled : Boolean(def.enabled),
+    isDefault: Boolean(incoming.isDefault ?? def.isDefault),
+    isCustom: Boolean(isCustom),
+    adFree: typeof incoming.adFree === 'boolean' ? incoming.adFree : Boolean(def.adFree),
+    allowTournaments: typeof incoming.allowTournaments === 'boolean' ? incoming.allowTournaments : (def.allowTournaments !== false),
+    unlimitedMatches,
+    monthlyMatchLimit: unlimitedMatches
+      ? 0
+      : (Number.isFinite(parsedMatchLimit) && parsedMatchLimit >= 0 ? Math.min(1000, Math.round(parsedMatchLimit)) : (def.monthlyMatchLimit ?? 15)),
+    unlimitedTournaments,
+    monthlyTournamentLimit: unlimitedTournaments
+      ? 0
+      : (Number.isFinite(parsedTrnLimit) && parsedTrnLimit >= 0 ? Math.min(100, Math.round(parsedTrnLimit)) : (def.monthlyTournamentLimit ?? 1)),
+    description: typeof incoming.description === 'string' && incoming.description.trim()
+      ? incoming.description.trim().slice(0, 200)
+      : (def.description || ''),
+  };
+}
+
 export function normalizeSubscriptionPlans(rawPlans) {
+  const incomingList = Array.isArray(rawPlans) ? rawPlans : [];
   const byKey = new Map(
-    (Array.isArray(rawPlans) ? rawPlans : [])
+    incomingList
       .filter((p) => p && typeof p.key === 'string')
       .map((p) => [p.key, p])
   );
-  return DEFAULT_SUBSCRIPTION_PLANS.map((def) => {
-    const incoming = byKey.get(def.key) || {};
-    const parsedPrice = Number(incoming.price);
-    const parsedDays = Number(incoming.periodDays);
-    const parsedMatchLimit = Number(incoming.monthlyMatchLimit);
-    const parsedTrnLimit = Number(incoming.monthlyTournamentLimit);
-    const unlimitedMatches = typeof incoming.unlimitedMatches === 'boolean' ? incoming.unlimitedMatches : def.unlimitedMatches;
-    const unlimitedTournaments = typeof incoming.unlimitedTournaments === 'boolean' ? incoming.unlimitedTournaments : def.unlimitedTournaments;
-    return {
-      key: def.key,
-      name: typeof incoming.name === 'string' && incoming.name.trim() ? incoming.name.trim().slice(0, 80) : def.name,
-      price: Number.isFinite(parsedPrice) && parsedPrice >= 0 ? Math.min(100000, Math.round(parsedPrice)) : def.price,
-      periodDays: Number.isFinite(parsedDays) && parsedDays >= 1 ? Math.min(3650, Math.round(parsedDays)) : def.periodDays,
-      enabled: typeof incoming.enabled === 'boolean' ? incoming.enabled : def.enabled,
-      adFree: def.key === 'free' ? (typeof incoming.adFree === 'boolean' ? incoming.adFree : false) : (typeof incoming.adFree === 'boolean' ? incoming.adFree : def.adFree),
-      allowTournaments: typeof incoming.allowTournaments === 'boolean' ? incoming.allowTournaments : def.allowTournaments,
-      unlimitedMatches,
-      monthlyMatchLimit: unlimitedMatches
-        ? 0
-        : (Number.isFinite(parsedMatchLimit) && parsedMatchLimit >= 0 ? Math.min(1000, Math.round(parsedMatchLimit)) : def.monthlyMatchLimit),
-      unlimitedTournaments,
-      monthlyTournamentLimit: unlimitedTournaments
-        ? 0
-        : (Number.isFinite(parsedTrnLimit) && parsedTrnLimit >= 0 ? Math.min(100, Math.round(parsedTrnLimit)) : def.monthlyTournamentLimit),
-      description: typeof incoming.description === 'string' && incoming.description.trim()
-        ? incoming.description.trim().slice(0, 200)
-        : def.description,
-    };
-  });
+
+  const normalizedCore = DEFAULT_SUBSCRIPTION_PLANS.map((def) =>
+    normalizePlanEntry(byKey.get(def.key) || {}, def, def.key, false)
+  );
+
+  const seenKeys = new Set(CORE_PLAN_KEYS);
+  const normalizedCustom = [];
+  for (let i = 0; i < incomingList.length && normalizedCore.length + normalizedCustom.length < 15; i++) {
+    const item = incomingList[i];
+    if (!item || typeof item !== 'object') continue;
+    const rawKey = typeof item.key === 'string' ? item.key.trim() : '';
+    if (CORE_PLAN_KEYS.has(rawKey)) continue;
+
+    let safeKey = rawKey
+      .toLowerCase()
+      .replace(/[^a-z0-9_]+/g, '_')
+      .replace(/^_+|_+$/g, '')
+      .slice(0, 40);
+    if (!safeKey || seenKeys.has(safeKey)) {
+      safeKey = `custom_${i + 1}`;
+      let suffix = 1;
+      while (seenKeys.has(safeKey)) {
+        safeKey = `custom_${i + 1}_${suffix++}`;
+      }
+    }
+    seenKeys.add(safeKey);
+    normalizedCustom.push(
+      normalizePlanEntry(
+        item,
+        {
+          name: 'Custom Plan',
+          price: 99,
+          periodDays: 30,
+          enabled: true,
+          isDefault: false,
+          adFree: true,
+          allowTournaments: true,
+          unlimitedMatches: false,
+          monthlyMatchLimit: 30,
+          unlimitedTournaments: false,
+          monthlyTournamentLimit: 2,
+          description: 'Custom subscription plan',
+        },
+        safeKey,
+        true
+      )
+    );
+  }
+
+  const combined = [...normalizedCore, ...normalizedCustom];
+  // Ensure exactly one default plan (prefer explicit incoming selection, fallback to 'free')
+  const defaultIdx = combined.findIndex((p) => p.isDefault);
+  const targetDefaultIdx = defaultIdx >= 0 ? defaultIdx : 0;
+  return combined.map((p, idx) => ({
+    ...p,
+    isDefault: idx === targetDefaultIdx,
+  }));
 }
 
 // Default global feature flags controlled by Super Admin

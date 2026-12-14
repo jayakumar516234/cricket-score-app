@@ -135,7 +135,7 @@ router.put('/features', requireAuth, requireRole('superadmin'), wrap(async (req,
   const nextPlans = subscriptionPlans !== undefined
     ? normalizeSubscriptionPlans(subscriptionPlans)
     : normalizeSubscriptionPlans(current.subscriptionPlans);
-  const primaryPaidPlan = nextPlans.find((p) => p.key === 'tournament_pro') || nextPlans[2] || nextPlans[1];
+  const primaryPaidPlan = nextPlans.find((p) => p.enabled && p.key !== 'free') || nextPlans.find((p) => p.key === 'tournament_pro') || nextPlans[2] || nextPlans[1];
   const parsedFreeLimit = Number(subscriptionFreeTournamentLimit);
   const nextFreeLimit = Number.isFinite(parsedFreeLimit) && parsedFreeLimit >= 0
     ? Math.min(10, Math.round(parsedFreeLimit))
