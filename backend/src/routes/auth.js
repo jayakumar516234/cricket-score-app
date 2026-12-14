@@ -191,7 +191,7 @@ router.put('/preferences', requireAuth, wrap(async (req, res) => {
   const data = parse(updatePrefsSchema, req.body);
   const features = await getFeatureFlags();
   if (!features.allowUserPlayingXiSetting && req.user.role !== 'superadmin') {
-    throw new HttpError(403, 'Playing XI mode setting is controlled by Super Admin');
+    throw new HttpError(403, 'Playing XI mode cannot be changed at the moment');
   }
   const user = await User.findById(req.user._id);
   if (!user) throw new HttpError(404, 'User not found');

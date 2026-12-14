@@ -621,9 +621,7 @@ export default function Matches() {
         busy={busy}
         onCancel={() => setDel(null)}
         onConfirm={doDelete}
-        message={`This permanently deletes "${del?.name}" including every ball scored. ${
-          del?.status === 'completed' ? 'Only the Super Admin can delete completed matches.' : ''
-        }`}
+        message={`This permanently deletes "${del?.name}" including every ball scored.`}
       />
 
       <SubscriptionPlanCard

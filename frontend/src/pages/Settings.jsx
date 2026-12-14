@@ -430,9 +430,9 @@ export default function Settings() {
                   <span className="text-[10px] text-slate-400">
                     {liveUpdatesEnabled
                       ? syncInterval === 1
-                        ? 'ON: Updates live DB ball-by-ball (every 1 ball)'
-                        : `ON: Buffers locally & updates live DB every ${syncInterval} balls`
-                      : 'OFF: Stores balls locally until innings/match finishes, then saves to DB'}
+                        ? 'Live ball-by-ball updates'
+                        : `Live updates every ${syncInterval} balls`
+                      : 'Scores save automatically after the match'}
                   </span>
                 </div>
               </div>

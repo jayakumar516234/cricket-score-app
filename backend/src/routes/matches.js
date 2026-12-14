@@ -683,7 +683,7 @@ router.put('/:id', wrap(async (req, res) => {
   const match = await getMatch(req.params.id);
   await requireManage(req.user, match);
   if (match.status === 'completed' && req.user.role !== 'superadmin') {
-    throw new HttpError(403, 'Completed matches can only be changed by the Super Admin');
+    throw new HttpError(403, 'Completed matches cannot be edited');
   }
   const d = parse(updateSchema, req.body);
   const before = { name: match.name, venue: match.venue, date: match.date, status: match.status, overs: match.overs, format: match.format };
@@ -728,7 +728,7 @@ router.delete('/:id', wrap(async (req, res) => {
   const match = await getMatch(req.params.id);
   await requireManage(req.user, match);
   if (match.status === 'completed' && req.user.role !== 'superadmin') {
-    throw new HttpError(403, 'Completed matches can only be deleted by the Super Admin');
+    throw new HttpError(403, 'Completed matches cannot be deleted');
   }
   await Promise.all([
     Delivery.deleteMany({ match: match._id }),
@@ -1037,6 +1037,61 @@ router.post('/:id/reopen', requireRole('superadmin'), wrap(async (req, res) => {
   await Scorecard.deleteOne({ match: match._id });
   await audit(req.user, 'match.reopen', 'Match', match._id, { reason, previousResult: previous });
   res.json(await buildView(match, req.user));
+}));
+
+const addMatchPlayerSchema = z.object({
+  side: z.enum(['home', 'away']),
+  name: z.string().trim().min(1, 'Enter the player name').max(60),
+  role: z.enum(PLAYER_ROLES).optional().default('Batsman'),
+  jerseyNumber: z.coerce.number().int().min(0).max(999).nullable().optional(),
+});
+
+// Add a player directly inside a live match (primarily for Open Squad mode)
+router.post('/:id/players', wrap(async (req, res) => {
+  const match = await getMatch(req.params.id);
+  await requireManage(req.user, match);
+  if (match.status !== 'live') throw new HttpError(409, 'Players can only be added while the match is live');
+  if (match.fixedXI !== false) {
+    throw new HttpError(400, 'Squad cannot be changed mid-match in Fixed 11 mode');
+  }
+  const body = parse(addMatchPlayerSchema, req.body || {});
+  const list = match.xi?.[body.side] || [];
+  if (list.length >= 30) throw new HttpError(400, 'Maximum 30 players reached for this team');
+  if (list.some((p) => String(p.name || '').toLowerCase() === body.name.toLowerCase())) {
+    throw new HttpError(400, `There is already a player named ${body.name}`);
+  }
+
+  const teamId = body.side === 'home' ? match.homeTeam : match.awayTeam;
+  const teamDoc = await Team.findById(teamId);
+  let playerEntry = {
+    player: new mongoose.Types.ObjectId(),
+    name: body.name,
+    role: body.role,
+    jerseyNumber: body.jerseyNumber ?? undefined,
+    guest: true,
+  };
+
+  if (teamDoc && canManageTeam(req.user, teamDoc) && !teamDoc.isGuest && !teamDoc.isOpponent) {
+    const existingCount = await Player.countDocuments({ team: teamDoc._id });
+    if (existingCount < MAX_SQUAD) {
+      const created = await Player.create({
+        team: teamDoc._id,
+        name: body.name,
+        role: body.role,
+        jerseyNumber: body.jerseyNumber ?? undefined,
+      });
+      playerEntry = {
+        player: created._id,
+        name: created.name,
+        role: created.role,
+        jerseyNumber: created.jerseyNumber ?? undefined,
+      };
+    }
+  }
+
+  match.xi[body.side].push(playerEntry);
+  await match.save();
+  res.status(201).json(await buildView(match, req.user));
 }));
 
 export default router;

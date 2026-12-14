@@ -200,7 +200,7 @@ router.post('/subscribe', requireAuth, wrap(async (req, res) => {
     throw new HttpError(400, 'Subscription mode is currently OFF — all features are free for everyone');
   }
   if (features.subscriptionMode === 'admin_only' && req.user.role !== 'superadmin') {
-    throw new HttpError(403, 'Subscriptions are currently activated by Super Admin only');
+    throw new HttpError(403, 'Please contact support to activate your subscription plan');
   }
 
   const { planKey, notes } = parse(subscribeSchema, req.body);

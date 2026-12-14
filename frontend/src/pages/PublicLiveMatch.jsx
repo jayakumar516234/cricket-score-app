@@ -95,7 +95,7 @@ export default function PublicLiveMatch() {
             <Radio className="h-6 w-6 mx-auto text-amber-600 animate-pulse" />
             <p className="font-bold text-sm">Live Score Broadcast Paused</p>
             <p className="text-xs text-amber-800">
-              Live match broadcasting has been temporarily paused by administrator. Scores will refresh once the match is finalized.
+              Live score updates are paused. Final scores will appear after the match.
             </p>
           </div>
         )}

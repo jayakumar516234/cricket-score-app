@@ -512,7 +512,7 @@ export default function Teams() {
               </div>
               <div>
                 <h2 className="text-xs sm:text-sm font-black text-slate-900 leading-tight">
-                  Online Server Teams
+                  Registered Teams
                 </h2>
                 <p className="text-[10px] text-slate-500">
                   Clubs and registered squads

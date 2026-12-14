@@ -420,6 +420,13 @@ export default function CreateMatch() {
         const savedAwayId = res?.match?.awayTeam?.id || (isGuest ? 'guest' : f.awayTeam);
         localStorage.setItem(`cricket_last_opponent_${f.homeTeam}`, savedAwayId);
       } catch {}
+      // In default Open Squad mode, skip the 15-player picker screen and enter the live match directly
+      if (res?.match?.id && res?.match?.status === 'scheduled' && res?.match?.fixedXI === false) {
+        await api(`/matches/${res.match.id}/start`, {
+          method: 'POST',
+          body: { fixedXI: false, home: { playerIds: [], guests: [] }, away: { playerIds: [], guests: [] } },
+        }).catch(() => null);
+      }
       nav(`/matches/${res.match.id}`);
     } catch (err) {
       setFormError(err.message || 'Failed to create match');

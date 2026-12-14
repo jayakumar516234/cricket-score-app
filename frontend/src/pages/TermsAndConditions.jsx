@@ -97,7 +97,6 @@ export default function TermsAndConditions() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  <tr><td className="p-2 font-medium">Super Admin</td><td className="p-2">Full control — users, teams, matches, tournaments, settings</td></tr>
                   <tr><td className="p-2 font-medium">Admin</td><td className="p-2">Manage teams, matches, tournaments within their scope</td></tr>
                   <tr><td className="p-2 font-medium">Team Admin</td><td className="p-2">Manage own team, create and manage matches</td></tr>
                   <tr><td className="p-2 font-medium">Scorer</td><td className="p-2">Record ball-by-ball scores for assigned matches</td></tr>
@@ -107,7 +106,7 @@ export default function TermsAndConditions() {
               </table>
             </div>
             <p className="text-xs text-slate-500">
-              Role assignments are managed by Super Admins and Admins. Requesting a role upgrade
+              Role assignments are managed by support administrators. Requesting a role upgrade
               can be done via the Support / Feedback section.
             </p>
           </Section>
@@ -145,7 +144,7 @@ export default function TermsAndConditions() {
 
           <Section title="7. Tournaments & Team Code Invitations">
             <ul className="list-disc pl-4 space-y-1">
-              <li>Tournaments can be created by Admins and Super Admins</li>
+              <li>Tournaments can be created by eligible teams and organizers</li>
               <li><strong>Team Code Verification:</strong> Tournament creators can invite teams using the team's unique team code. Upon entering the code, the team admin receives an in-app notification to review and confirm their participation spot</li>
               <li>Tournament brackets are auto-generated based on the number of participating teams</li>
               <li>Tournament data (results, brackets, schedules, standings) is visible to all registered users</li>
@@ -154,8 +153,8 @@ export default function TermsAndConditions() {
             </ul>
           </Section>
 
-          <Section title="8. Administrator Rights">
-            <p>Super Admins and Admins have the right to:</p>
+          <Section title="8. Moderation & Support Rights">
+            <p>App administrators have the right to:</p>
             <ul className="list-disc pl-4 space-y-1">
               <li>Create, edit, or delete any team, match, player, or user account</li>
               <li>Disable or permanently remove accounts that violate these Terms</li>

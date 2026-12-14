@@ -57,7 +57,7 @@ function DashboardSkeleton({ isAdmin }) {
               <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-400 opacity-75" />
               <span className="relative inline-flex rounded-full h-2 w-2 bg-amber-500" />
             </span>
-            <span className="font-semibold text-amber-200">Connecting to server & loading stats...</span>
+            <span className="font-semibold text-amber-200">Loading dashboard...</span>
           </div>
           <span className="text-[10px] text-amber-400 font-mono hidden sm:inline">Auto-retrying</span>
         </div>

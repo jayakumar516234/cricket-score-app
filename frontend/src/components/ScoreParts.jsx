@@ -20,15 +20,28 @@ export function BatTable({ state, dark }) {
         <tbody>
           {state.battingCard.map((b) => (
             <tr key={b.id} className={dark ? 'border-t border-white/10' : 'border-t border-slate-100'}>
-              <td className="py-1 pr-2">
-                <span className="font-semibold">{b.name}{b.onStrike ? '*' : ''}</span>
-                {b.dismissalText && <span className={`block text-[11px] ${th}`}>{b.dismissalText}</span>}
-              </td>
-              <td className="px-1.5 sm:px-2 text-right font-bold">{b.runs}</td>
-              <td className="px-1.5 sm:px-2 text-right">{b.balls}</td>
-              <td className="px-1.5 sm:px-2 text-right">{b.fours}</td>
-              <td className="px-1.5 sm:px-2 text-right">{b.sixes}</td>
-              <td className="pl-1.5 sm:pl-2 text-right">{b.strikeRate.toFixed(1)}</td>
+              {b.isPlaceholder ? (
+                <>
+                  <td className={`py-1 pr-2 font-semibold ${th}`}>-</td>
+                  <td className={`px-1.5 sm:px-2 text-right font-bold ${th}`}>-</td>
+                  <td className={`px-1.5 sm:px-2 text-right ${th}`}>-</td>
+                  <td className={`px-1.5 sm:px-2 text-right ${th}`}>-</td>
+                  <td className={`px-1.5 sm:px-2 text-right ${th}`}>-</td>
+                  <td className={`pl-1.5 sm:pl-2 text-right ${th}`}>-</td>
+                </>
+              ) : (
+                <>
+                  <td className="py-1 pr-2">
+                    <span className="font-semibold">{b.name}{b.onStrike ? '*' : ''}</span>
+                    {b.dismissalText && <span className={`block text-[11px] ${th}`}>{b.dismissalText}</span>}
+                  </td>
+                  <td className="px-1.5 sm:px-2 text-right font-bold">{b.runs}</td>
+                  <td className="px-1.5 sm:px-2 text-right">{b.balls}</td>
+                  <td className="px-1.5 sm:px-2 text-right">{b.fours}</td>
+                  <td className="px-1.5 sm:px-2 text-right">{b.sixes}</td>
+                  <td className="pl-1.5 sm:pl-2 text-right">{Number(b.strikeRate || 0).toFixed(1)}</td>
+                </>
+              )}
             </tr>
           ))}
         </tbody>
@@ -56,12 +69,25 @@ export function BowlTable({ state, dark }) {
         <tbody>
           {state.bowlingCard.map((b) => (
             <tr key={b.id} className={dark ? 'border-t border-white/10' : 'border-t border-slate-100'}>
-              <td className="py-1 pr-2 font-semibold">{b.name}{state.bowler === b.id ? '*' : ''}</td>
-              <td className="px-1.5 sm:px-2 text-right">{b.overs}</td>
-              <td className="px-1.5 sm:px-2 text-right">{b.maidens}</td>
-              <td className="px-1.5 sm:px-2 text-right">{b.runs}</td>
-              <td className="px-1.5 sm:px-2 text-right font-bold">{b.wickets}</td>
-              <td className="pl-1.5 sm:pl-2 text-right">{b.economy.toFixed(1)}</td>
+              {b.isPlaceholder ? (
+                <>
+                  <td className={`py-1 pr-2 font-semibold ${th}`}>-</td>
+                  <td className={`px-1.5 sm:px-2 text-right ${th}`}>-</td>
+                  <td className={`px-1.5 sm:px-2 text-right ${th}`}>-</td>
+                  <td className={`px-1.5 sm:px-2 text-right ${th}`}>-</td>
+                  <td className={`px-1.5 sm:px-2 text-right font-bold ${th}`}>-</td>
+                  <td className={`pl-1.5 sm:pl-2 text-right ${th}`}>-</td>
+                </>
+              ) : (
+                <>
+                  <td className="py-1 pr-2 font-semibold">{b.name}{state.bowler === b.id ? '*' : ''}</td>
+                  <td className="px-1.5 sm:px-2 text-right">{b.overs}</td>
+                  <td className="px-1.5 sm:px-2 text-right">{b.maidens}</td>
+                  <td className="px-1.5 sm:px-2 text-right">{b.runs}</td>
+                  <td className="px-1.5 sm:px-2 text-right font-bold">{b.wickets}</td>
+                  <td className="pl-1.5 sm:pl-2 text-right">{Number(b.economy || 0).toFixed(1)}</td>
+                </>
+              )}
             </tr>
           ))}
         </tbody>

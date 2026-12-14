@@ -408,13 +408,42 @@ function SetupView({ view, act, busy, id }) {
   const tossTeam = match.toss.winner === match.homeTeam.id ? match.homeTeam : match.awayTeam;
   const [home, setHome] = useState({ ids: [], guests: [] });
   const [away, setAway] = useState({ ids: [], guests: [] });
+  const [showSquadEditor, setShowSquadEditor] = useState(fixedXI);
   const [tournamentRound, setTournamentRound] = useState(match.tournamentRound || 'Round 1');
+  const autoStartRef = useRef(false);
   useEffect(() => {
     if (match.tournamentRound) setTournamentRound(match.tournamentRound);
   }, [match.tournamentRound]);
+
+  // In default Open Squad mode, skip the 15-player picker screen and start the match directly
+  useEffect(() => {
+    if (!fixedXI && view.canManage && !match.tournament && !autoStartRef.current) {
+      autoStartRef.current = true;
+      act(() =>
+        api(`/matches/${id}/start`, {
+          method: 'POST',
+          body: { fixedXI: false, home: { playerIds: [], guests: [] }, away: { playerIds: [], guests: [] } },
+        })
+      );
+    }
+  }, [fixedXI, view.canManage, match.tournament, id]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const count = (v) => v.ids.length + v.guests.length;
-  const ready = fixedXI ? (count(home) === XI && count(away) === XI) : (count(home) >= 2 && count(away) >= 2);
+  const ready = fixedXI
+    ? (count(home) === XI && count(away) === XI)
+    : showSquadEditor
+    ? (count(home) >= 2 && count(away) >= 2)
+    : true;
   const payload = (v) => ({ playerIds: v.ids, guests: v.guests.map(({ name, role }) => ({ name, role })) });
+
+  if (!fixedXI && view.canManage && !match.tournament && busy && !showSquadEditor) {
+    return (
+      <div className="card p-8 text-center space-y-3">
+        <Loader2 className="h-7 w-7 animate-spin text-pitch-600 mx-auto" />
+        <p className="text-sm font-bold text-slate-800">Starting match…</p>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-4">
@@ -433,20 +462,20 @@ function SetupView({ view, act, busy, id }) {
 
       {view.canManage ? (
         <>
-          <Banner tone={fixedXI ? 'blue' : 'green'}>
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span>
-                {fixedXI
-                  ? `Fixed 11 Mode: Choose the playing ${XI} for both teams, then start the match. Need someone who is not in the list? Use "Add new player".`
-                  : 'Open Squad Mode: Any squad player (up to 25) can bat and bowl freely. All squad members are selected by default — adjust if needed and start!'}
-              </span>
-              {match.allowUserPlayingXiSetting && (
-                <Link to="/settings" className="text-xs font-bold underline shrink-0">
-                  Change in Settings
-                </Link>
-              )}
-            </div>
-          </Banner>
+          {fixedXI && (
+            <Banner tone="blue">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span>
+                  Fixed 11 Mode: Choose the playing {XI} for both teams, then start the match. Need someone who is not in the list? Use &quot;Add new player&quot;.
+                </span>
+                {match.allowUserPlayingXiSetting && (
+                  <Link to="/settings" className="text-xs font-bold underline shrink-0">
+                    Change in Settings
+                  </Link>
+                )}
+              </div>
+            </Banner>
+          )}
           {match.tournament && (
             <div className="card p-3.5 border-amber-200 bg-amber-50/60 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
               <div>
@@ -469,22 +498,35 @@ function SetupView({ view, act, busy, id }) {
               </div>
             </div>
           )}
-          <div className="grid gap-3 lg:grid-cols-2">
-            <XISide team={match.homeTeam} editable={view.canEditTeams.home} fixedXI={fixedXI} value={home} onChange={setHome} />
-            <XISide team={match.awayTeam} editable={view.canEditTeams.away} fixedXI={fixedXI} value={away} onChange={setAway} />
+          {(fixedXI || showSquadEditor) && (
+            <div className="grid gap-3 lg:grid-cols-2">
+              <XISide team={match.homeTeam} editable={view.canEditTeams.home} fixedXI={fixedXI} value={home} onChange={setHome} />
+              <XISide team={match.awayTeam} editable={view.canEditTeams.away} fixedXI={fixedXI} value={away} onChange={setAway} />
+            </div>
+          )}
+          <div className="flex items-center gap-2">
+            <button className="btn btn-green flex-1" disabled={busy || !ready}
+              onClick={() => act(() => api(`/matches/${id}/start`, {
+                method: 'POST',
+                body: {
+                  fixedXI,
+                  home: showSquadEditor ? payload(home) : { playerIds: [], guests: [] },
+                  away: showSquadEditor ? payload(away) : { playerIds: [], guests: [] },
+                  ...(match.tournament ? { tournamentRound } : {}),
+                },
+              }))}>
+              {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />} Start Match
+            </button>
+            {!fixedXI && (
+              <button
+                type="button"
+                onClick={() => setShowSquadEditor((v) => !v)}
+                className="btn btn-outline text-xs shrink-0"
+              >
+                {showSquadEditor ? 'Hide Squad' : 'Edit Squad'}
+              </button>
+            )}
           </div>
-          <button className="btn btn-green w-full" disabled={busy || !ready}
-            onClick={() => act(() => api(`/matches/${id}/start`, {
-              method: 'POST',
-              body: {
-                fixedXI,
-                home: payload(home),
-                away: payload(away),
-                ...(match.tournament ? { tournamentRound } : {}),
-              },
-            }))}>
-            {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />} Start Match
-          </button>
           {!ready && (
             <p className="text-center text-xs text-slate-500">
               {fixedXI
@@ -647,7 +689,7 @@ function TargetView({ view, act, busy, id, queueProps }) {
       if (queueProps?.flushQueue) {
         const synced = await queueProps.flushQueue();
         if (!synced?.ok) {
-          setSyncWaitMsg(synced?.error || 'Updating last balls to server… Please wait a moment and try again.');
+          setSyncWaitMsg(synced?.error || 'Saving scores… Please wait a moment and try again.');
           return;
         }
       }
@@ -673,15 +715,7 @@ function TargetView({ view, act, busy, id, queueProps }) {
         {isSyncing && (
           <div className="mt-3 flex items-center justify-center gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-900">
             <Loader2 className="h-4 w-4 animate-spin text-amber-600 shrink-0" />
-            <span>
-              Saving {queue.length || 1} ball{queue.length === 1 ? '' : 's'} to server… Please wait
-            </span>
-          </div>
-        )}
-
-        {!isSyncing && !view.isOffline && queue.length > 0 && (
-          <div className="mt-3 rounded-xl border border-sky-200 bg-sky-50 px-3 py-2 text-xs font-semibold text-sky-900">
-            {queue.length} ball{queue.length === 1 ? '' : 's'} stored locally — will save to DB when you start 2nd Innings.
+            <span>Saving scores… Please wait</span>
           </div>
         )}
 
@@ -699,12 +733,12 @@ function TargetView({ view, act, busy, id, queueProps }) {
               {continuing || busy ? (
                 <>
                   <Loader2 className="h-5 w-5 animate-spin" />
-                  <span>{isSyncing ? 'Saving Innings to DB… Please wait' : 'Starting 2nd Innings…'}</span>
+                  <span>Starting 2nd Innings…</span>
                 </>
               ) : (
                 <>
                   <Play className="h-5 w-5" />
-                  <span>{queue.length > 0 ? 'Save Innings & Start 2nd Innings' : 'Start 2nd Innings / Continue Scoring'}</span>
+                  <span>Start 2nd Innings</span>
                 </>
               )}
             </button>
@@ -750,6 +784,10 @@ function LiveView({ view, act, busy, id, queueProps }) {
   const [showCard, setShowCard] = useState(false);
   const [soundOn, setSoundOn] = useState(() => isSoundEnabled());
   const [qrOpen, setQrOpen] = useState(false);
+  const [addPlayerSide, setAddPlayerSide] = useState(null); // null | 'home' | 'away'
+  const canAddSquadPlayer = !view.isOffline && match.fixedXI === false && manage && !st.completed;
+  const battingSide = inn.battingTeam === match.homeTeam.id ? 'home' : 'away';
+  const bowlingSide = battingSide === 'home' ? 'away' : 'home';
 
   const toggleSound = () => {
     const next = !soundOn;
@@ -764,53 +802,45 @@ function LiveView({ view, act, busy, id, queueProps }) {
   const ready = !st.completed && striker && nonStriker && bowler && striker !== nonStriker;
   const hasBalls = st.balls.length > 0;
 
-  // Real-time Batters at crease (immediate display as soon as chosen, even before first ball)
+  // Fixed-height Batters at crease: keep "-" placeholder rows before selection so scoreboard never jumps
   const displayBatters = useMemo(() => {
-    const list = [];
-    if (striker) {
-      const existing = st.battingCard.find((b) => b.id === striker && !b.out);
-      if (existing) {
-        list.push({ ...existing, onStrike: true });
-      } else {
-        const pName = nameOf(st.availableBatters, striker) || nameOf(batting?.players, striker) || 'Striker';
-        list.push({
-          id: striker,
-          name: pName,
-          runs: 0,
-          balls: 0,
-          fours: 0,
-          sixes: 0,
-          strikeRate: 0,
-          onStrike: true,
-          out: false,
-        });
-      }
-    }
-    if (nonStriker && nonStriker !== striker) {
-      const existing = st.battingCard.find((b) => b.id === nonStriker && !b.out);
-      if (existing) {
-        list.push({ ...existing, onStrike: false });
-      } else {
-        const pName = nameOf(st.availableBatters, nonStriker) || nameOf(batting?.players, nonStriker) || 'Non-striker';
-        list.push({
-          id: nonStriker,
-          name: pName,
-          runs: 0,
-          balls: 0,
-          fours: 0,
-          sixes: 0,
-          strikeRate: 0,
-          onStrike: false,
-          out: false,
-        });
-      }
-    }
-    return list;
-  }, [striker, nonStriker, st.battingCard, st.availableBatters, batting?.players]);
+    const buildBatterRow = (pid, onStrike, fallbackName) => {
+      const existing = st.battingCard.find((b) => b.id === pid && !b.out);
+      if (existing) return { ...existing, onStrike };
+      const pName = nameOf(st.availableBatters, pid) || nameOf(batting?.players, pid) || fallbackName;
+      return {
+        id: pid,
+        name: pName,
+        runs: 0,
+        balls: 0,
+        fours: 0,
+        sixes: 0,
+        strikeRate: 0,
+        onStrike,
+        out: false,
+      };
+    };
 
-  // Real-time Active Bowler (immediate display as soon as chosen, even before first ball)
+    const rows = [];
+    if (striker) {
+      rows.push(buildBatterRow(striker, true, 'Striker'));
+    } else if (!st.completed) {
+      rows.push({ id: '_ph_striker', name: '-', isPlaceholder: true });
+    }
+
+    if (nonStriker && nonStriker !== striker) {
+      rows.push(buildBatterRow(nonStriker, false, 'Non-striker'));
+    } else if (!st.completed) {
+      rows.push({ id: '_ph_nonstriker', name: '-', isPlaceholder: true });
+    }
+    return rows;
+  }, [striker, nonStriker, st.completed, st.battingCard, st.availableBatters, batting?.players]);
+
+  // Fixed-height Active Bowler: keep "-" placeholder row before selection so scoreboard never jumps
   const displayBowlingCard = useMemo(() => {
-    if (!bowler) return [];
+    if (!bowler) {
+      return st.completed ? [] : [{ id: '_ph_bowler', name: '-', isPlaceholder: true }];
+    }
     const existing = st.bowlingCard.find((b) => b.id === bowler);
     if (existing) {
       return [existing];
@@ -825,7 +855,7 @@ function LiveView({ view, act, busy, id, queueProps }) {
       wickets: 0,
       economy: 0,
     }];
-  }, [bowler, st.bowlingCard, st.bowlerName, st.eligibleBowlers, bowling?.players]);
+  }, [bowler, st.completed, st.bowlingCard, st.bowlerName, st.eligibleBowlers, bowling?.players]);
   const rrr = st.target != null && st.ballsRemaining > 0 ? ((st.runsRequired / st.ballsRemaining) * 6).toFixed(2) : null;
   const firstInnings = view.innings[0]?.state;
   const isTied = match.currentInnings === 2 && firstInnings && st.runs === firstInnings.runs;
@@ -858,7 +888,7 @@ function LiveView({ view, act, busy, id, queueProps }) {
       if (queueProps?.flushQueue) {
         const synced = await queueProps.flushQueue();
         if (!synced?.ok) {
-          throw new Error(synced?.error || 'Updating last balls to server… Please wait a moment and try again.');
+          throw new Error(synced?.error || 'Saving scores… Please wait a moment and try again.');
         }
       }
       return api(`/matches/${id}/finish`, { method: 'POST', body: { force: endForce || undefined, tieBreakWinner: winnerToSend } });
@@ -875,12 +905,12 @@ function LiveView({ view, act, busy, id, queueProps }) {
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             {syncStatus === 'syncing' && (
               <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/20 px-2 py-0.5 text-[11px] text-amber-300">
-                <Loader2 className="h-3 w-3 animate-spin" /> Syncing ({queue.length})
+                <Loader2 className="h-3 w-3 animate-spin" /> Saving…
               </span>
             )}
             {syncStatus === 'offline' && (
               <span className="inline-flex items-center gap-1 rounded-full bg-rose-500/20 px-2 py-0.5 text-[11px] text-rose-300">
-                Saved offline ({queue.length})
+                Offline ({queue.length})
               </span>
             )}
             {syncStatus === 'error' && queue.length > 0 && (
@@ -889,32 +919,22 @@ function LiveView({ view, act, busy, id, queueProps }) {
                 onClick={() => queueProps?.flushQueue?.()}
                 className="inline-flex items-center gap-1 rounded-full bg-rose-500/25 hover:bg-rose-500/40 px-2 py-0.5 text-[11px] text-rose-200 cursor-pointer"
               >
-                Retry sync ({queue.length})
+                Retry
               </button>
             )}
             {syncStatus !== 'syncing' && syncStatus !== 'offline' && syncStatus !== 'error' && queue.length > 0 && !queueProps?.liveSyncEnabled && (
-              <button
-                type="button"
-                onClick={() => queueProps?.flushQueue?.()}
-                title="Stored locally until innings/match finishes. Click to upload to DB now."
-                className="inline-flex items-center gap-1 rounded-full bg-amber-500/20 hover:bg-amber-500/35 px-2 py-0.5 text-[11px] text-amber-200 cursor-pointer"
-              >
-                Local ({queue.length}) · Sync
-              </button>
+              <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/20 px-2 py-0.5 text-[11px] text-amber-200">
+                Saves after match
+              </span>
             )}
             {syncStatus !== 'syncing' && syncStatus !== 'offline' && syncStatus !== 'error' && queue.length > 0 && queueProps?.liveSyncEnabled && (
-              <button
-                type="button"
-                onClick={() => queueProps?.flushQueue?.()}
-                title={`Syncs automatically every ${queueProps?.syncInterval || 1} balls. Click to sync now.`}
-                className="inline-flex items-center gap-1 rounded-full bg-sky-500/20 hover:bg-sky-500/35 px-2 py-0.5 text-[11px] text-sky-200 cursor-pointer"
-              >
-                Batch ({queue.length}/{queueProps?.syncInterval || 1}) · Sync
-              </button>
+              <span className="inline-flex items-center gap-1 rounded-full bg-sky-500/20 px-2 py-0.5 text-[11px] text-sky-200">
+                {queue.length}/{queueProps?.syncInterval || 1}
+              </span>
             )}
             {syncStatus === 'synced' && queue.length === 0 && (
               <span className="inline-flex items-center gap-1 text-[11px] text-emerald-400">
-                {view.isOffline || !queueProps?.liveSyncEnabled ? 'Local Mode' : '✓ Saved'}
+                {view.isOffline || !queueProps?.liveSyncEnabled ? 'Saves after match' : '✓ Saved'}
               </span>
             )}
             <button
@@ -979,11 +999,22 @@ function LiveView({ view, act, busy, id, queueProps }) {
         <>
           {(!ready) && (
             <section className="card space-y-2.5 p-3 border-2 border-amber-300 bg-amber-50/50 shadow-xs" aria-label="Choose players">
-              <div className="flex items-center gap-2">
-                <Crosshair className="h-4 w-4 text-amber-600 shrink-0" />
-                <h3 className="font-bold text-amber-950 text-xs sm:text-sm">
-                  {!hasBalls ? 'Select Bowler & Openers' : !st.bowler ? 'Select Next Bowler' : 'Select Next Batter'}
-                </h3>
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Crosshair className="h-4 w-4 text-amber-600 shrink-0" />
+                  <h3 className="font-bold text-amber-950 text-xs sm:text-sm">
+                    {!hasBalls ? 'Select Bowler & Openers' : !st.bowler ? 'Select Next Bowler' : 'Select Next Batter'}
+                  </h3>
+                </div>
+                {canAddSquadPlayer && (
+                  <button
+                    type="button"
+                    onClick={() => setAddPlayerSide(!st.striker || !st.nonStriker ? battingSide : bowlingSide)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-white hover:bg-amber-100/60 px-2 py-1 text-[11px] font-bold text-amber-900 transition"
+                  >
+                    <UserPlus className="h-3 w-3" /> Add Player
+                  </button>
+                )}
               </div>
 
               {/* Bowler Selection */}
@@ -1064,6 +1095,16 @@ function LiveView({ view, act, busy, id, queueProps }) {
                     title="Change selected bowler"
                   >
                     Change Bowler
+                  </button>
+                )}
+                {canAddSquadPlayer && (
+                  <button
+                    type="button"
+                    onClick={() => setAddPlayerSide(battingSide)}
+                    className="badge bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 text-[10px] py-0.5 px-1.5 transition active:scale-95"
+                    title="Add player to squad"
+                  >
+                    + Player
                   </button>
                 )}
               </div>
@@ -1268,6 +1309,24 @@ function LiveView({ view, act, busy, id, queueProps }) {
         names={{ striker: nameOf(st.battingCard, striker) || nameOf(st.availableBatters, striker), nonStriker: nameOf(st.battingCard, nonStriker) || nameOf(st.availableBatters, nonStriker) }}
         onSubmit={(runs, wicket, ex) => { send(runs, wicket, ex); setWicketOpen(false); }} />
 
+      {canAddSquadPlayer && (
+        <AddPlayerModal
+          open={!!addPlayerSide}
+          onClose={() => setAddPlayerSide(null)}
+          teamName={addPlayerSide === 'away' ? match.awayTeam.name : match.homeTeam.name}
+          onAdd={async ({ name, role, jerseyNumber }) => {
+            const side = addPlayerSide || battingSide;
+            const r = await act(() =>
+              api(`/matches/${id}/players`, {
+                method: 'POST',
+                body: { side, name, role, jerseyNumber },
+              })
+            );
+            if (!r.ok) throw new Error(r.error?.message || 'Could not add player');
+          }}
+        />
+      )}
+
       <ConfirmDialog open={undoOpen} title="Undo last ball?" confirmLabel="Undo last ball" busy={busy} onCancel={() => setUndoOpen(false)}
         message="The last ball will be removed and the scorecard recalculated."
         onConfirm={handleUndo} />
@@ -1285,7 +1344,7 @@ function LiveView({ view, act, busy, id, queueProps }) {
             ? tieDecision === 'super_over'
               ? `Finalise match with ${match.homeTeam.id === tieWinner ? match.homeTeam.name : match.awayTeam.name} winning the Super Over?`
               : 'Finalise match as an official Draw / Tie?'
-            : 'This finalises the result. Only the Super Admin can correct a completed match.'
+            : 'This finalises the match result.'
         }
         onConfirm={endMatch}
       />
@@ -1536,162 +1595,53 @@ function ResultView({ view }) {
         )}
       </section>
 
-      {/* 2. ⭐ Download Match Winner Poster (WhatsApp Status & Story) Showcase Card ⭐ */}
-      {!isAbandoned && (
-        <div className="relative overflow-hidden rounded-2xl border-2 border-amber-400/90 bg-gradient-to-br from-amber-500/15 via-yellow-500/10 to-amber-600/15 p-4 sm:p-5 shadow-lg shadow-amber-500/10 anim-gold-pulse backdrop-blur-xs">
-          {/* Decorative ambient glow */}
-          <div className="pointer-events-none absolute -right-10 -top-10 h-32 w-32 rounded-full bg-amber-400/20 blur-2xl animate-pulse" />
-          <div className="pointer-events-none absolute -left-10 -bottom-10 h-32 w-32 rounded-full bg-yellow-400/20 blur-2xl animate-pulse" style={{ animationDelay: '1s' }} />
+      {/* 2. Compact Downloads & Share Card (1-screen fit, clean labels) */}
+      <div className="rounded-2xl bg-white p-3.5 sm:p-4 border border-slate-200 shadow-xs space-y-2.5">
+        <div className={`grid gap-2 ${isAbandoned ? 'grid-cols-2' : 'grid-cols-3'}`}>
+          <button
+            type="button"
+            onClick={handleDownloadPDF}
+            disabled={pdfLoading}
+            className="flex flex-col items-center justify-center gap-1 rounded-xl border border-rose-200 bg-rose-50/70 hover:bg-rose-100/70 px-2 py-2.5 text-center transition active:scale-[0.98] disabled:opacity-50 cursor-pointer"
+          >
+            {pdfLoading ? <Loader2 className="h-4 w-4 animate-spin text-rose-600" /> : <FileText className="h-4 w-4 text-rose-600" />}
+            <span className="text-[11px] sm:text-xs font-bold text-slate-900 leading-tight">Download PDF</span>
+          </button>
 
-          <div className="relative flex flex-col sm:flex-row items-center justify-between gap-4 text-left">
-            <div className="flex items-center gap-3.5 w-full sm:w-auto">
-              <div className="relative flex h-13 w-13 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-tr from-amber-500 to-yellow-400 text-slate-950 shadow-md shadow-amber-500/30">
-                <Trophy className="h-7 w-7 anim-trophy-float" />
-                <span className="absolute -top-1 -right-1 flex h-3.5 w-3.5">
-                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-400 opacity-75"></span>
-                  <span className="relative inline-flex rounded-full h-3.5 w-3.5 bg-amber-500"></span>
-                </span>
-              </div>
-              <div className="min-w-0">
-                <div className="flex items-center gap-1.5 flex-wrap">
-                  <span className="text-[10px] font-black uppercase tracking-wider text-amber-900 bg-amber-200/90 border border-amber-300 px-2 py-0.5 rounded-full inline-flex items-center gap-1 shadow-2xs">
-                    <Sparkles className="h-3 w-3 text-amber-700 animate-spin" style={{ animationDuration: '6s' }} />
-                    WhatsApp Status & Story
-                  </span>
-                </div>
-                <h3 className="text-base sm:text-lg font-black text-slate-900 mt-1 leading-tight">
-                  Download Match Winner Poster
-                </h3>
-                <p className="text-xs text-slate-600 font-medium mt-0.5">
-                  HD 1080×1380 graphic with final scores, winners & top performers
-                </p>
-              </div>
-            </div>
+          <button
+            type="button"
+            onClick={handleDownload}
+            disabled={downloading}
+            className="flex flex-col items-center justify-center gap-1 rounded-xl border border-emerald-200 bg-emerald-50/70 hover:bg-emerald-100/70 px-2 py-2.5 text-center transition active:scale-[0.98] disabled:opacity-50 cursor-pointer"
+          >
+            {downloading ? <Loader2 className="h-4 w-4 animate-spin text-emerald-600" /> : <ImageIcon className="h-4 w-4 text-emerald-600" />}
+            <span className="text-[11px] sm:text-xs font-bold text-slate-900 leading-tight">Scorecard Image</span>
+          </button>
 
+          {!isAbandoned && (
             <button
               type="button"
               onClick={handleDownloadPoster}
               disabled={posterLoading}
-              className="w-full sm:w-auto shrink-0 anim-shimmer inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-amber-500 via-amber-600 to-yellow-500 hover:from-amber-600 hover:to-yellow-600 px-4 py-2.5 text-xs sm:text-sm font-black text-slate-950 shadow-md hover:shadow-lg hover:shadow-amber-500/25 active:scale-[0.98] transition-all disabled:opacity-50 cursor-pointer"
+              className="flex flex-col items-center justify-center gap-1 rounded-xl border border-amber-200 bg-amber-50/70 hover:bg-amber-100/70 px-2 py-2.5 text-center transition active:scale-[0.98] disabled:opacity-50 cursor-pointer"
             >
-              {posterLoading ? (
-                <>
-                  <Loader2 className="h-4 w-4 animate-spin text-slate-950" />
-                  <span>Generating Poster...</span>
-                </>
-              ) : (
-                <>
-                  <Download className="h-4 w-4 text-slate-950" />
-                  <span>Download Poster</span>
-                </>
-              )}
+              {posterLoading ? <Loader2 className="h-4 w-4 animate-spin text-amber-600" /> : <Trophy className="h-4 w-4 text-amber-600" />}
+              <span className="text-[11px] sm:text-xs font-bold text-slate-900 leading-tight">Winner Poster</span>
             </button>
-          </div>
-        </div>
-      )}
-
-      {/* 3. 📄 Official Scorecard (PDF) & Scorecard Image (PNG) Export Cards */}
-      <div className="rounded-2xl bg-white p-4 sm:p-5 border border-slate-200 shadow-xs space-y-3.5">
-        <div className="flex items-center justify-between">
-          <div>
-            <h4 className="text-xs sm:text-sm font-black uppercase tracking-wider text-slate-700 flex items-center gap-1.5">
-              <span>📊</span> Official Match Records & Downloads
-            </h4>
-            <p className="text-[11px] text-slate-500 mt-0.5">
-              Download print-ready official sheets and HD digital scoreboards
-            </p>
-          </div>
+          )}
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          {/* Card A: Official PDF Scorecard */}
-          <div className="group rounded-xl border border-rose-200 bg-gradient-to-br from-rose-50/70 via-white to-rose-50/30 p-3.5 flex flex-col justify-between gap-3 shadow-2xs hover:shadow-md hover:border-rose-400 transition-all">
-            <div className="flex items-start gap-3">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-rose-600 text-white shadow-xs group-hover:scale-105 transition-transform">
-                <FileText className="h-5 w-5" />
-              </div>
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-1.5">
-                  <span className="font-extrabold text-sm text-slate-900">Official Scorecard</span>
-                  <span className="badge bg-rose-100 text-rose-800 text-[9px] font-black uppercase px-1.5 py-0.2">PDF</span>
-                </div>
-                <p className="text-[11px] text-slate-500 mt-0.5 line-clamp-2">
-                  Print-ready A4 sheet with ball-by-ball, overs & match stats
-                </p>
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={handleDownloadPDF}
-              disabled={pdfLoading}
-              className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs py-2 shadow-xs hover:shadow transition-all active:scale-[0.98] disabled:opacity-50 cursor-pointer"
-            >
-              {pdfLoading ? (
-                <>
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  <span>Generating PDF...</span>
-                </>
-              ) : (
-                <>
-                  <Download className="h-3.5 w-3.5" />
-                  <span>Download Official Scorecard</span>
-                </>
-              )}
-            </button>
-          </div>
-
-          {/* Card B: Scorecard Graphic Image (PNG) */}
-          <div className="group rounded-xl border border-emerald-200 bg-gradient-to-br from-emerald-50/70 via-white to-emerald-50/30 p-3.5 flex flex-col justify-between gap-3 shadow-2xs hover:shadow-md hover:border-emerald-400 transition-all">
-            <div className="flex items-start gap-3">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-600 text-white shadow-xs group-hover:scale-105 transition-transform">
-                <ImageIcon className="h-5 w-5" />
-              </div>
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-1.5">
-                  <span className="font-extrabold text-sm text-slate-900">Scorecard Image</span>
-                  <span className="badge bg-emerald-100 text-emerald-800 text-[9px] font-black uppercase px-1.5 py-0.2">PNG</span>
-                </div>
-                <p className="text-[11px] text-slate-500 mt-0.5 line-clamp-2">
-                  Crisp HD scoreboard graphic of batting, bowling & overs
-                </p>
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={handleDownload}
-              disabled={downloading}
-              className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs py-2 shadow-xs hover:shadow transition-all active:scale-[0.98] disabled:opacity-50 cursor-pointer"
-            >
-              {downloading ? (
-                <>
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  <span>Generating PNG...</span>
-                </>
-              ) : (
-                <>
-                  <Download className="h-3.5 w-3.5" />
-                  <span>Download Scorecard Image</span>
-                </>
-              )}
-            </button>
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-slate-100">
+          <WhatsAppShareButton view={view} label="WhatsApp Share" />
+          <div className="flex items-center gap-2 ml-auto">
+            <Link to={`/matches/${match.id}/scorecard`} className="btn btn-green !py-2 !px-3 text-xs font-bold shadow-xs">
+              Full Scorecard
+            </Link>
+            <Link to="/" className="btn btn-outline !py-2 !px-3 text-xs">
+              Home
+            </Link>
           </div>
         </div>
-      </div>
-
-      {/* 4. WhatsApp Share Action */}
-      <WhatsAppShareButton
-        view={view}
-        label={isAbandoned ? 'Share Match Update on WhatsApp' : 'Share Result & Score on WhatsApp'}
-      />
-
-      {/* 5. Navigation Links */}
-      <div className="flex flex-col sm:flex-row gap-2.5 pt-1">
-        <Link to={`/matches/${match.id}/scorecard`} className="btn btn-green flex-1 shadow-xs">
-          View Full Scorecard & PDF
-        </Link>
-        <Link to="/" className="btn btn-outline sm:w-auto">
-          Back to Home
-        </Link>
       </div>
     </div>
   );
@@ -1779,8 +1729,8 @@ function ManagerTools({ view, act, busy, id, nav }) {
         confirmLabel={{ abandon: 'Abandon', reopen: 'Reopen match', delete: 'Delete match' }[dialog] || 'Confirm'}
         message={{
           abandon: 'The match will be marked as abandoned and scoring stops.',
-          reopen: 'Only the Super Admin can do this. The result is cleared so you can undo balls and re-finish the match. A reason is required and is saved in the audit log.',
-          delete: 'This permanently deletes the match and every ball scored. Completed matches can only be deleted by the Super Admin.',
+          reopen: 'The result will be cleared so you can adjust scores and re-finish the match.',
+          delete: 'This permanently deletes the match and every ball scored.',
         }[dialog] || ''}>
         {dialog === 'reopen' && (
           <div className="mt-3">

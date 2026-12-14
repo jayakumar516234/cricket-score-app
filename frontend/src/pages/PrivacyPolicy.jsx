@@ -159,7 +159,7 @@ export default function PrivacyPolicy() {
             <ul className="list-disc pl-4 space-y-1">
               <li><strong>Never visible</strong> to other regular users of the app</li>
               <li><strong>Never shared</strong> with third parties</li>
-              <li>Only accessible by <strong>Super Admins</strong> for account management purposes</li>
+              <li>Only used for account security and support purposes</li>
               <li>Not used for SMS marketing or promotional messages</li>
             </ul>
           </Section>

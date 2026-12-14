@@ -134,8 +134,8 @@ export function SubscriptionPlanCard({
               <Sparkles className="h-4 w-4 text-amber-600 shrink-0" />
               <span>
                 {isTestMode
-                  ? 'Test / Preview Mode: Activate any plan instantly without bank details.'
-                  : 'Contact Super Admin to activate your selected plan.'}
+                  ? 'Choose a plan to activate instantly.'
+                  : 'Contact support to activate your selected plan.'}
               </span>
             </div>
             <div className="text-[11px] font-bold text-slate-700">
@@ -265,7 +265,7 @@ export function SubscriptionPlanCard({
                       </button>
                     ) : (
                       <div className="rounded-xl border border-slate-200 bg-slate-50 py-2 px-2 text-center text-[11px] font-semibold text-slate-600">
-                        Super Admin Activates
+                        Contact Support to Activate
                       </div>
                     )}
                   </div>

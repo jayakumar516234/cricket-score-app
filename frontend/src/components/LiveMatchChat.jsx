@@ -122,7 +122,7 @@ export function LiveMatchChat({ matchId, isLive = true, defaultCollapsed = false
     return (
       <div className={`rounded-xl border border-slate-200 p-3 text-center text-xs text-slate-500 bg-slate-50/70 flex items-center justify-center gap-2 ${className}`}>
         <Radio className="h-3.5 w-3.5 text-slate-400" />
-        <span>Live fan chat is currently disabled by administrator.</span>
+        <span>Live fan chat is currently disabled.</span>
       </div>
     );
   }

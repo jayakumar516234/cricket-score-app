@@ -147,7 +147,7 @@ export default function Suggestions() {
             <p className="text-xs text-slate-500">
               {hasAdminPrivileges
                 ? 'Review user feedback, answer support tickets, and update resolution status'
-                : 'Submit feature requests or get help directly from app administrators'}
+                : 'Submit feature requests or get help directly from support'}
             </p>
           </div>
         </div>
