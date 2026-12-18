@@ -1,6 +1,26 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from './api.js';
-import { applyQueueToView, applyUndoToView } from './engine/scoring.js';
+import { applyQueueToView, applyUndoToView, validateBall } from './engine/scoring.js';
+
+function getInningsCfg(v) {
+  const match = v?.match;
+  if (!match) return null;
+  const innIndex = (match.currentInnings || 1) - 1;
+  const inn = v.innings?.[innIndex];
+  if (!inn) return null;
+  const isHomeBatting = inn.battingTeam === match.homeTeam.id;
+  const battingXI = ((isHomeBatting ? match.xi?.home : match.xi?.away) || []).map((p) => p.id);
+  const bowlingXI = ((isHomeBatting ? match.xi?.away : match.xi?.home) || []).map((p) => p.id);
+  return {
+    inn,
+    cfg: {
+      maxOvers: match.overs,
+      battingXI,
+      bowlingXI,
+      target: inn.target ?? null,
+    },
+  };
+}
 
 export function useBallQueue({
   matchId,
@@ -30,32 +50,26 @@ export function useBallQueue({
   intervalRef.current = Math.max(1, Math.min(6, Number(syncInterval) || 1));
 
   const serverViewRef = useRef(view);
-  // Keep serverViewRef updated with incoming server view when queue is empty
+  const optimisticViewRef = useRef(view);
+  // Keep refs updated with incoming server view when queue is empty
   useEffect(() => {
     if (view && queueRef.current.length === 0) {
       serverViewRef.current = view;
+      optimisticViewRef.current = view;
     }
   }, [view]);
 
   const isProcessingRef = useRef(false);
   const retryTimerRef = useRef(null);
   const waitersRef = useRef([]);
+  const persistTimerRef = useRef(null);
 
   const resolveWaiters = (result) => {
     const waiters = waitersRef.current.splice(0, waitersRef.current.length);
     waiters.forEach((resolve) => resolve(result));
   };
 
-  useEffect(() => {
-    return () => {
-      if (retryTimerRef.current) clearTimeout(retryTimerRef.current);
-      resolveWaiters({ ok: false, error: 'Cancelled' });
-    };
-  }, [matchId]);
-
-  const saveQueue = (q) => {
-    queueRef.current = q;
-    setQueue(q);
+  const persistNow = (q) => {
     try {
       if (q.length === 0) {
         localStorage.removeItem(`cricket_ball_queue_${matchId}`);
@@ -67,16 +81,46 @@ export function useBallQueue({
     }
   };
 
+  useEffect(() => {
+    return () => {
+      if (retryTimerRef.current) clearTimeout(retryTimerRef.current);
+      if (persistTimerRef.current) {
+        clearTimeout(persistTimerRef.current);
+        persistNow(queueRef.current);
+      }
+      resolveWaiters({ ok: false, error: 'Cancelled' });
+    };
+  }, [matchId]);
+
+  const saveQueue = (q, { deferStorage = false } = {}) => {
+    queueRef.current = q;
+    setQueue(q);
+    if (persistTimerRef.current) {
+      clearTimeout(persistTimerRef.current);
+      persistTimerRef.current = null;
+    }
+    if (deferStorage) {
+      persistTimerRef.current = setTimeout(() => {
+        persistTimerRef.current = null;
+        persistNow(queueRef.current);
+      }, 0);
+    } else {
+      persistNow(q);
+    }
+  };
+
   const applyServerAndRemaining = (res, consumedCount) => {
     serverViewRef.current = res;
     const remaining = queueRef.current.slice(consumedCount);
     saveQueue(remaining);
     if (remaining.length === 0) {
+      optimisticViewRef.current = res;
       setData(res);
       setSyncStatus('synced');
       if (setActError) setActError('');
     } else {
       const optimisticView = applyQueueToView(res, remaining);
+      optimisticViewRef.current = optimisticView;
       setData(optimisticView);
     }
     return remaining;
@@ -170,14 +214,14 @@ export function useBallQueue({
       setSyncStatus('synced');
       resolveWaiters({ ok: true });
     } else if (shouldScheduleRetry) {
-      resolveWaiters({ ok: false, error: lastErrMessage || 'Still syncing pending balls. Please wait and try again.' });
+      resolveWaiters({ ok: false, error: lastErrMessage || 'Updating scores… Please wait a moment and try again.' });
       if (liveSyncRef.current) {
         retryTimerRef.current = setTimeout(() => {
           processQueue();
         }, 3000);
       }
     } else {
-      resolveWaiters({ ok: false, error: lastErrMessage || 'Pending balls could not be synced' });
+      resolveWaiters({ ok: false, error: lastErrMessage || 'Pending balls could not be updated' });
     }
   };
 
@@ -186,6 +230,11 @@ export function useBallQueue({
    * Always flushes regardless of interval or live-sync gate (used on innings/match end & manual sync).
    */
   const flushQueue = () => {
+    if (persistTimerRef.current) {
+      clearTimeout(persistTimerRef.current);
+      persistTimerRef.current = null;
+      persistNow(queueRef.current);
+    }
     if (queueRef.current.length === 0 && !isProcessingRef.current) {
       return Promise.resolve({ ok: true });
     }
@@ -234,14 +283,24 @@ export function useBallQueue({
     }
   }, [liveSyncEnabled, syncInterval]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // User submits a ball
+  // User submits a ball — synchronously validates against the latest state so rapid double-taps can never push 1.1 or an illegal 7th ball
   const sendBall = (candidate) => {
-    const newQueue = [...queueRef.current, { id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, candidate }];
-    saveQueue(newQueue);
+    const baseView = serverViewRef.current || view;
+    const latestView = queueRef.current.length > 0
+      ? (optimisticViewRef.current || applyQueueToView(baseView, queueRef.current))
+      : (optimisticViewRef.current || baseView);
 
-    // Optimistically calculate and render new score immediately!
-    const optimisticView = applyQueueToView(serverViewRef.current || view, newQueue);
+    const ctx = getInningsCfg(latestView);
+    if (!ctx) return false;
+    if (ctx.inn.state?.completed) return false;
+    const problem = validateBall(ctx.inn.state, ctx.cfg, candidate);
+    if (problem) return false;
+
+    const newQueue = [...queueRef.current, { id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, candidate }];
+    const optimisticView = applyQueueToView(baseView, newQueue);
+    optimisticViewRef.current = optimisticView;
     setData(optimisticView);
+    saveQueue(newQueue, { deferStorage: true });
 
     const currIdx = (optimisticView?.match?.currentInnings || 1) - 1;
     const inningsCompleted = Boolean(optimisticView?.innings?.[currIdx]?.state?.completed);
@@ -263,9 +322,11 @@ export function useBallQueue({
     if (queueRef.current.length > 0) {
       // Cancel the most recently queued ball locally
       const remaining = queueRef.current.slice(0, -1);
-      saveQueue(remaining);
-      const optimisticView = applyQueueToView(serverViewRef.current || view, remaining);
+      const baseView = serverViewRef.current || view;
+      const optimisticView = remaining.length > 0 ? applyQueueToView(baseView, remaining) : baseView;
+      optimisticViewRef.current = optimisticView;
       setData(optimisticView);
+      saveQueue(remaining, { deferStorage: true });
       if (remaining.length === 0) {
         setSyncStatus('synced');
       } else if (!isProcessingRef.current) {
@@ -279,6 +340,7 @@ export function useBallQueue({
     const optimisticView = applyUndoToView(prevView);
     if (optimisticView && optimisticView !== prevView) {
       // INSTANT UI UPDATE (<1ms)
+      optimisticViewRef.current = optimisticView;
       setData(optimisticView);
       serverViewRef.current = optimisticView;
     }
@@ -290,7 +352,12 @@ export function useBallQueue({
       serverViewRef.current = res;
       // If no new balls were queued while deleting, apply confirmed server view
       if (queueRef.current.length === 0) {
+        optimisticViewRef.current = res;
         setData(res);
+      } else {
+        const merged = applyQueueToView(res, queueRef.current);
+        optimisticViewRef.current = merged;
+        setData(merged);
       }
       setSyncStatus('synced');
       if (setActError) setActError('');
@@ -299,6 +366,7 @@ export function useBallQueue({
       console.error('Server undo error:', err);
       // Rollback to previous view if delete failed on server
       if (prevView) {
+        optimisticViewRef.current = prevView;
         setData(prevView);
         serverViewRef.current = prevView;
       }
@@ -312,8 +380,11 @@ export function useBallQueue({
     if (!res?.match) return;
     serverViewRef.current = res;
     if (queueRef.current.length > 0) {
-      setData(applyQueueToView(res, queueRef.current));
+      const merged = applyQueueToView(res, queueRef.current);
+      optimisticViewRef.current = merged;
+      setData(merged);
     } else {
+      optimisticViewRef.current = res;
       setData(res);
     }
   };

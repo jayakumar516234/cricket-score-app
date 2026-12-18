@@ -70,6 +70,8 @@ function writeCache(path, data) {
   }
 }
 
+export const seedCache = (path, data) => writeCache(path, data);
+
 /**
  * Loads `path` and reloads when it changes.
  * Supports Stale-While-Revalidate with persistent storage.
@@ -77,7 +79,7 @@ function writeCache(path, data) {
  * reconnects to the network, or window gains focus.
  * `poll` (ms) refreshes quietly in the background when tab is visible.
  */
-export function useFetch(path, { poll, useCache = true, autoRetry = true } = {}) {
+export function useFetch(path, { poll, useCache = true, autoRetry = true, revalidate = true } = {}) {
   const cached = useCache && path ? readCache(path) : null;
   const [data, setData] = useState(cached || null);
   const [error, setError] = useState('');
@@ -172,7 +174,7 @@ export function useFetch(path, { poll, useCache = true, autoRetry = true } = {})
 
   // Automatic revalidation when user returns to app/tab (visibilitychange), focuses window, or reconnects online
   useEffect(() => {
-    if (!path) return undefined;
+    if (!path || !revalidate) return undefined;
 
     const handleRevalidate = () => {
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
@@ -204,7 +206,7 @@ export function useFetch(path, { poll, useCache = true, autoRetry = true } = {})
         document.removeEventListener('visibilitychange', handleRevalidate);
       }
     };
-  }, [path, load]);
+  }, [path, load, revalidate]);
 
   // Periodic polling (runs only when tab is active/visible)
   useEffect(() => {

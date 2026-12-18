@@ -188,16 +188,20 @@ export default function MatchPage() {
 
   const isOffline = Boolean(id?.startsWith('offline_'));
   const [offlineView, setOfflineView] = useState(() => (isOffline ? getOfflineMatchView(id) : null));
-  const [poll, setPoll] = useState(4000);
-  const { data: serverView, setData: setServerData, error, loading, reload } = useFetch(
+  const [poll, setPoll] = useState(0);
+  const { data: rawServerView, error, loading, reload } = useFetch(
     isOffline ? null : `/matches/${id}`,
-    { poll }
+    {
+      poll,
+      revalidate: Boolean(!isOffline && liveSyncEnabled),
+    }
   );
+  const [onlineView, setOnlineView] = useState(() => rawServerView);
   const [busy, setBusy] = useState(false);
   const [actError, setActError] = useState('');
 
-  const view = isOffline ? offlineView : serverView;
-  const setData = isOffline ? setOfflineView : setServerData;
+  const view = isOffline ? offlineView : (onlineView || rawServerView);
+  const setData = isOffline ? setOfflineView : setOnlineView;
 
   useEffect(() => {
     if (!view) return;
@@ -212,6 +216,12 @@ export default function MatchPage() {
   }, [view?.canManage, view?.match?.status, liveSyncEnabled]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const queueSyncRef = useRef(null);
+  useEffect(() => {
+    if (!isOffline && rawServerView) {
+      if (queueSyncRef.current) queueSyncRef.current(rawServerView);
+      else setOnlineView(rawServerView);
+    }
+  }, [isOffline, rawServerView]);
 
   // Runs an action (API or offline storage), replaces the view with the updated state.
   const act = async (fn) => {
@@ -235,23 +245,33 @@ export default function MatchPage() {
   const onlineQueueProps = useBallQueue({
     matchId: id,
     view,
-    setData,
+    setData: setOnlineView,
     setActError,
     liveSyncEnabled,
     syncInterval: liveSyncInterval,
   });
   queueSyncRef.current = onlineQueueProps?.syncServerView;
+
+  const offlineViewRef = useRef(offlineView);
+  offlineViewRef.current = offlineView;
+
   const offlineQueueProps = useMemo(() => {
     if (!isOffline) return null;
     return {
       queue: [],
       syncStatus: 'synced',
       sendBall: (candidate) => {
+        const curr = offlineViewRef.current;
+        const currIdx = (curr?.match?.currentInnings || 1) - 1;
+        const currState = curr?.innings?.[currIdx]?.state;
+        if (currState?.completed) return false;
         try {
           const updated = recordOfflineBall(id, candidate);
+          offlineViewRef.current = updated;
           setOfflineView(updated);
           return true;
         } catch (e) {
+          if (e.message === 'Innings is already complete') return false;
           setActError(e.message);
           return false;
         }
@@ -259,6 +279,7 @@ export default function MatchPage() {
       undoBall: () => {
         try {
           const updated = undoOfflineBall(id);
+          offlineViewRef.current = updated;
           setOfflineView(updated);
           return true;
         } catch (e) {
@@ -696,7 +717,7 @@ function TargetView({ view, act, busy, id, queueProps }) {
       if (queueProps?.flushQueue) {
         const synced = await queueProps.flushQueue();
         if (!synced?.ok) {
-          setSyncWaitMsg(synced?.error || 'Saving scores… Please wait a moment and try again.');
+          setSyncWaitMsg(synced?.error || 'Updating scores… Please wait a moment and try again.');
           return;
         }
       }
@@ -721,8 +742,8 @@ function TargetView({ view, act, busy, id, queueProps }) {
 
         {isSyncing && (
           <div className="mt-3 flex items-center justify-center gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-900">
-            <Loader2 className="h-4 w-4 animate-spin text-amber-600 shrink-0" />
-            <span>Saving scores… Please wait</span>
+            <span className="h-2 w-2 rounded-full bg-amber-600 animate-pulse shrink-0" />
+            <span>Updating scores… Please wait</span>
           </div>
         )}
 
@@ -871,8 +892,9 @@ function LiveView({ view, act, busy, id, queueProps }) {
 
   const send = (runs, wicket, ex = extra) => {
     const candidate = { striker, nonStriker, bowler, runs, extra: ex, wicket: wicket || null };
+    const accepted = sendBall(candidate);
+    if (!accepted) return false;
     playBallSound(candidate);
-    sendBall(candidate);
     setExtra(null);
     setExtraRuns(0);
     setSel({ striker: '', nonStriker: '', bowler: '' });
@@ -896,7 +918,7 @@ function LiveView({ view, act, busy, id, queueProps }) {
       if (queueProps?.flushQueue) {
         const synced = await queueProps.flushQueue();
         if (!synced?.ok) {
-          throw new Error(synced?.error || 'Saving scores… Please wait a moment and try again.');
+          throw new Error(synced?.error || 'Updating scores… Please wait a moment and try again.');
         }
       }
       return api(`/matches/${id}/finish`, { method: 'POST', body: { force: endForce || undefined, tieBreakWinner: winnerToSend } });
@@ -941,7 +963,7 @@ function LiveView({ view, act, busy, id, queueProps }) {
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             {syncStatus === 'syncing' && (
               <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/20 px-2 py-0.5 text-[11px] text-amber-300">
-                <Loader2 className="h-3 w-3 animate-spin" /> Saving…
+                <span className="h-1.5 w-1.5 rounded-full bg-amber-300 animate-pulse" /> Updating…
               </span>
             )}
             {syncStatus === 'offline' && (
@@ -955,22 +977,22 @@ function LiveView({ view, act, busy, id, queueProps }) {
                 onClick={() => queueProps?.flushQueue?.()}
                 className="inline-flex items-center gap-1 rounded-full bg-rose-500/25 hover:bg-rose-500/40 px-2 py-0.5 text-[11px] text-rose-200 cursor-pointer"
               >
-                Retry
+                Retry update
               </button>
             )}
             {syncStatus !== 'syncing' && syncStatus !== 'offline' && syncStatus !== 'error' && queue.length > 0 && !queueProps?.liveSyncEnabled && (
               <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/20 px-2 py-0.5 text-[11px] text-amber-200">
-                Saves after match
+                Updates after match
               </span>
             )}
             {syncStatus !== 'syncing' && syncStatus !== 'offline' && syncStatus !== 'error' && queue.length > 0 && queueProps?.liveSyncEnabled && (
               <span className="inline-flex items-center gap-1 rounded-full bg-sky-500/20 px-2 py-0.5 text-[11px] text-sky-200">
-                {queue.length}/{queueProps?.syncInterval || 1}
+                Updating ({queue.length}/{queueProps?.syncInterval || 1})
               </span>
             )}
             {syncStatus === 'synced' && queue.length === 0 && (
               <span className="inline-flex items-center gap-1 text-[11px] text-emerald-400">
-                {view.isOffline || !queueProps?.liveSyncEnabled ? 'Saves after match' : '✓ Saved'}
+                {view.isOffline || !queueProps?.liveSyncEnabled ? 'Updates after match' : '✓ Updated'}
               </span>
             )}
             <button
@@ -1158,11 +1180,11 @@ function LiveView({ view, act, busy, id, queueProps }) {
           )}
 
           {/* ─── Stable Scoring Keypad (Never Jumps / Shifts Layout) ─── */}
-          <section className="card space-y-2 p-2.5 sm:p-3 shadow-xs" aria-label="Scoring controls">
+          <section className="card space-y-2 p-2.5 sm:p-3 shadow-xs touch-manipulation select-none" aria-label="Scoring controls">
             <div className="grid grid-cols-4 gap-1.5 sm:gap-2">
               {EXTRA_BUTTONS.map(([v, label]) => (
                 <button key={v} type="button" aria-pressed={extra === v} disabled={!ready} onClick={() => { setExtra(extra === v ? null : v); setExtraRuns(0); }}
-                  className={`btn !py-2 !px-1 text-xs sm:text-sm font-bold rounded-xl transition ${extra === v ? 'bg-amber-400 text-amber-950 ring-2 ring-amber-500' : 'bg-slate-100 text-slate-800 hover:bg-slate-200'}`}>{label}</button>
+                  className={`btn transition-none touch-manipulation select-none !py-2 !px-1 text-xs sm:text-sm font-bold rounded-xl ${extra === v ? 'bg-amber-400 text-amber-950 ring-2 ring-amber-500' : 'bg-slate-100 text-slate-800 hover:bg-slate-200'}`}>{label}</button>
               ))}
             </div>
 
@@ -1174,22 +1196,22 @@ function LiveView({ view, act, busy, id, queueProps }) {
                 <div className="grid grid-cols-6 gap-1.5 sm:gap-2">
                   {RUN_BUTTONS.map((r) => (
                     <button key={r} type="button" disabled={!ready} aria-pressed={extraRuns === r} onClick={() => setExtraRuns(r)}
-                      className={`btn !px-0 !py-2 text-base font-black rounded-xl ${extraRuns === r ? 'bg-amber-500 text-amber-950 ring-2 ring-amber-700' : 'bg-white text-slate-800 ring-1 ring-slate-300 hover:bg-slate-50'}`}>{r}</button>
+                      className={`btn transition-none touch-manipulation select-none !px-0 !py-2 text-base font-black rounded-xl ${extraRuns === r ? 'bg-amber-500 text-amber-950 ring-2 ring-amber-700' : 'bg-white text-slate-800 ring-1 ring-slate-300 hover:bg-slate-50'}`}>{r}</button>
                   ))}
                 </div>
                 <p className="text-center text-xs font-medium text-amber-900">
                   {EXTRA_LABEL[extra]}{extraRuns ? ` + ${extraRuns} run${extraRuns > 1 ? 's' : ''}` : ''} = <span className="font-bold">{extraRuns + (extra === 'wide' || extra === 'noball' ? 1 : 0)} for the team</span>
                 </p>
                 <div className="grid grid-cols-2 gap-2">
-                  <button type="button" disabled={!ready} onClick={() => send(extraRuns, null)} className="btn btn-green !py-2 text-xs sm:text-sm font-bold">Add this ball</button>
-                  <button type="button" disabled={!ready} onClick={() => { setWicketType('runout'); setWicketOpen(true); }} className="btn btn-danger !py-2 text-xs sm:text-sm font-bold">+ Run out / Wicket</button>
+                  <button type="button" disabled={!ready} onClick={() => send(extraRuns, null)} className="btn transition-none touch-manipulation select-none btn-green !py-2 text-xs sm:text-sm font-bold">Add this ball</button>
+                  <button type="button" disabled={!ready} onClick={() => { setWicketType('runout'); setWicketOpen(true); }} className="btn transition-none touch-manipulation select-none btn-danger !py-2 text-xs sm:text-sm font-bold">+ Run out / Wicket</button>
                 </div>
               </div>
             ) : (
               <div className="grid grid-cols-6 gap-1.5 sm:gap-2">
                 {RUN_BUTTONS.map((r) => (
                   <button key={r} type="button" disabled={!ready} onClick={() => send(r)}
-                    className={`btn !px-0 !py-2.5 sm:!py-3 text-lg font-black rounded-xl transition ${r === 4 ? 'bg-blue-600 text-white hover:bg-blue-700 active:scale-95' : r === 6 ? 'bg-pitch-600 text-white hover:bg-pitch-700 active:scale-95' : 'bg-navy-800 text-white hover:bg-navy-700 active:scale-95'}`}>
+                    className={`btn transition-none touch-manipulation select-none !px-0 !py-2.5 sm:!py-3 text-lg font-black rounded-xl ${r === 4 ? 'bg-blue-600 text-white hover:bg-blue-700' : r === 6 ? 'bg-pitch-600 text-white hover:bg-pitch-700' : 'bg-navy-800 text-white hover:bg-navy-700'}`}>
                     {r === 0 ? 'Dot' : r}
                   </button>
                 ))}
@@ -1197,9 +1219,9 @@ function LiveView({ view, act, busy, id, queueProps }) {
             )}
 
             <div className="grid grid-cols-3 gap-1.5 sm:gap-2">
-              <button type="button" disabled={!ready} onClick={() => { setWicketType(null); setWicketOpen(true); }} className="btn btn-danger !py-2 text-xs sm:text-sm font-bold">Wicket</button>
-              <button type="button" disabled={!ready} onClick={() => { setWicketType('runout'); setWicketOpen(true); }} className="btn border border-red-300 bg-red-50 text-red-700 hover:bg-red-100 !py-2 text-xs sm:text-sm font-bold">Run Out</button>
-              <button type="button" disabled={busy || (!hasBalls && queue.length === 0)} onClick={() => setUndoOpen(true)} className="btn btn-outline !py-2 text-xs sm:text-sm font-bold relative">
+              <button type="button" disabled={!ready} onClick={() => { setWicketType(null); setWicketOpen(true); }} className="btn transition-none touch-manipulation select-none btn-danger !py-2 text-xs sm:text-sm font-bold">Wicket</button>
+              <button type="button" disabled={!ready} onClick={() => { setWicketType('runout'); setWicketOpen(true); }} className="btn transition-none touch-manipulation select-none border border-red-300 bg-red-50 text-red-700 hover:bg-red-100 !py-2 text-xs sm:text-sm font-bold">Run Out</button>
+              <button type="button" disabled={busy || (!hasBalls && queue.length === 0)} onClick={() => setUndoOpen(true)} className="btn transition-none touch-manipulation select-none btn-outline !py-2 text-xs sm:text-sm font-bold relative">
                 <Undo2 className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
                 <span>Undo</span>
                 {queue.length > 0 && (

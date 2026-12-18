@@ -19,7 +19,17 @@ export function MenuConfigProvider({ children }) {
   const userKey = userId ? `${userId}:${userRole}` : null;
 
   const [visibleKeys, setVisibleKeys] = useState(null); // null = not yet loaded
-  const [features, setFeatures] = useState({ offlineModeEnabled: false, liveMatchEnabled: true, liveBallSyncInterval: 1, tournamentsEnabled: true });
+  const [features, setFeatures] = useState(() => {
+    const defaults = { offlineModeEnabled: false, liveMatchEnabled: true, liveBallSyncInterval: 1, tournamentsEnabled: true };
+    try {
+      const raw = localStorage.getItem('cricket_c_/config/features/public');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed?.data?.features) return { ...defaults, ...parsed.data.features };
+      }
+    } catch {}
+    return defaults;
+  });
 
   const loadConfig = useCallback(async () => {
     const seq = ++latestConfigSeq;

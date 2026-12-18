@@ -1,5 +1,5 @@
 // PWA Service Worker: Network-First App Shell & Same-Origin Static Asset Caching
-const SHELL_CACHE = 'cricket-shell-v5';
+const SHELL_CACHE = 'cricket-shell-v6';
 
 const PRECACHE_URLS = [
   '/',

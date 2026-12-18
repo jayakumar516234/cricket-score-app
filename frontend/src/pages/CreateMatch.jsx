@@ -21,7 +21,7 @@ import {
   Radio,
 } from 'lucide-react';
 import { api } from '../api.js';
-import { useFetch } from '../useFetch.js';
+import { useFetch, seedCache } from '../useFetch.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useMenuConfig } from '../context/MenuConfigContext.jsx';
 import { ErrorBox, SkeletonForm, TeamLogo, DropdownSelect, Modal } from '../components/ui.jsx';
@@ -421,11 +421,16 @@ export default function CreateMatch() {
         localStorage.setItem(`cricket_last_opponent_${f.homeTeam}`, savedAwayId);
       } catch {}
       // In default Open Squad mode, skip the 15-player picker screen and enter the live match directly
+      let initialView = res?.match ? res : null;
       if (res?.match?.id && res?.match?.status === 'scheduled' && res?.match?.fixedXI === false) {
-        await api(`/matches/${res.match.id}/start`, {
+        const started = await api(`/matches/${res.match.id}/start`, {
           method: 'POST',
           body: { fixedXI: false, home: { playerIds: [], guests: [] }, away: { playerIds: [], guests: [] } },
         }).catch(() => null);
+        if (started?.match) initialView = started;
+      }
+      if (initialView?.match?.id) {
+        seedCache(`/matches/${initialView.match.id}`, initialView);
       }
       nav(`/matches/${res.match.id}`);
     } catch (err) {
