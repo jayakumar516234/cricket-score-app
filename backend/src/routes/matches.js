@@ -120,6 +120,7 @@ const ballSchema = z.object({
   bowler: z.string().min(1, 'Select a bowler'),
   runs: z.number().int().min(0).max(7).optional().default(0),
   extra: z.enum(EXTRAS).nullable().optional().default(null),
+  allowBowlerChange: z.boolean().optional(),
   wicket: z.object({
     type: z.enum(WICKET_TYPES),
     dismissed: z.enum(['striker', 'nonStriker']).optional(),
@@ -128,7 +129,7 @@ const ballSchema = z.object({
 });
 
 const batchBallsSchema = z.object({
-  balls: z.array(ballSchema).min(1).max(300),
+  balls: z.array(ballSchema).min(1).max(650),
 });
 
 function toBallCandidate(input) {
@@ -929,30 +930,63 @@ router.post('/:id/continue', wrap(async (req, res) => {
 
 const finishSchema = z.object({ force: z.boolean().optional(), tieBreakWinner: oid.optional() });
 
-router.post('/:id/finish', wrap(async (req, res) => {
-  const match = await getMatch(req.params.id);
-  await requireManage(req.user, match);
-  const body = parse(finishSchema, req.body || {});
-  if (match.status !== 'live' || match.currentInnings !== 2) throw new HttpError(409, 'The match can only be ended during the second innings');
+async function appendValidatedBalls(match, innings, rawBalls, userId) {
+  if (!Array.isArray(rawBalls) || rawBalls.length === 0) {
+    return (await loadState(match, innings)).state;
+  }
+  const { cfg, deliveries } = await loadState(match, innings);
+  const runningDeliveries = [...deliveries];
+  const docsToInsert = [];
+  for (let i = 0; i < rawBalls.length; i++) {
+    const candidate = toBallCandidate(rawBalls[i]);
+    const runningState = computeInnings(runningDeliveries, cfg);
+    const problem = validateBall(runningState, cfg, candidate);
+    if (problem) throw new HttpError(400, `Ball ${i + 1}: ${problem}`);
+    runningDeliveries.push(candidate);
+    docsToInsert.push(buildDeliveryDoc(match._id, innings._id, deliveries.length + 1 + i, candidate, userId));
+  }
+  try {
+    await Delivery.insertMany(docsToInsert);
+  } catch (e) {
+    if (e.code === 11000) throw new HttpError(409, 'Another scorer just added a ball. Refresh and try again');
+    throw e;
+  }
+  const next = await loadState(match, innings);
+  await syncSummary(innings, next.state);
+  return next.state;
+}
 
+async function finalizeMatch(match, reqUser, { force, tieBreakWinner } = {}) {
   const inn1 = await Innings.findOne({ match: match._id, number: 1 });
   const inn2 = await Innings.findOne({ match: match._id, number: 2 });
+  if (!inn1 || !inn2) throw new HttpError(409, 'The match can only be ended during the second innings');
   const s1 = (await loadState(match, inn1)).state;
   const s2 = (await loadState(match, inn2)).state;
-  if (!s2.completed && !body.force) throw new HttpError(409, 'The second innings is still in progress. Confirm that you want to end the match early', { code: 'INNINGS_IN_PROGRESS' });
+  if (!s2.completed && !force) {
+    throw new HttpError(409, 'The second innings is still in progress. Confirm that you want to end the match early', { code: 'INNINGS_IN_PROGRESS' });
+  }
 
   const teams = await Team.find({ _id: { $in: [match.homeTeam, match.awayTeam] } }).select('name');
   const teamNames = Object.fromEntries(teams.map((t) => [sid(t._id), t.name]));
   const names = playerNames(match, await resolveMatchXI(match));
 
   const tied = s1.runs === s2.runs;
-  let tieBreakWinner = null;
-  if (tied && body.tieBreakWinner) {
-    if (![sid(match.homeTeam), sid(match.awayTeam)].includes(body.tieBreakWinner)) throw new HttpError(400, 'The tie-breaker winner must be one of the two teams');
-    tieBreakWinner = body.tieBreakWinner;
+  let resolvedTieWinner = null;
+  if (tied && tieBreakWinner) {
+    if (![sid(match.homeTeam), sid(match.awayTeam)].includes(tieBreakWinner)) {
+      throw new HttpError(400, 'The tie-breaker winner must be one of the two teams');
+    }
+    resolvedTieWinner = tieBreakWinner;
   }
 
-  const result = computeResult({ first: s1, second: s2, firstTeam: sid(inn1.battingTeam), secondTeam: sid(inn2.battingTeam), names: teamNames, tieBreakWinner });
+  const result = computeResult({
+    first: s1,
+    second: s2,
+    firstTeam: sid(inn1.battingTeam),
+    secondTeam: sid(inn2.battingTeam),
+    names: teamNames,
+    tieBreakWinner: resolvedTieWinner,
+  });
   const pom = pickPlayerOfMatch(
     [{ team: sid(inn1.battingTeam), state: s1 }, { team: sid(inn2.battingTeam), state: s2 }],
     [sid(inn1.bowlingTeam), sid(inn2.bowlingTeam)],
@@ -961,7 +995,14 @@ router.post('/:id/finish', wrap(async (req, res) => {
 
   match.status = 'completed';
   match.completedAt = new Date();
-  match.result = { winner: result.winner || undefined, tie: result.tie, byTieBreak: result.byTieBreak, marginType: result.margin.type, marginValue: result.margin.value, summary: result.summary };
+  match.result = {
+    winner: result.winner || undefined,
+    tie: result.tie,
+    byTieBreak: result.byTieBreak,
+    marginType: result.margin.type,
+    marginValue: result.margin.value,
+    summary: result.summary,
+  };
   if (pom) {
     const summaryParts = [];
     if (pom.balls || pom.runs) summaryParts.push(`${pom.runs} (${pom.balls})`);
@@ -974,7 +1015,13 @@ router.post('/:id/finish', wrap(async (req, res) => {
   inn2.status = 'completed';
   await inn2.save();
 
-  const snapshot = [inn1, inn2].map((inn, i) => ({ number: inn.number, battingTeam: sid(inn.battingTeam), bowlingTeam: sid(inn.bowlingTeam), target: inn.target, state: decorate(i === 0 ? s1 : s2, names) }));
+  const snapshot = [inn1, inn2].map((inn, i) => ({
+    number: inn.number,
+    battingTeam: sid(inn.battingTeam),
+    bowlingTeam: sid(inn.bowlingTeam),
+    target: inn.target,
+    state: decorate(i === 0 ? s1 : s2, names),
+  }));
   await Scorecard.findOneAndUpdate(
     { match: match._id },
     { match: match._id, innings: snapshot, result: match.toObject().result, playerOfMatch: match.toObject().playerOfMatch },
@@ -994,7 +1041,6 @@ router.post('/:id/finish', wrap(async (req, res) => {
           loserEntry.status = 'eliminated';
         }
 
-        // If this is the Final match, mark winner as 'winner' and declare tournament completed
         const isFinal = (match.tournamentRound || '').toLowerCase().includes('final') &&
           !(match.tournamentRound || '').toLowerCase().includes('semi') &&
           !(match.tournamentRound || '').toLowerCase().includes('quarter');
@@ -1019,7 +1065,70 @@ router.post('/:id/finish', wrap(async (req, res) => {
     }
   }
 
-  await audit(req.user, 'match.finish', 'Match', match._id, { summary: result.summary, forced: !!body.force && !s2.completed });
+  await audit(reqUser, 'match.finish', 'Match', match._id, { summary: result.summary, forced: !!force && !s2.completed });
+  return buildView(match, reqUser);
+}
+
+router.post('/:id/finish', wrap(async (req, res) => {
+  const match = await getMatch(req.params.id);
+  await requireManage(req.user, match);
+  const body = parse(finishSchema, req.body || {});
+  if (match.status !== 'live' || match.currentInnings !== 2) throw new HttpError(409, 'The match can only be ended during the second innings');
+  res.json(await finalizeMatch(match, req.user, body));
+}));
+
+const completeLocalSchema = z.object({
+  inn1Balls: z.array(ballSchema).max(650).optional().default([]),
+  startSecondInnings: z.boolean().optional().default(false),
+  inn2Balls: z.array(ballSchema).max(650).optional().default([]),
+  finish: z.boolean().optional().default(false),
+  force: z.boolean().optional(),
+  tieBreakWinner: oid.optional(),
+});
+
+// Single-request upload of locally buffered 1st/2nd innings balls (and optional match finish)
+router.post('/:id/complete-local', wrap(async (req, res) => {
+  const match = await getMatch(req.params.id);
+  await requireManage(req.user, match);
+  if (match.status !== 'live') throw new HttpError(409, 'Match is not live');
+  const body = parse(completeLocalSchema, req.body || {});
+
+  if (match.currentInnings === 1 && body.inn1Balls.length > 0) {
+    const inn1 = await Innings.findOne({ match: match._id, number: 1 });
+    if (!inn1) throw new HttpError(400, 'First innings not found');
+    await appendValidatedBalls(match, inn1, body.inn1Balls, req.user._id);
+  }
+
+  if (match.currentInnings === 1 && (body.startSecondInnings || body.inn2Balls.length > 0 || body.finish)) {
+    const first = await Innings.findOne({ match: match._id, number: 1 });
+    const { state } = await loadState(match, first);
+    if (!state.completed) throw new HttpError(409, 'The first innings is not finished yet');
+    let second = await Innings.findOne({ match: match._id, number: 2 });
+    if (!second) {
+      second = await Innings.create({
+        match: match._id,
+        number: 2,
+        battingTeam: first.bowlingTeam,
+        bowlingTeam: first.battingTeam,
+        target: state.runs + 1,
+      });
+    }
+    match.currentInnings = 2;
+    await match.save();
+    await audit(req.user, 'match.innings2', 'Match', match._id, { target: state.runs + 1 });
+  }
+
+  if (match.currentInnings === 2 && body.inn2Balls.length > 0) {
+    const inn2 = await Innings.findOne({ match: match._id, number: 2 });
+    if (!inn2) throw new HttpError(400, 'Second innings not found');
+    await appendValidatedBalls(match, inn2, body.inn2Balls, req.user._id);
+  }
+
+  if (body.finish) {
+    if (match.currentInnings !== 2) throw new HttpError(409, 'The match can only be ended during the second innings');
+    return res.json(await finalizeMatch(match, req.user, { force: body.force, tieBreakWinner: body.tieBreakWinner }));
+  }
+
   res.json(await buildView(match, req.user));
 }));
 
@@ -1046,14 +1155,11 @@ const addMatchPlayerSchema = z.object({
   jerseyNumber: z.coerce.number().int().min(0).max(999).nullable().optional(),
 });
 
-// Add a player directly inside a live match (primarily for Open Squad mode)
+// Add a player directly inside a live match
 router.post('/:id/players', wrap(async (req, res) => {
   const match = await getMatch(req.params.id);
   await requireManage(req.user, match);
   if (match.status !== 'live') throw new HttpError(409, 'Players can only be added while the match is live');
-  if (match.fixedXI !== false) {
-    throw new HttpError(400, 'Squad cannot be changed mid-match in Fixed 11 mode');
-  }
   const body = parse(addMatchPlayerSchema, req.body || {});
   const list = match.xi?.[body.side] || [];
   if (list.length >= 30) throw new HttpError(400, 'Maximum 30 players reached for this team');

@@ -328,7 +328,7 @@ export default function TeamForm() {
         })),
       };
       const res = await api(editing ? `/teams/${id}` : '/teams', { method: editing ? 'PUT' : 'POST', body });
-      invalidateCache(['/teams', '/stats', '/matches']);
+      invalidateCache(['/teams', '/stats', '/matches', '/tournaments']);
       nav(`/teams/${res.team.id}`);
     } catch (err) {
       if (!editing && showOfflineFeature && (!navigator.onLine || err.message?.includes('network') || err.message?.includes('fetch'))) {
@@ -533,7 +533,7 @@ export default function TeamForm() {
                 battingStyle: saved.battingStyle || '',
                 bowlingStyle: saved.bowlingStyle || '',
               });
-              invalidateCache(['/teams', '/stats', '/matches']);
+              invalidateCache(['/teams', '/stats', '/matches', '/tournaments']);
               setSaveNotice(`Player updated to "${saved.name}"`);
               setTimeout(() => setSaveNotice(''), 3000);
             } else {

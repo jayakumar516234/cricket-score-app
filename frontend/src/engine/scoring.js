@@ -326,12 +326,22 @@ export function validateBall(state, cfg, input) {
     if (!cfg.battingXI.includes(id)) return 'Batter is not in the batting XI';
     if (state.battingCard.find((b) => b.id === id)?.out) return 'That batter is already out';
   }
-  if (state.striker && state.striker !== striker) return 'Striker does not match the current state';
-  if (state.nonStriker && state.nonStriker !== nonStriker) return 'Non-striker does not match the current state';
+  const isStrikeSwap = Boolean(
+    state.striker &&
+    state.nonStriker &&
+    striker === state.nonStriker &&
+    nonStriker === state.striker
+  );
+  if (!isStrikeSwap) {
+    if (state.striker && state.striker !== striker) return 'Striker does not match the current state';
+    if (state.nonStriker && state.nonStriker !== nonStriker) return 'Non-striker does not match the current state';
+  }
 
   if (!bowler) return 'Select a bowler';
   if (!cfg.bowlingXI.includes(bowler)) return 'Bowler is not in the bowling XI';
-  if (state.bowler && state.bowler !== bowler) return 'The bowler cannot change in the middle of an over';
+  if (state.bowler && state.bowler !== bowler && !input.allowBowlerChange) {
+    return 'The bowler cannot change in the middle of an over';
+  }
   if (!state.bowler && !state.eligibleBowlers?.some((p) => (p.id || p) === bowler)) {
     return 'This bowler cannot bowl now (no consecutive overs, and the per-bowler over limit applies)';
   }
@@ -347,55 +357,99 @@ export function validateBall(state, cfg, input) {
   return null;
 }
 
-export function applyQueueToView(serverView, queue) {
-  if (!serverView || !queue || queue.length === 0) return serverView;
-  const match = serverView.match;
-  if (!match) return serverView;
-  const innIndex = (match.currentInnings || 1) - 1;
-  const inn = serverView.innings?.[innIndex];
-  if (!inn) return serverView;
+export function applyLocalFlowToView(serverView, flow) {
+  if (!serverView || !serverView.match) return serverView;
+  const inn1Balls = Array.isArray(flow?.inn1Balls) ? flow.inn1Balls : [];
+  const inn2Balls = Array.isArray(flow?.inn2Balls) ? flow.inn2Balls : [];
+  const inn2Started = Boolean(flow?.inn2Started);
 
+  if (inn1Balls.length === 0 && !inn2Started && inn2Balls.length === 0) {
+    return serverView;
+  }
+
+  const match = serverView.match;
   const names = {};
   [...(match.xi?.home || []), ...(match.xi?.away || [])].forEach((p) => {
     names[p.id] = p.name;
   });
 
-  const isHomeBatting = inn.battingTeam === match.homeTeam.id;
-  const battingXI = ((isHomeBatting ? match.xi?.home : match.xi?.away) || []).map((p) => p.id);
-  const bowlingXI = ((isHomeBatting ? match.xi?.away : match.xi?.home) || []).map((p) => p.id);
-  const cfg = {
-    maxOvers: match.overs,
-    battingXI,
-    bowlingXI,
-    target: inn.target ?? null,
+  const buildCfg = (battingTeamId, target) => {
+    const isHomeBatting = battingTeamId === match.homeTeam.id;
+    return {
+      maxOvers: match.overs,
+      battingXI: ((isHomeBatting ? match.xi?.home : match.xi?.away) || []).map((p) => p.id),
+      bowlingXI: ((isHomeBatting ? match.xi?.away : match.xi?.home) || []).map((p) => p.id),
+      target: target ?? null,
+    };
   };
 
-  const baseDeliveries = (inn.state?.balls || []).map((b) => ({
-    striker: b.striker,
-    nonStriker: b.nonStriker,
-    bowler: b.bowler,
-    runs: b.runs,
-    extra: b.extra,
-    wicket: b.wicket ? { type: b.wicket.type, dismissed: b.wicket.dismissed, fielder: b.wicket.fielder } : null,
-  }));
+  const toDeliveries = (balls = []) =>
+    balls.map((b) => ({
+      striker: b.striker,
+      nonStriker: b.nonStriker,
+      bowler: b.bowler,
+      runs: b.runs,
+      extra: b.extra,
+      wicket: b.wicket ? { type: b.wicket.type, dismissed: b.wicket.dismissed, fielder: b.wicket.fielder } : null,
+    }));
 
-  const allDeliveries = [
-    ...baseDeliveries,
-    ...queue.map((q) => q.candidate),
-  ];
+  const newInnings = [...(serverView.innings || [])];
+  const inn1 = newInnings[0];
+  if (inn1 && inn1Balls.length > 0 && (match.currentInnings || 1) === 1) {
+    const allInn1 = [...toDeliveries(inn1.state?.balls), ...inn1Balls.map((q) => q.candidate || q)];
+    newInnings[0] = {
+      ...inn1,
+      state: computeDecoratedInnings(allInn1, buildCfg(inn1.battingTeam, inn1.target), names),
+    };
+  }
 
-  const newState = computeDecoratedInnings(allDeliveries, cfg, names);
-
-  const newInnings = [...serverView.innings];
-  newInnings[innIndex] = {
-    ...inn,
-    state: newState,
-  };
+  let effectiveCurrentInnings = match.currentInnings || 1;
+  const updatedInn1 = newInnings[0];
+  if (inn2Started && effectiveCurrentInnings === 1 && newInnings.length < 2 && updatedInn1?.state?.completed) {
+    const target = updatedInn1.state.runs + 1;
+    const battingTeam = updatedInn1.bowlingTeam;
+    const bowlingTeam = updatedInn1.battingTeam;
+    newInnings.push({
+      number: 2,
+      battingTeam,
+      bowlingTeam,
+      target,
+      state: computeDecoratedInnings(
+        inn2Balls.map((q) => q.candidate || q),
+        buildCfg(battingTeam, target),
+        names
+      ),
+    });
+    effectiveCurrentInnings = 2;
+  } else if (newInnings[1] && inn2Balls.length > 0) {
+    const inn2 = newInnings[1];
+    const allInn2 = [...toDeliveries(inn2.state?.balls), ...inn2Balls.map((q) => q.candidate || q)];
+    newInnings[1] = {
+      ...inn2,
+      state: computeDecoratedInnings(allInn2, buildCfg(inn2.battingTeam, inn2.target), names),
+    };
+  }
 
   return {
     ...serverView,
+    match: {
+      ...match,
+      currentInnings: effectiveCurrentInnings,
+    },
     innings: newInnings,
   };
+}
+
+export function applyQueueToView(serverView, queue) {
+  if (!serverView || !queue || queue.length === 0) return serverView;
+  const match = serverView.match;
+  if (!match) return serverView;
+  const isInn2 = (match.currentInnings || 1) === 2;
+  return applyLocalFlowToView(serverView, {
+    inn1Balls: isInn2 ? [] : queue,
+    inn2Started: isInn2,
+    inn2Balls: isInn2 ? queue : [],
+  });
 }
 
 export function applyUndoToView(serverView) {

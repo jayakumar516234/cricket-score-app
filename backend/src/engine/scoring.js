@@ -271,12 +271,22 @@ export function validateBall(state, cfg, input) {
     if (!cfg.battingXI.includes(id)) return 'Batter is not in the batting XI';
     if (state.battingCard.find((b) => b.id === id)?.out) return 'That batter is already out';
   }
-  if (state.striker && state.striker !== striker) return 'Striker does not match the current state';
-  if (state.nonStriker && state.nonStriker !== nonStriker) return 'Non-striker does not match the current state';
+  const isStrikeSwap = Boolean(
+    state.striker &&
+    state.nonStriker &&
+    striker === state.nonStriker &&
+    nonStriker === state.striker
+  );
+  if (!isStrikeSwap) {
+    if (state.striker && state.striker !== striker) return 'Striker does not match the current state';
+    if (state.nonStriker && state.nonStriker !== nonStriker) return 'Non-striker does not match the current state';
+  }
 
   if (!bowler) return 'Select a bowler';
   if (!cfg.bowlingXI.includes(bowler)) return 'Bowler is not in the bowling XI';
-  if (state.bowler && state.bowler !== bowler) return 'The bowler cannot change in the middle of an over';
+  if (state.bowler && state.bowler !== bowler && !input.allowBowlerChange) {
+    return 'The bowler cannot change in the middle of an over';
+  }
   if (!state.bowler && !state.eligibleBowlers.includes(bowler)) {
     return 'This bowler cannot bowl now (no consecutive overs, and the per-bowler over limit applies)';
   }

@@ -117,7 +117,7 @@ export default function TeamDetail() {
             bowlingStyle: epBowling,
           },
         });
-        invalidateCache(['/teams', '/stats', '/matches']);
+        invalidateCache(['/teams', '/stats', '/matches', '/tournaments']);
         await reload();
       }
       setEditPlayer(null);

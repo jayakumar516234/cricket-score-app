@@ -336,6 +336,65 @@ export function finishOfflineMatch(matchId) {
   return getOfflineMatchView(matchId);
 }
 
+export function addOfflineMatchPlayer(matchId, { side = 'batting', name, role = 'Batsman', jerseyNumber = null }) {
+  const cleanName = String(name || '').trim();
+  if (!cleanName) throw new Error('Enter the player name');
+  const match = getOfflineMatch(matchId);
+  if (!match) throw new Error('Offline match not found');
+
+  const inn = match.innings[(match.currentInnings || 1) - 1] || match.innings[0];
+  let xiSide = 'home';
+  if (side === 'home' || side === 'away') {
+    xiSide = side;
+  } else if (inn) {
+    const targetId = side === 'bowling' ? inn.bowlingTeam : inn.battingTeam;
+    xiSide = targetId === match.awayTeam.id ? 'away' : 'home';
+  }
+  const teamKey = xiSide === 'away' ? 'awayTeam' : 'homeTeam';
+
+  const existingList = [
+    ...(match.xi?.[xiSide] || []),
+    ...(match[teamKey]?.players || []),
+  ];
+  if (existingList.some((p) => String(p.name || '').trim().toLowerCase() === cleanName.toLowerCase())) {
+    throw new Error('Player name already exists in this team');
+  }
+
+  const newPlayer = {
+    id: `off_p_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    name: cleanName,
+    role,
+    ...(jerseyNumber != null ? { jerseyNumber } : {}),
+    guest: true,
+  };
+
+  if (!match.xi) match.xi = { home: [], away: [] };
+  match.xi[xiSide] = [...(match.xi[xiSide] || []), newPlayer];
+  if (match[teamKey]) {
+    match[teamKey].players = [...(match[teamKey].players || []), newPlayer];
+  }
+
+  const names = {};
+  [...(match.xi.home || []), ...(match.xi.away || [])].forEach((p) => { names[p.id] = p.name; });
+
+  match.innings = (match.innings || []).map((inItem) => {
+    const isHomeBatting = inItem.battingTeam === match.homeTeam.id;
+    const battingXI = ((isHomeBatting ? match.xi.home : match.xi.away) || []).map((p) => p.id);
+    const bowlingXI = ((isHomeBatting ? match.xi.away : match.xi.home) || []).map((p) => p.id);
+    return {
+      ...inItem,
+      state: computeDecoratedInnings(
+        inItem.deliveries || [],
+        { maxOvers: match.overs, battingXI, bowlingXI, target: inItem.target ?? inItem.state?.target ?? null },
+        names
+      ),
+    };
+  });
+
+  saveOfflineMatch(match);
+  return getOfflineMatchView(matchId);
+}
+
 /**
  * Updates an offline match player's name (and matching local team roster if present).
  */

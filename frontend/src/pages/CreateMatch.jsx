@@ -21,7 +21,7 @@ import {
   Radio,
 } from 'lucide-react';
 import { api } from '../api.js';
-import { useFetch, seedCache } from '../useFetch.js';
+import { useFetch, seedCache, invalidateCache } from '../useFetch.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useMenuConfig } from '../context/MenuConfigContext.jsx';
 import { ErrorBox, SkeletonForm, TeamLogo, DropdownSelect, Modal } from '../components/ui.jsx';
@@ -39,7 +39,7 @@ export default function CreateMatch() {
   const showOfflineFeature = Boolean(features?.offlineModeEnabled);
   const isAdmin = isSuper || user?.role === 'admin';
 
-  const { data, loading, error } = useFetch('/teams?limit=100');
+  const { data, loading, error } = useFetch('/teams?limit=100', { useCache: false });
   const { data: subData, reload: reloadSub } = useFetch(
     features?.subscriptionEnabled && !isAdmin ? '/subscriptions/me' : null
   );
@@ -79,12 +79,14 @@ export default function CreateMatch() {
     }
   }, [showOfflineFeature, f.mode]);
 
-  const [guestPlayers, setGuestPlayers] = useState(
+  const defaultGuestList = () =>
     Array.from({ length: 11 }, (_, i) => ({
       name: `Player ${i + 1}`,
       role: i < 4 ? 'Batsman' : i === 4 ? 'Wicket Keeper' : i < 7 ? 'All-rounder' : 'Bowler',
-    }))
-  );
+    }));
+
+  const [guestPlayers, setGuestPlayers] = useState(defaultGuestList);
+  const [guestPlayersDirty, setGuestPlayersDirty] = useState(false);
 
   const [coinModalOpen, setCoinModalOpen] = useState(false);
   const [guestModalOpen, setGuestModalOpen] = useState(false);
@@ -249,21 +251,29 @@ export default function CreateMatch() {
       }
     : awayDoc;
 
-  // When an existing guest team is selected, fetch its actual squad so 11 players load
+  // When an existing guest team is selected, fetch its fresh squad so saved player names load accurately
   const { data: awayTeamData } = useFetch(
-    f.awayTeam && f.awayTeam !== 'guest' && awayDoc?.isGuest ? `/teams/${f.awayTeam}` : null
+    f.awayTeam && f.awayTeam !== 'guest' && awayDoc?.isGuest ? `/teams/${f.awayTeam}` : null,
+    { useCache: false }
   );
 
   useEffect(() => {
-    if (awayTeamData?.players && awayTeamData.players.length >= 11) {
+    setGuestPlayersDirty(false);
+    if (f.awayTeam === 'guest') {
+      setGuestPlayers(defaultGuestList());
+    }
+  }, [f.awayTeam]);
+
+  useEffect(() => {
+    if (!guestPlayersDirty && f.awayTeam && f.awayTeam !== 'guest' && awayTeamData?.players && awayTeamData.players.length >= 2) {
       setGuestPlayers(
-        awayTeamData.players.slice(0, 11).map((p, idx) => ({
+        awayTeamData.players.map((p, idx) => ({
           name: p.name || `Player ${idx + 1}`,
           role: p.role || (idx < 4 ? 'Batsman' : idx === 4 ? 'Wicket Keeper' : idx < 7 ? 'All-rounder' : 'Bowler'),
         }))
       );
     }
-  }, [awayTeamData]);
+  }, [awayTeamData, f.awayTeam, guestPlayersDirty]);
 
   // Auto-sync guest team name if selecting an existing guest team
   useEffect(() => {
@@ -380,13 +390,25 @@ export default function CreateMatch() {
         homeTeam: f.homeTeam,
         awayTeam: isGuest ? 'guest' : f.awayTeam,
         isGuestOpponent: isGuest,
-        guestTeam: (isGuest || isOpponentGuest)
+        guestTeam: isGuest
           ? {
               name: f.guestTeamName.trim() || 'Guest XI',
               players: guestPlayers.map((p, idx) => ({
                 name: p.name.trim() || `Player ${idx + 1}`,
                 role: p.role,
               })),
+            }
+          : isOpponentGuest
+          ? {
+              name: f.guestTeamName.trim() || awayDoc?.name || 'Guest XI',
+              ...(guestPlayersDirty
+                ? {
+                    players: guestPlayers.map((p, idx) => ({
+                      name: p.name.trim() || `Player ${idx + 1}`,
+                      role: p.role,
+                    })),
+                  }
+                : {}),
             }
           : undefined,
         format: Number(f.overs) === 20 ? 'T20' : Number(f.overs) === 10 ? 'T10' : Number(f.overs) === 50 ? 'ODI' : 'Custom',
@@ -399,8 +421,21 @@ export default function CreateMatch() {
       };
 
       if (f.mode === 'offline') {
-        const homeDoc = home || { id: 'home_local', name: 'Home Team', players: [] };
-        const awayDocFinal = effectiveAway || { id: 'away_local', name: 'Opponent', players: [] };
+        let homeDoc = home || { id: 'home_local', name: 'Home Team', players: [] };
+        let awayDocFinal = effectiveAway || { id: 'away_local', name: 'Opponent', players: [] };
+        if ((!homeDoc.players || !homeDoc.players.length) && f.homeTeam && !String(f.homeTeam).startsWith('local_')) {
+          const hd = await api(`/teams/${f.homeTeam}`).catch(() => null);
+          if (hd?.players?.length) homeDoc = { ...homeDoc, players: hd.players };
+        }
+        if (isGuest) {
+          awayDocFinal = {
+            ...awayDocFinal,
+            players: guestPlayers.map((p, idx) => ({ id: `g_${idx + 1}`, name: p.name.trim() || `Player ${idx + 1}`, role: p.role })),
+          };
+        } else if ((!awayDocFinal.players || !awayDocFinal.players.length) && f.awayTeam && !String(f.awayTeam).startsWith('local_')) {
+          const ad = await api(`/teams/${f.awayTeam}`).catch(() => null);
+          if (ad?.players?.length) awayDocFinal = { ...awayDocFinal, players: ad.players };
+        }
         const offlineMatch = createOfflineMatch({
           name: f.name || `${homeDoc.name} vs ${awayDocFinal.name}`,
           homeTeam: homeDoc,
@@ -432,6 +467,7 @@ export default function CreateMatch() {
       if (initialView?.match?.id) {
         seedCache(`/matches/${initialView.match.id}`, initialView);
       }
+      invalidateCache('/matches');
       nav(`/matches/${res.match.id}`);
     } catch (err) {
       setFormError(err.message || 'Failed to create match');
@@ -734,7 +770,7 @@ export default function CreateMatch() {
                     title="Customize 11 players"
                   >
                     <Users className="h-3.5 w-3.5" />
-                    <span>11 Players</span>
+                    <span>{guestPlayers.length} Players</span>
                   </button>
                 </div>
                 <p className="text-[9.5px] text-amber-700 font-medium leading-tight">
@@ -1025,6 +1061,7 @@ export default function CreateMatch() {
                     const updated = [...guestPlayers];
                     updated[idx] = { ...updated[idx], name: e.target.value };
                     setGuestPlayers(updated);
+                    setGuestPlayersDirty(true);
                     if (guestModalError) setGuestModalError('');
                   }}
                   placeholder={`Player ${idx + 1}`}
@@ -1037,6 +1074,7 @@ export default function CreateMatch() {
                       const updated = [...guestPlayers];
                       updated[idx] = { ...updated[idx], role: val };
                       setGuestPlayers(updated);
+                      setGuestPlayersDirty(true);
                     }}
                     options={[
                       { value: 'Batsman', label: '🏏 Bat' },

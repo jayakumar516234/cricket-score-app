@@ -25,6 +25,7 @@ import {
   deleteOfflineMatch,
   saveOfflineMatch,
   updateOfflineMatchPlayer,
+  addOfflineMatchPlayer,
 } from '../utils/offlineStorage.js';
 import { WifiOff } from 'lucide-react';
 
@@ -40,126 +41,44 @@ const EXTRA_BUTTONS = [['wide', 'Wide'], ['noball', 'No Ball'], ['bye', 'Bye'], 
 const RUN_BUTTONS = [0, 1, 2, 3, 4, 6];
 const EXTRA_LABEL = { wide: 'Wide', noball: 'No Ball', bye: 'Bye', legbye: 'Leg Bye' };
 
-// Clean, symmetrical Live Sharing & Spectator QR Code Dock
+// Minimal Match Share Dock: WhatsApp icon + Spectator QR icon only
 function MatchLiveShareBar({ view, id, onOpenQr }) {
-  const [copiedScore, setCopiedScore] = useState(false);
-  const [copiedLink, setCopiedLink] = useState(false);
-
-  const liveUrl = typeof window !== 'undefined' ? `${window.location.origin}/live/${id}` : '';
-
   const handleWhatsApp = () => {
     const text = generateWhatsAppMessage(view);
     const url = `https://api.whatsapp.com/send?text=${encodeURIComponent(text)}`;
     window.open(url, '_blank');
   };
 
-  const handleCopyScore = async () => {
-    const text = generateWhatsAppMessage(view);
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopiedScore(true);
-      setTimeout(() => setCopiedScore(false), 2500);
-    } catch {}
-  };
-
-  const handleCopyLink = async () => {
-    try {
-      await navigator.clipboard.writeText(liveUrl);
-      setCopiedLink(true);
-      setTimeout(() => setCopiedLink(false), 2500);
-    } catch {}
-  };
-
   return (
-    <section className="card p-3 sm:p-3.5 border border-slate-200/90 shadow-2xs space-y-2.5">
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-1.5">
-          <Share2 className="h-4 w-4 text-emerald-600" />
-          <h3 className="text-xs sm:text-sm font-bold text-slate-800">
-            Live Share & Spectator Access
-          </h3>
-        </div>
-        <span className="badge bg-emerald-50 text-emerald-700 border border-emerald-200/80 text-[10px] font-bold py-0.5 px-2 rounded-full flex items-center gap-1">
-          <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
-          Live Link
+    <section className="card p-2.5 border border-slate-200/90 shadow-2xs flex items-center justify-center gap-3">
+      <button
+        type="button"
+        onClick={handleWhatsApp}
+        className="inline-flex h-11 w-14 items-center justify-center rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white shadow-xs transition active:scale-[0.97]"
+        title="Share scorecard on WhatsApp"
+        aria-label="Share scorecard on WhatsApp"
+      >
+        <svg viewBox="0 0 24 24" className="h-5 w-5 fill-current" aria-hidden="true">
+          <path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413z" />
+        </svg>
+      </button>
+
+      {!view?.isOffline ? (
+        <button
+          type="button"
+          onClick={onOpenQr}
+          className="inline-flex h-11 w-14 items-center justify-center rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white shadow-xs transition active:scale-[0.97]"
+          title="Fan Live QR Code"
+          aria-label="Fan Live QR Code"
+        >
+          <QrCode className="h-5 w-5" aria-hidden="true" />
+        </button>
+      ) : (
+        <span className="inline-flex h-11 items-center gap-1.5 rounded-xl bg-amber-500/10 border border-amber-500/25 px-3 text-xs text-amber-900 font-bold">
+          <WifiOff className="h-4 w-4 text-amber-600 shrink-0" />
+          <span>Offline Local</span>
         </span>
-      </div>
-
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-        {/* WhatsApp Share Action Group */}
-        <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            onClick={handleWhatsApp}
-            className="flex-1 inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 h-10 px-3 text-xs sm:text-sm font-bold text-white shadow-xs transition active:scale-[0.98]"
-            title="Share live scorecard on WhatsApp"
-          >
-            <svg viewBox="0 0 24 24" className="h-4 w-4 shrink-0 fill-current" aria-hidden="true">
-              <path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413z" />
-            </svg>
-            <span className="truncate">Share on WhatsApp</span>
-          </button>
-          <button
-            type="button"
-            onClick={handleCopyScore}
-            className="h-10 px-2.5 sm:px-3 inline-flex items-center justify-center gap-1 rounded-xl border border-slate-200/90 bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs font-semibold shadow-2xs transition active:scale-[0.98] shrink-0"
-            title="Copy live score text to clipboard"
-          >
-            {copiedScore ? (
-              <>
-                <Check className="h-3.5 w-3.5 text-emerald-600" />
-                <span className="text-emerald-700 text-[11px] font-bold">Copied!</span>
-              </>
-            ) : (
-              <>
-                <Copy className="h-3.5 w-3.5 text-slate-500" />
-                <span className="text-[11px]">Copy</span>
-              </>
-            )}
-          </button>
-        </div>
-
-        {/* Fan Live QR Code & Link Action Group (Only for Online Matches) */}
-        {view?.isOffline ? (
-          <div className="flex-1 flex items-center justify-between rounded-xl bg-amber-500/10 border border-amber-500/25 px-3 py-1.5 text-xs text-amber-900 font-bold min-h-[40px]">
-            <div className="flex items-center gap-1.5 min-w-0">
-              <WifiOff className="h-4 w-4 text-amber-600 shrink-0" />
-              <span className="truncate">Offline Local Match · Stored on device</span>
-            </div>
-            <span className="badge bg-amber-200 text-amber-950 border border-amber-300 text-[9.5px] font-black shrink-0">Private</span>
-          </div>
-        ) : (
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={onOpenQr}
-              className="flex-1 inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 h-10 px-3 text-xs sm:text-sm font-bold text-white shadow-xs transition active:scale-[0.98]"
-              title="Open Fan Live QR Code & Ground Poster"
-            >
-              <QrCode className="h-4 w-4 shrink-0 text-white" />
-              <span className="truncate">Fan Live QR Code</span>
-            </button>
-            <button
-              type="button"
-              onClick={handleCopyLink}
-              className="h-10 px-2.5 sm:px-3 inline-flex items-center justify-center gap-1 rounded-xl border border-slate-200/90 bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs font-semibold shadow-2xs transition active:scale-[0.98] shrink-0"
-              title="Copy live match spectator link"
-            >
-              {copiedLink ? (
-                <>
-                  <Check className="h-3.5 w-3.5 text-blue-600" />
-                  <span className="text-blue-700 text-[11px] font-bold">Copied!</span>
-                </>
-              ) : (
-                <>
-                  <Copy className="h-3.5 w-3.5 text-slate-500" />
-                  <span className="text-[11px]">Link</span>
-                </>
-              )}
-            </button>
-          </div>
-        )}
-      </div>
+      )}
     </section>
   );
 }
@@ -648,7 +567,7 @@ function XISide({ team, editable, fixedXI = true, value, onChange }) {
   );
 }
 
-function AddPlayerModal({ open, onClose, teamName, onAdd }) {
+function AddPlayerModal({ open, onClose, teamName, onAdd, sides, activeSide, onSideChange }) {
   const [f, setF] = useState({ name: '', role: 'Batsman', jersey: '' });
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
@@ -667,6 +586,27 @@ function AddPlayerModal({ open, onClose, teamName, onAdd }) {
     <Modal open={open} onClose={onClose} title={`Add player to ${teamName}`}>
       <form onSubmit={submit} className="space-y-4" noValidate>
         <ErrorBox message={err} />
+        {Array.isArray(sides) && sides.length === 2 && (
+          <div>
+            <label className="label">Select Team</label>
+            <div className="grid grid-cols-2 gap-2">
+              {sides.map((s) => (
+                <button
+                  key={s.key}
+                  type="button"
+                  onClick={() => onSideChange?.(s.key)}
+                  className={`rounded-xl border px-3 py-2 text-xs font-bold transition ${
+                    activeSide === s.key
+                      ? 'border-pitch-600 bg-pitch-50 text-pitch-900 ring-1 ring-pitch-500'
+                      : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                  }`}
+                >
+                  {s.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
         <div><label className="label" htmlFor="np-name">Player name <span className="text-red-500">*</span></label><input id="np-name" className="input" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} maxLength={60} autoFocus /></div>
         <div className="grid grid-cols-2 gap-3">
           <div><label className="label" htmlFor="np-role">Role</label>
@@ -708,6 +648,11 @@ function TargetView({ view, act, busy, id, queueProps }) {
         saveOfflineMatch(m);
         return getOfflineMatchView(id);
       });
+      return;
+    }
+
+    if (queueProps?.liveSyncEnabled === false && queueProps?.startSecondInningsLocally) {
+      queueProps.startSecondInningsLocally();
       return;
     }
 
@@ -814,9 +759,18 @@ function LiveView({ view, act, busy, id, queueProps }) {
   const [qrOpen, setQrOpen] = useState(false);
   const [addPlayerSide, setAddPlayerSide] = useState(null); // null | 'home' | 'away'
   const [editingPlayer, setEditingPlayer] = useState(null);
-  const canAddSquadPlayer = !view.isOffline && match.fixedXI === false && manage && !st.completed;
+  const [strikeSwapped, setStrikeSwapped] = useState(false);
+  const [changingBowler, setChangingBowler] = useState(false);
+  const [bowlerOverride, setBowlerOverride] = useState('');
+  const canAddSquadPlayer = Boolean(manage && !st.completed);
   const battingSide = inn.battingTeam === match.homeTeam.id ? 'home' : 'away';
   const bowlingSide = battingSide === 'home' ? 'away' : 'home';
+
+  useEffect(() => {
+    setStrikeSwapped(false);
+    setChangingBowler(false);
+    setBowlerOverride('');
+  }, [match.currentInnings, st.balls.length, st.striker, st.nonStriker]);
 
   const toggleSound = () => {
     const next = !soundOn;
@@ -824,9 +778,11 @@ function LiveView({ view, act, busy, id, queueProps }) {
     setSoundEnabled(next);
   };
 
-  const striker = st.striker || sel.striker;
-  const nonStriker = st.nonStriker || sel.nonStriker;
-  const bowler = st.bowler || sel.bowler;
+  const baseStriker = st.striker || sel.striker;
+  const baseNonStriker = st.nonStriker || sel.nonStriker;
+  const striker = strikeSwapped && baseStriker && baseNonStriker ? baseNonStriker : baseStriker;
+  const nonStriker = strikeSwapped && baseStriker && baseNonStriker ? baseStriker : baseNonStriker;
+  const bowler = bowlerOverride || st.bowler || sel.bowler;
   const nameOf = (list, pid) => (list || []).find((p) => p.id === pid)?.name;
   const ready = !st.completed && striker && nonStriker && bowler && striker !== nonStriker;
   const hasBalls = st.balls.length > 0;
@@ -874,7 +830,7 @@ function LiveView({ view, act, busy, id, queueProps }) {
     if (existing) {
       return [existing];
     }
-    const bName = st.bowlerName || nameOf(st.eligibleBowlers, bowler) || nameOf(bowling?.players, bowler) || 'Bowler';
+    const bName = (bowler === st.bowler ? st.bowlerName : '') || nameOf(st.eligibleBowlers, bowler) || nameOf(bowling?.players, bowler) || 'Bowler';
     return [{
       id: bowler,
       name: bName,
@@ -891,12 +847,24 @@ function LiveView({ view, act, busy, id, queueProps }) {
   const needsTieWinner = isTied && tieDecision === 'super_over';
 
   const send = (runs, wicket, ex = extra) => {
-    const candidate = { striker, nonStriker, bowler, runs, extra: ex, wicket: wicket || null };
+    const allowBowlerChange = Boolean(bowlerOverride && st.bowler && bowlerOverride !== st.bowler);
+    const candidate = {
+      striker,
+      nonStriker,
+      bowler,
+      runs,
+      extra: ex,
+      wicket: wicket || null,
+      ...(allowBowlerChange ? { allowBowlerChange: true } : {}),
+    };
     const accepted = sendBall(candidate);
     if (!accepted) return false;
     playBallSound(candidate);
     setExtra(null);
     setExtraRuns(0);
+    setStrikeSwapped(false);
+    setChangingBowler(false);
+    setBowlerOverride('');
     setSel({ striker: '', nonStriker: '', bowler: '' });
     return true;
   };
@@ -914,6 +882,9 @@ function LiveView({ view, act, busy, id, queueProps }) {
     const r = await act(async () => {
       if (view.isOffline) {
         return finishOfflineMatch(id);
+      }
+      if (queueProps && (queueProps.liveSyncEnabled === false || queueProps.hasLocalFlow) && queueProps.completeMatchLocally) {
+        return queueProps.completeMatchLocally({ force: endForce || undefined, tieBreakWinner: winnerToSend });
       }
       if (queueProps?.flushQueue) {
         const synced = await queueProps.flushQueue();
@@ -1065,37 +1036,58 @@ function LiveView({ view, act, busy, id, queueProps }) {
 
       {manage && !st.completed && (
         <>
-          {(!ready) && (
+          {(!ready || changingBowler) && (
             <section className="card space-y-2.5 p-3 border-2 border-amber-300 bg-amber-50/50 shadow-xs" aria-label="Choose players">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <Crosshair className="h-4 w-4 text-amber-600 shrink-0" />
                   <h3 className="font-bold text-amber-950 text-xs sm:text-sm">
-                    {!hasBalls ? 'Select Bowler & Openers' : !st.bowler ? 'Select Next Bowler' : 'Select Next Batter'}
+                    {changingBowler ? 'Change Bowler' : !hasBalls ? 'Select Bowler & Openers' : !st.bowler ? 'Select Next Bowler' : 'Select Next Batter'}
                   </h3>
                 </div>
-                {canAddSquadPlayer && (
-                  <button
-                    type="button"
-                    onClick={() => setAddPlayerSide(!st.striker || !st.nonStriker ? battingSide : bowlingSide)}
-                    className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-white hover:bg-amber-100/60 px-2 py-1 text-[11px] font-bold text-amber-900 transition"
-                  >
-                    <UserPlus className="h-3 w-3" /> Add Player
-                  </button>
-                )}
+                <div className="flex items-center gap-1.5">
+                  {changingBowler && (
+                    <button
+                      type="button"
+                      onClick={() => setChangingBowler(false)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 px-2 py-1 text-[11px] font-bold text-slate-700 transition"
+                    >
+                      <ArrowLeft className="h-3 w-3" /> Back
+                    </button>
+                  )}
+                  {canAddSquadPlayer && (
+                    <button
+                      type="button"
+                      onClick={() => setAddPlayerSide(!st.striker || !st.nonStriker ? battingSide : bowlingSide)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-white hover:bg-amber-100/60 px-2 py-1 text-[11px] font-bold text-amber-900 transition"
+                    >
+                      <UserPlus className="h-3 w-3" /> Add Player
+                    </button>
+                  )}
+                </div>
               </div>
 
               {/* Bowler Selection */}
-              {!st.bowler && (
+              {(!st.bowler || changingBowler) && (
                 <div>
                   <label className="label text-[11px] font-bold text-slate-700" htmlFor="sel-bowler">
-                    {hasBalls ? 'Next Bowler' : 'Opening Bowler'}
+                    {changingBowler ? 'Replacement Bowler' : hasBalls ? 'Next Bowler' : 'Opening Bowler'}
                   </label>
                   <DropdownSelect
                     id="sel-bowler"
-                    value={sel.bowler}
-                    onChange={(v) => setSel({ ...sel, bowler: v })}
-                    options={st.eligibleBowlers.map((p) => ({ value: p.id, label: p.name }))}
+                    value={changingBowler ? (bowlerOverride || '') : sel.bowler}
+                    onChange={(v) => {
+                      if (changingBowler) {
+                        setBowlerOverride(v);
+                        setChangingBowler(false);
+                      } else {
+                        setSel({ ...sel, bowler: v });
+                      }
+                    }}
+                    options={(changingBowler
+                      ? (bowling?.players || []).filter((p) => p.id !== (st.bowler || ''))
+                      : (st.eligibleBowlers?.length ? st.eligibleBowlers : (bowling?.players || []))
+                    ).map((p) => ({ value: p.id, label: p.name }))}
                     placeholder="Select bowler"
                   />
                 </div>
@@ -1139,32 +1131,38 @@ function LiveView({ view, act, busy, id, queueProps }) {
 
           {/* ─── Compact 1-Line Status Pill ─── */}
           {ready && (
-            <div className="flex items-center justify-between rounded-xl bg-blue-50/90 border border-blue-200/70 px-3 py-1.5 text-xs text-blue-950 font-medium shadow-2xs">
+            <div className="flex flex-wrap items-center justify-between gap-1.5 rounded-xl bg-blue-50/90 border border-blue-200/70 px-3 py-1.5 text-xs text-blue-950 font-medium shadow-2xs">
               <span className="font-bold">Over {st.currentOver + 1} · Ball {(st.legalBalls % 6) + 1}</span>
-              <div className="flex items-center gap-1.5 sm:gap-2">
+              <div className="flex flex-wrap items-center justify-end gap-1.5 sm:gap-2">
                 <span className="truncate max-w-[200px] text-right">
-                  <strong className="text-pitch-700">{nameOf(st.battingCard, striker) || nameOf(st.availableBatters, striker)}*</strong> facing {st.bowlerName || nameOf(st.eligibleBowlers, bowler)}
+                  <strong className="text-pitch-700">{nameOf(st.battingCard, striker) || nameOf(st.availableBatters, striker)}*</strong> facing {(bowler === st.bowler ? st.bowlerName : '') || nameOf(st.eligibleBowlers, bowler) || nameOf(bowling?.players, bowler)}
                 </span>
-                {!hasBalls && (
-                  <button
-                    type="button"
-                    onClick={() => setSel({ ...sel, striker: sel.nonStriker, nonStriker: sel.striker })}
-                    className="badge bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 text-[10px] py-0.5 px-1.5 transition active:scale-95"
-                    title="Swap strike"
-                  >
-                    ⇄ Swap
-                  </button>
-                )}
-                {!st.bowler && (
-                  <button
-                    type="button"
-                    onClick={() => setSel({ ...sel, bowler: '' })}
-                    className="badge bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 text-[10px] py-0.5 px-1.5 transition active:scale-95"
-                    title="Change selected bowler"
-                  >
-                    Change Bowler
-                  </button>
-                )}
+                <button
+                  type="button"
+                  onClick={() => setStrikeSwapped((v) => !v)}
+                  className={`badge border text-[10px] py-0.5 px-1.5 transition active:scale-95 ${
+                    strikeSwapped ? 'bg-amber-100 text-amber-900 border-amber-300' : 'bg-white hover:bg-slate-100 text-slate-700 border-slate-300'
+                  }`}
+                  title="Swap striker & non-striker"
+                >
+                  ⇄ Swap
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!st.bowler) {
+                      setSel((prev) => ({ ...prev, bowler: '' }));
+                    } else {
+                      setChangingBowler((v) => !v);
+                    }
+                  }}
+                  className={`badge border text-[10px] py-0.5 px-1.5 transition active:scale-95 ${
+                    changingBowler ? 'bg-amber-100 text-amber-900 border-amber-300' : 'bg-white hover:bg-slate-100 text-slate-700 border-slate-300'
+                  }`}
+                  title="Change bowler"
+                >
+                  Change Bowler
+                </button>
                 {canAddSquadPlayer && (
                   <button
                     type="button"
@@ -1190,9 +1188,18 @@ function LiveView({ view, act, busy, id, queueProps }) {
 
             {extra ? (
               <div className="space-y-2.5 rounded-xl bg-amber-50 p-2.5 ring-1 ring-amber-200">
-                <p className="text-xs sm:text-sm font-semibold text-amber-900">
-                  {EXTRA_LABEL[extra]}: how many runs did they run? {(extra === 'wide' || extra === 'noball') && <span className="font-normal">(+1 extra added automatically)</span>}
-                </p>
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-xs sm:text-sm font-semibold text-amber-900">
+                    {EXTRA_LABEL[extra]}: runs scored {(extra === 'wide' || extra === 'noball') && <span className="font-normal">(+1 extra auto)</span>}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => { setExtra(null); setExtraRuns(0); }}
+                    className="inline-flex items-center gap-1 rounded-lg bg-white border border-amber-300 px-2 py-1 text-[11px] font-bold text-amber-900 hover:bg-amber-100 transition active:scale-95 shrink-0"
+                  >
+                    <ArrowLeft className="h-3 w-3" /> Back
+                  </button>
+                </div>
                 <div className="grid grid-cols-6 gap-1.5 sm:gap-2">
                   {RUN_BUTTONS.map((r) => (
                     <button key={r} type="button" disabled={!ready} aria-pressed={extraRuns === r} onClick={() => setExtraRuns(r)}
@@ -1382,14 +1389,23 @@ function LiveView({ view, act, busy, id, queueProps }) {
           open={!!addPlayerSide}
           onClose={() => setAddPlayerSide(null)}
           teamName={addPlayerSide === 'away' ? match.awayTeam.name : match.homeTeam.name}
+          sides={[
+            { key: 'home', label: match.homeTeam.name },
+            { key: 'away', label: match.awayTeam.name },
+          ]}
+          activeSide={addPlayerSide}
+          onSideChange={setAddPlayerSide}
           onAdd={async ({ name, role, jerseyNumber }) => {
             const side = addPlayerSide || battingSide;
-            const r = await act(() =>
-              api(`/matches/${id}/players`, {
+            const r = await act(() => {
+              if (view.isOffline) {
+                return addOfflineMatchPlayer(id, { side, name, role });
+              }
+              return api(`/matches/${id}/players`, {
                 method: 'POST',
                 body: { side, name, role, jerseyNumber },
-              })
-            );
+              });
+            });
             if (!r.ok) throw new Error(r.error?.message || 'Could not add player');
           }}
         />

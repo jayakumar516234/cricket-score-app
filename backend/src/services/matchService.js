@@ -37,7 +37,7 @@ export async function resolveMatchXI(match) {
     const syncNames = (xiList, squadDocs) => {
       const byId = new Map(squadDocs.map((p) => [sid(p._id), p]));
       return xiList.map((p) => {
-        const doc = !p.guest ? byId.get(sid(p.player)) : null;
+        const doc = byId.get(sid(p.player));
         return {
           player: p.player,
           name: doc ? doc.name : p.name,
@@ -83,7 +83,10 @@ export async function resolveMatchXI(match) {
         byId.set(id, entry);
         out.push(entry);
       } else {
-        byId.get(id).name = p.name;
+        const existing = byId.get(id);
+        existing.name = p.name;
+        existing.role = p.role;
+        existing.jerseyNumber = p.jerseyNumber ?? undefined;
       }
     }
     return out;

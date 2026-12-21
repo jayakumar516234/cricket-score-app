@@ -285,10 +285,13 @@ test('validateBall rejects unselected players and impossible dismissals', () => 
   assert.match(validateBall(empty, c, { striker: 'zz', nonStriker: 'b2', bowler: 'w1' }), /not in the batting XI/);
 });
 
-test('validateBall blocks changing bowler mid-over and consecutive overs', () => {
+test('validateBall blocks changing bowler mid-over unless allowed and allows strike swap', () => {
   const c = cfg();
   const mid = computeInnings([ball()], c);
   assert.match(validateBall(mid, c, { striker: 'b1', nonStriker: 'b2', bowler: 'w2' }), /middle of an over/);
+  assert.equal(validateBall(mid, c, { striker: 'b1', nonStriker: 'b2', bowler: 'w2', allowBowlerChange: true }), null);
+  assert.equal(validateBall(mid, c, { striker: 'b2', nonStriker: 'b1', bowler: 'w1' }), null);
+  assert.match(validateBall(mid, c, { striker: 'b3', nonStriker: 'b1', bowler: 'w1' }), /does not match/);
   const six = computeInnings(Array.from({ length: 6 }, () => ball()), c);
   assert.match(validateBall(six, c, { striker: 'b2', nonStriker: 'b1', bowler: 'w1' }), /cannot bowl now/);
   assert.equal(validateBall(six, c, { striker: 'b2', nonStriker: 'b1', bowler: 'w2' }), null);
