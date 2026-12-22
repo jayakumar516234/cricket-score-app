@@ -1,23 +1,45 @@
-import { useId, useState } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
 import { Trophy, X, Loader2, Calendar, MapPin, Shield, Sparkles, Compass } from 'lucide-react';
 import { api } from '../api.js';
 import { NativeDialog } from './ui.jsx';
+import { useAuth } from '../context/AuthContext.jsx';
+import { useMenuConfig } from '../context/MenuConfigContext.jsx';
+import { TOURNAMENT_FORMAT_LIST, resolveClientAllowedFormats } from '../utils/tournamentRounds.js';
 
-export function TournamentCreateModal({ open, onClose, onCreated }) {
+export function TournamentCreateModal({ open, onClose, onCreated, allowedFormats }) {
   const titleId = useId();
+  const { user } = useAuth();
+  const { features } = useMenuConfig() ?? {};
+  const visibleFormatKeys = useMemo(
+    () => resolveClientAllowedFormats(user, features, allowedFormats),
+    [user, features, allowedFormats]
+  );
+  const formatOptions = useMemo(
+    () => TOURNAMENT_FORMAT_LIST.filter((f) => visibleFormatKeys.includes(f.key)),
+    [visibleFormatKeys]
+  );
+
   const [name, setName] = useState('');
   const [venue, setVenue] = useState('');
   const [grounds, setGrounds] = useState('Ground 1, Ground 2');
   const [maxTeams, setMaxTeams] = useState(16);
   const [teamMode, setTeamMode] = useState('fixed'); // 'fixed' | 'open'
   const [defaultOvers, setDefaultOvers] = useState(8);
-  const [format, setFormat] = useState('knockout');
+  const [format, setFormat] = useState(() => formatOptions[0]?.key || 'knockout');
+  const [winPoints, setWinPoints] = useState(2);
+  const [qualifiersCount, setQualifiersCount] = useState(4);
   const [visibility, setVisibility] = useState('public'); // 'public' | 'invited'
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
   const [rules, setRules] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (open && formatOptions.length > 0 && !formatOptions.some((f) => f.key === format)) {
+      setFormat(formatOptions[0].key);
+    }
+  }, [open, formatOptions, format]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -45,6 +67,14 @@ export function TournamentCreateModal({ open, onClose, onCreated }) {
         maxTeams: teamMode === 'open' ? 128 : (Number.isFinite(parsedTeams) && parsedTeams >= 2 ? Math.min(128, parsedTeams) : 16),
         defaultOvers: Number.isFinite(parsedOvers) && parsedOvers >= 1 ? Math.min(50, parsedOvers) : 8,
         format,
+        ...(format === 'league' ? {
+          pointsConfig: {
+            winPoints: Math.max(1, Number(winPoints) || 2),
+            tiePoints: 1,
+            lossPoints: 0,
+            qualifiersCount: Math.max(1, Number(qualifiersCount) || 4),
+          },
+        } : {}),
         visibility,
         startDate: startDate || undefined,
         endDate: endDate || undefined,
@@ -129,31 +159,60 @@ export function TournamentCreateModal({ open, onClose, onCreated }) {
             </div>
 
             {/* 2. Tournament Format & Team Entry Mode */}
-            <div className="grid grid-cols-2 gap-2.5">
+            <div className="space-y-2.5">
               <div>
                 <label className="label font-bold text-slate-800 text-xs mb-1">
-                  🥊 Format
+                  🥊 Tournament Format
                 </label>
-                <div className="grid grid-cols-2 gap-1.5">
-                  {[
-                    ['knockout', 'Knockout'],
-                    ['flexible', 'League / Mix'],
-                  ].map(([val, label]) => (
+                <div className={`grid gap-1.5 ${formatOptions.length === 1 ? 'grid-cols-1' : formatOptions.length === 2 ? 'grid-cols-2' : 'grid-cols-3'}`}>
+                  {formatOptions.map((opt) => (
                     <button
-                      key={val}
+                      key={opt.key}
                       type="button"
-                      onClick={() => setFormat(val)}
-                      className={`px-2 py-2 rounded-xl border text-center text-[11px] font-bold transition ${
-                        format === val
-                          ? 'bg-amber-50 border-amber-400 text-amber-900 ring-1 ring-amber-500/20'
-                          : 'bg-white border-slate-200 text-slate-600 hover:border-slate-300'
+                      onClick={() => setFormat(opt.key)}
+                      className={`px-2.5 py-2 rounded-xl border text-left transition ${
+                        format === opt.key
+                          ? 'bg-amber-50 border-amber-400 text-amber-950 ring-1 ring-amber-500/25'
+                          : 'bg-white border-slate-200 text-slate-700 hover:border-slate-300'
                       }`}
                     >
-                      {label}
+                      <div className="text-[11px] font-black leading-tight">{opt.badge}</div>
+                      <p className="text-[9.5px] text-slate-500 leading-tight mt-0.5">{opt.desc}</p>
                     </button>
                   ))}
                 </div>
               </div>
+
+              {format === 'league' && (
+                <div className="grid grid-cols-2 gap-2.5 rounded-xl border border-indigo-200 bg-indigo-50/60 p-2.5">
+                  <div>
+                    <label className="label font-bold text-indigo-950 text-[11px] mb-1">
+                      Points per Win
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={10}
+                      value={winPoints}
+                      onChange={(e) => setWinPoints(Number(e.target.value) || 2)}
+                      className="input py-1.5 px-2.5 text-xs font-black bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="label font-bold text-indigo-950 text-[11px] mb-1">
+                      Top Qualify (Playoffs)
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={16}
+                      value={qualifiersCount}
+                      onChange={(e) => setQualifiersCount(Number(e.target.value) || 4)}
+                      className="input py-1.5 px-2.5 text-xs font-black bg-white"
+                    />
+                  </div>
+                </div>
+              )}
 
               <div>
                 <label className="label font-bold text-slate-800 text-xs mb-1">

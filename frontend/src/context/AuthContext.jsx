@@ -82,7 +82,18 @@ export function AuthProvider({ children }) {
       if (isChecking || !getToken()) return;
       isChecking = true;
       try {
-        await api('/auth/me');
+        const d = await api('/auth/me');
+        if (d?.user) {
+          setUser((prev) => {
+            try {
+              if (JSON.stringify(prev) === JSON.stringify(d.user)) return prev;
+            } catch {}
+            return d.user;
+          });
+          try {
+            localStorage.setItem('cricket_user', JSON.stringify(d.user));
+          } catch {}
+        }
       } catch {
         // 401 is handled automatically by api.js handleUnauthorized
       } finally {

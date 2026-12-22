@@ -79,6 +79,7 @@ export default function SuperAdminConfig() {
     liveBallSyncInterval: 1,
     liveChatEnabled: true,
     tournamentsEnabled: true,
+    tournamentFormats: { knockout: true, league: true, flexible: true },
     languageSelectionEnabled: false,
     allowUserPlayingXiSetting: false,
     defaultPlayingXiMode: 'any',
@@ -542,6 +543,71 @@ export default function SuperAdminConfig() {
                   Fixed 11
                 </button>
               </div>
+            </div>
+          </div>
+
+          {/* Tournament Formats Master Control (Global ON/OFF · 1, 2, or all 3) */}
+          <div className="rounded-xl bg-white/5 border border-white/10 p-3 flex flex-col gap-3 sm:col-span-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <div className="flex items-center gap-2">
+                  <Trophy className="h-4 w-4 text-amber-400" />
+                  <span className="text-xs sm:text-sm font-bold text-white">Tournament Formats Access (All Teams Default)</span>
+                </div>
+                <p className="text-[10px] text-slate-300 mt-0.5">
+                  Turn ON any 1, 2, or all 3 tournament formats globally for every team. Need a format for specific teams only? Turn it OFF here and enable it per team inside{' '}
+                  <Link to="/users" className="text-amber-300 underline font-semibold">Users</Link>.
+                </p>
+              </div>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              {[
+                { key: 'knockout', title: '🥊 Knockout', desc: 'Match-by-match elimination & Byes' },
+                { key: 'league', title: '📊 Points Table', desc: 'IPL-style Points, NRR & Qualifiers' },
+                { key: 'flexible', title: '🌐 Open Tournament', desc: 'Any team plays any team freely' },
+              ].map((fmt) => {
+                const tf = features.tournamentFormats || { knockout: true, league: true, flexible: true };
+                const activeCount = ['knockout', 'league', 'flexible'].filter((k) => tf[k] !== false).length;
+                const isOn = tf[fmt.key] !== false;
+                const isLastActive = isOn && activeCount <= 1;
+                return (
+                  <div
+                    key={fmt.key}
+                    className={`rounded-xl border p-2.5 flex items-center justify-between gap-2 transition ${
+                      isOn ? 'bg-amber-500/15 border-amber-400/40' : 'bg-white/5 border-white/10 opacity-75'
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <span className="text-xs font-bold text-white block">{fmt.title}</span>
+                      <span className="text-[10px] text-slate-300 block truncate">{fmt.desc}</span>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={isLastActive}
+                      title={isLastActive ? 'At least one tournament format must stay ON' : `Toggle ${fmt.title}`}
+                      onClick={() => {
+                        setFeatures((prev) => {
+                          const cur = prev.tournamentFormats || { knockout: true, league: true, flexible: true };
+                          const nextVal = !(cur[fmt.key] !== false);
+                          const nextMap = { ...cur, [fmt.key]: nextVal };
+                          if (!nextMap.knockout && !nextMap.league && !nextMap.flexible) return prev;
+                          return { ...prev, tournamentFormats: nextMap };
+                        });
+                        setSaved(false);
+                      }}
+                      className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 focus:outline-none disabled:opacity-60 disabled:cursor-not-allowed ${
+                        isOn ? 'bg-amber-500' : 'bg-slate-700'
+                      }`}
+                    >
+                      <span
+                        className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-sm transition duration-200 ${
+                          isOn ? 'translate-x-5' : 'translate-x-0'
+                        }`}
+                      />
+                    </button>
+                  </div>
+                );
+              })}
             </div>
           </div>
 

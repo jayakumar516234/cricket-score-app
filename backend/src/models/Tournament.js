@@ -42,6 +42,19 @@ const tournamentSchema = new Schema(
     venue: { type: String, trim: true, default: '' },
     grounds: { type: [String], default: ['Ground 1', 'Ground 2'] },
     format: { type: String, enum: ['knockout', 'league', 'flexible'], default: 'knockout' },
+    pointsConfig: {
+      winPoints: { type: Number, default: 2, min: 1, max: 10 },
+      tiePoints: { type: Number, default: 1, min: 0, max: 5 },
+      lossPoints: { type: Number, default: 0, min: 0, max: 5 },
+      qualifiersCount: { type: Number, default: 4, min: 1, max: 16 },
+      adjustments: [
+        {
+          team: { type: Schema.Types.ObjectId, ref: 'Team', required: true },
+          points: { type: Number, default: 0 },
+          reason: { type: String, trim: true, maxlength: 120, default: '' },
+        },
+      ],
+    },
     teamMode: { type: String, enum: ['fixed', 'open'], default: 'fixed' },
     maxTeams: { type: Number, default: 16, min: 2, max: 128 },
     defaultOvers: { type: Number, default: 8, min: 1, max: 50 },

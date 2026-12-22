@@ -9,6 +9,7 @@ import { Spinner, ErrorBox, SkeletonCard, SkeletonTournamentList } from '../comp
 import { TournamentCreateModal } from '../components/TournamentCreateModal.jsx';
 import { ScorerLoginModal } from '../components/ScorerLoginModal.jsx';
 import { SubscriptionPlanCard } from '../components/SubscriptionPlanCard.jsx';
+import { formatTournamentLabel } from '../utils/tournamentRounds.js';
 
 export default function TournamentsList() {
   const nav = useNavigate();
@@ -435,7 +436,7 @@ export default function TournamentsList() {
                     <div className="px-3 sm:px-4 pb-3 pt-2 border-t border-slate-100 grid grid-cols-3 gap-1 text-center">
                       <div>
                         <span className="text-[9px] text-slate-400 font-bold uppercase block mb-0.5">Format</span>
-                        <span className="font-bold text-slate-800 text-[10px] capitalize">{t.format}</span>
+                        <span className="font-bold text-slate-800 text-[10px]">{formatTournamentLabel(t.format)}</span>
                       </div>
                       <div>
                         <span className="text-[9px] text-slate-400 font-bold uppercase block mb-0.5">Teams</span>
@@ -463,6 +464,7 @@ export default function TournamentsList() {
       <TournamentCreateModal
         open={createOpen}
         onClose={() => setCreateOpen(false)}
+        allowedFormats={data?.allowedTournamentFormats}
         onCreated={(newTrn) => {
           reload();
           if (newTrn?.id) nav(`/tournaments/${newTrn.id}`);

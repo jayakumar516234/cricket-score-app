@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { User } from '../models/User.js';
 import { Team } from '../models/Team.js';
 import { Match } from '../models/Match.js';
-import { getFeatureFlags } from '../models/AppConfig.js';
+import { getFeatureFlags, normalizeUserTournamentFormats } from '../models/AppConfig.js';
 import { requireAuth, requireRole, publicUser, signImpersonationToken } from '../middleware/auth.js';
 import { HttpError, parse, wrap, escapeRegex, pageParams } from '../utils/http.js';
 import { audit } from '../utils/audit.js';
@@ -19,6 +19,7 @@ const createSchema = z.object({
   ...signupFields,
   role: z.enum(['admin', 'teamadmin', 'user', 'viewer']).optional().default('user'),
   fixedXI: z.boolean().nullable().optional(),
+  tournamentFormats: z.array(z.enum(['knockout', 'league', 'flexible'])).nullable().optional(),
   viewTeam: z.string().optional().nullable(),
   assignTeam: z.string().optional().nullable(),
 });
@@ -31,6 +32,7 @@ const updateSchema = z.object({
   role: z.enum(['admin', 'teamadmin', 'user', 'viewer']).optional(),
   active: z.boolean().optional(),
   fixedXI: z.boolean().nullable().optional(),
+  tournamentFormats: z.array(z.enum(['knockout', 'league', 'flexible'])).nullable().optional(),
   viewTeam: z.string().optional().nullable(),
   assignTeam: z.string().optional().nullable(),
 });
@@ -97,6 +99,7 @@ router.post('/', wrap(async (req, res) => {
   }
   await assertUnique(data);
   const hasCustomXi = typeof data.fixedXI === 'boolean';
+  const customFormats = data.role === 'viewer' ? null : normalizeUserTournamentFormats(data.tournamentFormats);
   const user = await User.create({
     name: data.name,
     username: data.username,
@@ -106,6 +109,7 @@ router.post('/', wrap(async (req, res) => {
     fixedXI: hasCustomXi ? data.fixedXI : null,
     fixedXICustom: hasCustomXi,
     fixedXISetByAdmin: hasCustomXi,
+    tournamentFormats: customFormats,
     viewTeam: data.role === 'viewer' && data.viewTeam ? data.viewTeam : null,
   });
 
@@ -154,6 +158,9 @@ router.put('/:id', wrap(async (req, res) => {
     user.fixedXI = data.fixedXI;
     user.fixedXICustom = true;
     user.fixedXISetByAdmin = true;
+  }
+  if (data.tournamentFormats !== undefined) {
+    user.tournamentFormats = data.tournamentFormats === null ? null : normalizeUserTournamentFormats(data.tournamentFormats);
   }
   if (data.password) user.passwordHash = await bcrypt.hash(data.password, 10);
   if (data.viewTeam !== undefined) {

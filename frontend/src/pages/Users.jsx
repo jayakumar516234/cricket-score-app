@@ -6,7 +6,7 @@ import { useFetch } from '../useFetch.js';
 import { Link, useNavigate } from 'react-router-dom';
 import { ConfirmDialog, DropdownSelect, Empty, ErrorBox, Field, Modal, Pagination, Spinner, SkeletonList, SkeletonUsersPage, fmtDate } from '../components/ui.jsx';
 
-const blank = { name: '', username: '', phone: '', password: '', role: 'user', fixedXI: null, viewTeam: '', assignTeam: '', active: true };
+const blank = { name: '', username: '', phone: '', password: '', role: 'user', fixedXI: null, tournamentFormats: null, viewTeam: '', assignTeam: '', active: true };
 
 function timeAgo(date) {
   if (!date) return 'Never';
@@ -82,7 +82,10 @@ export default function UsersPage() {
         username: form.username.trim().toLowerCase(),
         phone: cleanPhone,
         role: form.role,
-        ...(form.role !== 'viewer' ? { fixedXI: form.fixedXI === undefined ? null : form.fixedXI } : {}),
+        ...(form.role !== 'viewer' ? {
+          fixedXI: form.fixedXI === undefined ? null : form.fixedXI,
+          tournamentFormats: Array.isArray(form.tournamentFormats) && form.tournamentFormats.length > 0 ? form.tournamentFormats : null,
+        } : {}),
         viewTeam: form.role === 'viewer' ? form.viewTeam : null,
         assignTeam: (form.role === 'user' || form.role === 'teamadmin') && form.assignTeam ? form.assignTeam : null,
         ...(form.password ? { password: form.password } : {}),
@@ -350,6 +353,7 @@ export default function UsersPage() {
                             phone: u.phone || '',
                             role: u.role || 'user',
                             fixedXI: u.fixedXICustom ? (u.fixedXIRaw ?? u.fixedXI) : null,
+                            tournamentFormats: Array.isArray(u.tournamentFormatsRaw) && u.tournamentFormatsRaw.length > 0 ? u.tournamentFormatsRaw : null,
                             viewTeam: u.viewTeam || '',
                             assignTeam: u.teams?.[0]?.id || '',
                             password: '',
@@ -480,6 +484,11 @@ export default function UsersPage() {
                                 {t.name}
                               </Link>
                             ))}
+                            {u.tournamentFormatsCustom && (
+                              <span className="badge bg-amber-50 text-amber-800 border border-amber-200 text-[10px]">
+                                Formats: {(u.tournamentFormatsRaw || []).map((k) => (k === 'league' ? 'Points' : k === 'flexible' ? 'Open' : 'KO')).join(', ')}
+                              </span>
+                            )}
                           </div>
                         ) : (
                           <span className="text-xs text-slate-400">No team yet</span>
@@ -521,6 +530,7 @@ export default function UsersPage() {
                                   phone: u.phone || '',
                                   role: u.role || 'user',
                                   fixedXI: u.fixedXICustom ? (u.fixedXIRaw ?? u.fixedXI) : null,
+                                  tournamentFormats: Array.isArray(u.tournamentFormatsRaw) && u.tournamentFormatsRaw.length > 0 ? u.tournamentFormatsRaw : null,
                                   viewTeam: u.viewTeam || '',
                                   assignTeam: u.teams?.[0]?.id || '',
                                   password: '',
@@ -706,6 +716,70 @@ export default function UsersPage() {
                   >
                     Fixed 11
                   </button>
+                </div>
+              </Field>
+            )}
+
+            {form.role !== 'viewer' && (
+              <Field label="Tournament Formats Access" hint="App Default follows Super Admin global switches, or enable specific formats only for this team">
+                <div className="space-y-2">
+                  <div className="flex items-center gap-1.5 rounded-xl bg-slate-100 p-1">
+                    <button
+                      type="button"
+                      onClick={() => setForm({ ...form, tournamentFormats: null })}
+                      className={`flex-1 rounded-lg py-1.5 px-2 text-xs font-bold transition ${
+                        !Array.isArray(form.tournamentFormats) ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      App Default (Global)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setForm({ ...form, tournamentFormats: ['knockout', 'league', 'flexible'] })}
+                      className={`flex-1 rounded-lg py-1.5 px-2 text-xs font-bold transition ${
+                        Array.isArray(form.tournamentFormats) ? 'bg-amber-500 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      Custom for This Team
+                    </button>
+                  </div>
+
+                  {Array.isArray(form.tournamentFormats) && (
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {[
+                        ['knockout', '🥊 Knockout'],
+                        ['league', '📊 Points Table'],
+                        ['flexible', '🌐 Open'],
+                      ].map(([fmtKey, fmtLabel]) => {
+                        const checked = form.tournamentFormats.includes(fmtKey);
+                        const isLast = checked && form.tournamentFormats.length <= 1;
+                        return (
+                          <button
+                            key={fmtKey}
+                            type="button"
+                            disabled={isLast}
+                            onClick={() => {
+                              setForm((prev) => {
+                                const list = Array.isArray(prev.tournamentFormats) ? prev.tournamentFormats : [];
+                                if (list.includes(fmtKey)) {
+                                  if (list.length <= 1) return prev;
+                                  return { ...prev, tournamentFormats: list.filter((k) => k !== fmtKey) };
+                                }
+                                return { ...prev, tournamentFormats: [...list, fmtKey] };
+                              });
+                            }}
+                            className={`rounded-xl border px-2 py-2 text-[11px] font-bold transition ${
+                              checked
+                                ? 'bg-amber-50 border-amber-400 text-amber-900 ring-1 ring-amber-400/30'
+                                : 'bg-white border-slate-200 text-slate-500 hover:border-slate-300'
+                            } ${isLast ? 'opacity-80' : ''}`}
+                          >
+                            {fmtLabel}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
               </Field>
             )}

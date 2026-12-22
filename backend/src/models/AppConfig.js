@@ -176,12 +176,21 @@ export function normalizeSubscriptionPlans(rawPlans) {
   }));
 }
 
+export const TOURNAMENT_FORMAT_KEYS = ['knockout', 'league', 'flexible'];
+
+export const DEFAULT_TOURNAMENT_FORMATS = {
+  knockout: true,
+  league: true,
+  flexible: true,
+};
+
 // Default global feature flags controlled by Super Admin
 export const DEFAULT_FEATURE_FLAGS = {
   liveMatchEnabled: true,       // Master switch for live ball-by-ball score updates
   liveBallSyncInterval: 1,      // Sync DB every N balls (1..6, default 1) when live sync is active
   liveChatEnabled: true,        // Master switch for live match fan chat & reactions
   tournamentsEnabled: true,     // Master switch for Tournaments module
+  tournamentFormats: { ...DEFAULT_TOURNAMENT_FORMATS }, // Super Admin controls which tournament formats are enabled globally
   allowAllUsersOnline: true,    // When offline mode is disabled, allow all users to score online
   offlineModeEnabled: false,    // Master switch: when false, offline mode is completely hidden from users
   languageSelectionEnabled: false, // Master switch: when false, language selection is hidden and defaults to English
@@ -207,11 +216,47 @@ export function normalizeBallSyncInterval(val) {
   return Math.min(6, n);
 }
 
+export function normalizeTournamentFormatsConfig(raw) {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const next = {
+    knockout: typeof src.knockout === 'boolean' ? src.knockout : DEFAULT_TOURNAMENT_FORMATS.knockout,
+    league: typeof src.league === 'boolean' ? src.league : DEFAULT_TOURNAMENT_FORMATS.league,
+    flexible: typeof src.flexible === 'boolean' ? src.flexible : DEFAULT_TOURNAMENT_FORMATS.flexible,
+  };
+  if (!next.knockout && !next.league && !next.flexible) {
+    next.knockout = true;
+  }
+  return next;
+}
+
+export function normalizeUserTournamentFormats(raw) {
+  if (!Array.isArray(raw)) return null;
+  const filtered = Array.from(new Set(raw.filter((k) => TOURNAMENT_FORMAT_KEYS.includes(k))));
+  return filtered.length > 0 ? filtered : null;
+}
+
+export function resolveUserTournamentFormats(user, features = {}) {
+  const globalMap = normalizeTournamentFormatsConfig(features?.tournamentFormats);
+  const globalAllowed = TOURNAMENT_FORMAT_KEYS.filter((k) => globalMap[k]);
+  if (!user) {
+    return { isCustom: false, raw: null, allowed: globalAllowed };
+  }
+  if (user.role === 'superadmin' || user.role === 'admin') {
+    return { isCustom: false, raw: null, allowed: [...TOURNAMENT_FORMAT_KEYS] };
+  }
+  const customList = normalizeUserTournamentFormats(user.tournamentFormats);
+  if (customList) {
+    return { isCustom: true, raw: customList, allowed: customList };
+  }
+  return { isCustom: false, raw: null, allowed: globalAllowed };
+}
+
 export async function getFeatureFlags() {
   const doc = await AppConfig.findOne({ configKey: 'feature_flags' }).lean();
   const merged = { ...DEFAULT_FEATURE_FLAGS, ...(doc?.value || {}) };
   merged.liveBallSyncInterval = normalizeBallSyncInterval(merged.liveBallSyncInterval);
   merged.subscriptionPlans = normalizeSubscriptionPlans(doc?.value?.subscriptionPlans);
+  merged.tournamentFormats = normalizeTournamentFormatsConfig(doc?.value?.tournamentFormats);
   return merged;
 }
 

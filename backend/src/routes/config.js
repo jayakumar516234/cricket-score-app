@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { requireAuth, requireRole } from '../middleware/auth.js';
 import { wrap } from '../utils/http.js';
-import { AppConfig, DEFAULT_MENU_VISIBILITY, ALL_MENU_KEYS, DEFAULT_FEATURE_FLAGS, getFeatureFlags, normalizeSubscriptionPlans, normalizeBallSyncInterval } from '../models/AppConfig.js';
+import { AppConfig, DEFAULT_MENU_VISIBILITY, ALL_MENU_KEYS, DEFAULT_FEATURE_FLAGS, getFeatureFlags, normalizeSubscriptionPlans, normalizeBallSyncInterval, normalizeTournamentFormatsConfig } from '../models/AppConfig.js';
 import { audit } from '../utils/audit.js';
 
 const router = Router();
@@ -83,6 +83,7 @@ router.put('/features', requireAuth, requireRole('superadmin'), wrap(async (req,
     liveBallSyncInterval,
     liveChatEnabled,
     tournamentsEnabled,
+    tournamentFormats,
     allowAllUsersOnline,
     offlineModeEnabled,
     languageSelectionEnabled,
@@ -149,6 +150,9 @@ router.put('/features', requireAuth, requireRole('superadmin'), wrap(async (req,
       : normalizeBallSyncInterval(current.liveBallSyncInterval),
     liveChatEnabled: typeof liveChatEnabled === 'boolean' ? liveChatEnabled : current.liveChatEnabled,
     tournamentsEnabled: typeof tournamentsEnabled === 'boolean' ? tournamentsEnabled : (current.tournamentsEnabled ?? true),
+    tournamentFormats: tournamentFormats !== undefined
+      ? normalizeTournamentFormatsConfig(tournamentFormats)
+      : normalizeTournamentFormatsConfig(current.tournamentFormats),
     allowAllUsersOnline: typeof allowAllUsersOnline === 'boolean' ? allowAllUsersOnline : (current.allowAllUsersOnline ?? false),
     offlineModeEnabled: typeof offlineModeEnabled === 'boolean' ? offlineModeEnabled : (current.offlineModeEnabled ?? false),
     languageSelectionEnabled: typeof languageSelectionEnabled === 'boolean' ? languageSelectionEnabled : (current.languageSelectionEnabled ?? false),

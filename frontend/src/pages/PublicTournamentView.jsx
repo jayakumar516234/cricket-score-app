@@ -4,6 +4,8 @@ import { Trophy, MapPin, Swords, RefreshCw, Share2 } from 'lucide-react';
 import { useFetch } from '../useFetch.js';
 import { ErrorBox, SkeletonTournamentDetail } from '../components/ui.jsx';
 import { AdBanner } from '../components/AdBanner.jsx';
+import { PointsTableCard } from '../components/PointsTableCard.jsx';
+import { formatTournamentLabel } from '../utils/tournamentRounds.js';
 
 export default function PublicTournamentView() {
   const { code } = useParams();
@@ -41,7 +43,7 @@ export default function PublicTournamentView() {
     );
   }
 
-  const { tournament, matches = [], liveMatches = [] } = data;
+  const { tournament, matches = [], liveMatches = [], standings = [] } = data;
   const winningTeam = tournament.winningTeam;
 
   const handleShareWhatsApp = () => {
@@ -110,7 +112,7 @@ export default function PublicTournamentView() {
                     </p>
                   )}
                   <p className="text-xs text-white/80 mt-0.5">
-                    {tournament.teamCount || 0} Teams · {tournament.defaultOvers || 8} Overs · Code: <span className="font-mono font-bold">{tournament.code}</span>
+                    {formatTournamentLabel(tournament.format)} · {tournament.teamCount || 0} Teams · {tournament.defaultOvers || 8} Overs · Code: <span className="font-mono font-bold">{tournament.code}</span>
                   </p>
                 </div>
               </div>
@@ -140,6 +142,15 @@ export default function PublicTournamentView() {
               <h2 className="text-lg font-black text-slate-900">{winningTeam.name}</h2>
             </div>
           </section>
+        )}
+
+        {/* IPL-Style Points Table (for Points Table / League format tournaments) */}
+        {tournament.format === 'league' && (
+          <PointsTableCard
+            standings={standings}
+            pointsConfig={tournament.pointsConfig}
+            isOrganizer={false}
+          />
         )}
 
         {/* Live Matches Highlight */}

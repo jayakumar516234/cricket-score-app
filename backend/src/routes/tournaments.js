@@ -10,9 +10,10 @@ import { User } from '../models/User.js';
 import { Innings } from '../models/Innings.js';
 import { Player, PLAYER_ROLES } from '../models/Player.js';
 import { requireAuth, optionalAuth, publicUser, signToken, resolveUserSubscription } from '../middleware/auth.js';
-import { getFeatureFlags } from '../models/AppConfig.js';
+import { getFeatureFlags, resolveUserTournamentFormats } from '../models/AppConfig.js';
 import { HttpError, wrap, parse, sid, escapeRegex } from '../utils/http.js';
 import { canManageMatch } from '../utils/permissions.js';
+import { computePointsTable } from '../utils/standings.js';
 import { syncActiveMatchesPlayerNames } from './teams.js';
 import { getMonthlyUsage } from './subscriptions.js';
 
@@ -29,7 +30,13 @@ const createTournamentSchema = z.object({
   description: z.string().trim().max(500).optional().default(''),
   venue: z.string().trim().max(100).optional().default(''),
   grounds: z.array(z.string().trim().min(1)).optional().default(['Ground 1', 'Ground 2']),
-  format: z.enum(['knockout', 'league', 'flexible']).optional().default('knockout'),
+  format: z.enum(['knockout', 'league', 'flexible']).optional(),
+  pointsConfig: z.object({
+    winPoints: z.coerce.number().int().min(1).max(10).optional(),
+    tiePoints: z.coerce.number().int().min(0).max(5).optional(),
+    lossPoints: z.coerce.number().int().min(0).max(5).optional(),
+    qualifiersCount: z.coerce.number().int().min(1).max(16).optional(),
+  }).optional(),
   teamMode: z.enum(['fixed', 'open']).optional().default('fixed'),
   maxTeams: z.coerce.number().int().min(2).max(128).optional().default(16),
   defaultOvers: z.coerce.number().int().min(1).max(50).optional().default(8),
@@ -270,6 +277,7 @@ router.get('/', optionalAuth, wrap(async (req, res) => {
           ? !requiresTournamentPlan
           : myTournamentCount < maxTournaments))
     ),
+    allowedTournamentFormats: resolveUserTournamentFormats(req.user, features).allowed,
   });
 }));
 
@@ -279,8 +287,8 @@ router.get('/', optionalAuth, wrap(async (req, res) => {
 router.post('/', requireAuth, wrap(async (req, res) => {
   if (req.user?.role === 'viewer') throw new HttpError(403, 'Viewers cannot create tournaments');
   const isSuperOrAdmin = req.user.role === 'superadmin' || req.user.role === 'admin';
+  const features = await getFeatureFlags();
   if (!isSuperOrAdmin) {
-    const features = await getFeatureFlags();
     if (features.subscriptionEnabled) {
       const [sub, usage] = [resolveUserSubscription(req.user, features), await getMonthlyUsage(req.user._id)];
       if (!sub.allowTournaments) {
@@ -303,6 +311,11 @@ router.post('/', requireAuth, wrap(async (req, res) => {
     }
   }
   const d = parse(createTournamentSchema, req.body);
+  const { allowed: allowedFormats } = resolveUserTournamentFormats(req.user, features);
+  const chosenFormat = d.format || allowedFormats[0] || 'knockout';
+  if (!allowedFormats.includes(chosenFormat)) {
+    throw new HttpError(403, 'Selected tournament format is not enabled for your account');
+  }
   const code = await Tournament.generateCode();
 
   const tournament = await Tournament.create({
@@ -311,7 +324,15 @@ router.post('/', requireAuth, wrap(async (req, res) => {
     description: d.description,
     venue: d.venue,
     grounds: d.grounds && d.grounds.length > 0 ? d.grounds : ['Ground 1', 'Ground 2'],
-    format: d.format,
+    format: chosenFormat,
+    ...(d.pointsConfig ? {
+      pointsConfig: {
+        winPoints: d.pointsConfig.winPoints ?? 2,
+        tiePoints: d.pointsConfig.tiePoints ?? 1,
+        lossPoints: d.pointsConfig.lossPoints ?? 0,
+        qualifiersCount: d.pointsConfig.qualifiersCount ?? 4,
+      },
+    } : {}),
     teamMode: d.teamMode || 'fixed',
     maxTeams: d.teamMode === 'open' ? 128 : d.maxTeams,
     defaultOvers: d.defaultOvers,
@@ -488,6 +509,7 @@ router.get('/public/:codeOrId', wrap(async (req, res) => {
   const winnerEntry = tournament.teams.find((t) => t.status === 'winner');
   const wtId = tournament.winningTeam || winnerEntry?.team?._id || winnerEntry?.team;
   const wtName = tournament.winningTeamName || winnerEntry?.name || winnerEntry?.team?.name;
+  const standings = tournament.format === 'league' ? computePointsTable({ tournament, matches, innings }) : [];
 
   res.json({
     tournament: {
@@ -497,6 +519,7 @@ router.get('/public/:codeOrId', wrap(async (req, res) => {
       venue: tournament.venue,
       grounds: tournament.grounds,
       format: tournament.format,
+      pointsConfig: tournament.pointsConfig || { winPoints: 2, tiePoints: 1, lossPoints: 0, qualifiersCount: 4, adjustments: [] },
       teamMode: tournament.teamMode || 'fixed',
       defaultOvers: tournament.defaultOvers,
       status: tournament.status,
@@ -512,6 +535,7 @@ router.get('/public/:codeOrId', wrap(async (req, res) => {
           status: t.status,
         })),
     },
+    standings,
     matches: formattedMatches,
     liveMatches: formattedMatches.filter((m) => m.status === 'live'),
     upcomingMatches: formattedMatches.filter((m) => m.status === 'scheduled'),
@@ -570,6 +594,7 @@ router.get('/:id', optionalAuth, wrap(async (req, res) => {
         overs: `${Math.floor(i.summary.legalBalls / 6)}.${i.summary.legalBalls % 6}`,
       })),
       resultSummary: m.status === 'completed' ? m.result?.summary : null,
+      winnerId: m.status === 'completed' && m.result?.winner ? sid(m.result.winner) : null,
       isBye: m.isBye || false,
       canManage: req.user ? canManageMatch(req.user, m, null, null, tournament) : false,
     };
@@ -578,6 +603,9 @@ router.get('/:id', optionalAuth, wrap(async (req, res) => {
   const liveMatches = formattedMatches.filter((m) => m.status === 'live');
   const upcomingMatches = formattedMatches.filter((m) => m.status === 'scheduled');
   const completedMatches = formattedMatches.filter((m) => m.status === 'completed');
+  const standings = tournament.format === 'league' ? computePointsTable({ tournament, matches, innings }) : [];
+  const features = req.user ? await getFeatureFlags() : null;
+  const allowedTournamentFormats = req.user ? resolveUserTournamentFormats(req.user, features).allowed : ['knockout', 'league', 'flexible'];
 
   // Check if req.user owns any team in this tournament
   let myTeamsInTournament = [];
@@ -621,6 +649,17 @@ router.get('/:id', optionalAuth, wrap(async (req, res) => {
       venue: tournament.venue,
       grounds: tournament.grounds,
       format: tournament.format,
+      pointsConfig: {
+        winPoints: tournament.pointsConfig?.winPoints ?? 2,
+        tiePoints: tournament.pointsConfig?.tiePoints ?? 1,
+        lossPoints: tournament.pointsConfig?.lossPoints ?? 0,
+        qualifiersCount: tournament.pointsConfig?.qualifiersCount ?? 4,
+        adjustments: (tournament.pointsConfig?.adjustments || []).map((a) => ({
+          teamId: sid(a.team),
+          points: Number(a.points) || 0,
+          reason: a.reason || '',
+        })),
+      },
       teamMode: tournament.teamMode || 'fixed',
       maxTeams: tournament.maxTeams,
       defaultOvers: tournament.defaultOvers,
@@ -665,10 +704,12 @@ router.get('/:id', optionalAuth, wrap(async (req, res) => {
         : [],
     },
     matches: formattedMatches,
+    standings,
     liveMatches,
     upcomingMatches,
     completedMatches,
     isOrganizer,
+    allowedTournamentFormats,
     myTeamsInTournament,
     myOwnTeams, // Organizer's own teams not yet in tournament (for quick-add)
   });
@@ -1079,7 +1120,7 @@ router.delete('/:id/byes/:teamId', requireAuth, wrap(async (req, res) => {
 }));
 
 // ========================
-// 9. Auto-Generate Knockout Fixtures
+// 9. Auto-Generate Knockout or Round-Robin League Fixtures
 // ========================
 router.post('/:id/generate-fixtures', requireAuth, wrap(async (req, res) => {
   assertValidOid(req.params.id, 'Tournament not found');
@@ -1090,12 +1131,46 @@ router.post('/:id/generate-fixtures', requireAuth, wrap(async (req, res) => {
   const teams = tournament.teams.filter((t) => t.status !== 'pending' && t.status !== 'eliminated');
   if (teams.length < 2) throw new HttpError(400, 'At least 2 accepted active teams required to generate fixtures');
 
+  const grounds = tournament.grounds.length > 0 ? tournament.grounds : ['Ground 1', 'Ground 2'];
+  const createdMatches = [];
+  const mode = req.body?.mode || (tournament.format === 'league' ? 'round_robin' : 'knockout');
+
+  if (mode === 'round_robin') {
+    for (let i = 0; i < teams.length; i++) {
+      for (let j = i + 1; j < teams.length; j++) {
+        const homeTeam = teams[i];
+        const awayTeam = teams[j];
+        const ground = grounds[createdMatches.length % grounds.length];
+        const match = await Match.create({
+          name: `${homeTeam.name} vs ${awayTeam.name}`,
+          format: 'Custom',
+          overs: tournament.defaultOvers || 8,
+          homeTeam: homeTeam.team,
+          awayTeam: awayTeam.team,
+          toss: { winner: homeTeam.team, decision: 'bat' },
+          status: 'scheduled',
+          tournament: tournament._id,
+          tournamentRound: 'League Stage',
+          ground,
+          venue: tournament.venue || ground,
+          createdBy: req.user._id,
+        });
+        createdMatches.push(match);
+      }
+    }
+    tournament.status = 'live';
+    await tournament.save();
+
+    return res.json({
+      message: `Generated ${createdMatches.length} Round-Robin league fixtures`,
+      matchesCount: createdMatches.length,
+      byesCount: tournament.byes.length,
+    });
+  }
+
   // Teams with Round 1 Byes skip Round 1
   const round1ByeIds = new Set(tournament.byes.filter((b) => b.round === 'Round 1').map((b) => String(b.team)));
   const playingTeams = teams.filter((t) => !round1ByeIds.has(String(t.team)));
-
-  const grounds = tournament.grounds.length > 0 ? tournament.grounds : ['Ground 1', 'Ground 2'];
-  const createdMatches = [];
 
   // Pair up playing teams for Round 1
   for (let i = 0; i < playingTeams.length - 1; i += 2) {
@@ -1227,13 +1302,34 @@ router.put('/:id', requireAuth, wrap(async (req, res) => {
   if (!tournament) throw new HttpError(404, 'Tournament not found');
   if (!canManageTournament(req.user, tournament)) throw new HttpError(403, 'Only organizer can update tournament');
 
-  const { name, description, venue, grounds, status, defaultOvers, maxTeams, teamMode, format, rules, winningTeamId } = req.body;
+  const { name, description, venue, grounds, status, defaultOvers, maxTeams, teamMode, format, pointsConfig, rules, winningTeamId } = req.body;
   if (name && String(name).trim()) tournament.name = String(name).trim();
   if (description !== undefined) tournament.description = description;
   if (venue !== undefined) tournament.venue = venue;
   if (grounds && Array.isArray(grounds)) tournament.grounds = grounds;
   if (status && ['upcoming', 'live', 'completed'].includes(status)) tournament.status = status;
-  if (format && ['knockout', 'league', 'flexible'].includes(format)) tournament.format = format;
+  if (format && ['knockout', 'league', 'flexible'].includes(format) && format !== tournament.format) {
+    const features = await getFeatureFlags();
+    const { allowed: allowedFormats } = resolveUserTournamentFormats(req.user, features);
+    if (!allowedFormats.includes(format)) {
+      throw new HttpError(403, 'Selected tournament format is not enabled for your account');
+    }
+    tournament.format = format;
+  }
+  if (pointsConfig && typeof pointsConfig === 'object') {
+    const cur = tournament.pointsConfig?.toObject ? tournament.pointsConfig.toObject() : (tournament.pointsConfig || {});
+    const winPts = Number(pointsConfig.winPoints);
+    const tiePts = Number(pointsConfig.tiePoints);
+    const lossPts = Number(pointsConfig.lossPoints);
+    const qualCnt = Number(pointsConfig.qualifiersCount);
+    tournament.pointsConfig = {
+      winPoints: Number.isFinite(winPts) && winPts >= 1 && winPts <= 10 ? Math.round(winPts) : (cur.winPoints ?? 2),
+      tiePoints: Number.isFinite(tiePts) && tiePts >= 0 && tiePts <= 5 ? Math.round(tiePts) : (cur.tiePoints ?? 1),
+      lossPoints: Number.isFinite(lossPts) && lossPts >= 0 && lossPts <= 5 ? Math.round(lossPts) : (cur.lossPoints ?? 0),
+      qualifiersCount: Number.isFinite(qualCnt) && qualCnt >= 1 && qualCnt <= 16 ? Math.round(qualCnt) : (cur.qualifiersCount ?? 4),
+      adjustments: Array.isArray(cur.adjustments) ? cur.adjustments : [],
+    };
+  }
   if (teamMode && ['fixed', 'open'].includes(teamMode)) {
     tournament.teamMode = teamMode;
     if (teamMode === 'open' && !maxTeams) tournament.maxTeams = 128;
@@ -1279,6 +1375,45 @@ router.put('/:id', requireAuth, wrap(async (req, res) => {
 
   await tournament.save();
   res.json({ message: 'Tournament updated successfully', tournament });
+}));
+
+// ========================
+// 13. Manual Points Table Bonus / Penalty Adjustment
+// ========================
+router.put('/:id/points-adjustment', requireAuth, wrap(async (req, res) => {
+  assertValidOid(req.params.id, 'Tournament not found');
+  const tournament = await Tournament.findById(req.params.id);
+  if (!tournament) throw new HttpError(404, 'Tournament not found');
+  if (!canManageTournament(req.user, tournament)) throw new HttpError(403, 'Only organizer can edit points table');
+
+  const { teamId, points, reason = '' } = req.body || {};
+  assertValidOid(teamId, 'Invalid team ID');
+  const existsInTrn = tournament.teams.some((t) => String(t.team) === String(teamId));
+  if (!existsInTrn) throw new HttpError(404, 'Team not in tournament');
+
+  const parsedPts = Number(points);
+  if (!Number.isFinite(parsedPts) || parsedPts < -20 || parsedPts > 20) {
+    throw new HttpError(400, 'Points adjustment must be between -20 and +20');
+  }
+
+  const cur = tournament.pointsConfig?.toObject ? tournament.pointsConfig.toObject() : (tournament.pointsConfig || {});
+  const filtered = (cur.adjustments || []).filter((a) => String(a.team) !== String(teamId));
+  if (parsedPts !== 0) {
+    filtered.push({
+      team: teamId,
+      points: Math.round(parsedPts),
+      reason: String(reason || '').trim().slice(0, 120),
+    });
+  }
+  tournament.pointsConfig = {
+    winPoints: cur.winPoints ?? 2,
+    tiePoints: cur.tiePoints ?? 1,
+    lossPoints: cur.lossPoints ?? 0,
+    qualifiersCount: cur.qualifiersCount ?? 4,
+    adjustments: filtered,
+  };
+  await tournament.save();
+  res.json({ message: 'Points adjustment saved', pointsConfig: tournament.pointsConfig });
 }));
 
 export default router;

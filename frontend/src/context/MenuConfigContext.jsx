@@ -20,7 +20,13 @@ export function MenuConfigProvider({ children }) {
 
   const [visibleKeys, setVisibleKeys] = useState(null); // null = not yet loaded
   const [features, setFeatures] = useState(() => {
-    const defaults = { offlineModeEnabled: false, liveMatchEnabled: true, liveBallSyncInterval: 1, tournamentsEnabled: true };
+    const defaults = {
+      offlineModeEnabled: false,
+      liveMatchEnabled: true,
+      liveBallSyncInterval: 1,
+      tournamentsEnabled: true,
+      tournamentFormats: { knockout: true, league: true, flexible: true },
+    };
     try {
       const raw = localStorage.getItem('cricket_c_/config/features/public');
       if (raw) {

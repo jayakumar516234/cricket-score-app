@@ -16,6 +16,7 @@ const userSchema = new mongoose.Schema(
     fixedXI: { type: Boolean, default: null }, // null = follow app default; true = Fixed 11; false = Any Players
     fixedXICustom: { type: Boolean, default: false },
     fixedXISetByAdmin: { type: Boolean, default: false },
+    tournamentFormats: { type: [String], default: null }, // null = follow Super Admin global setting; non-empty array = custom formats for this team/user
     defaultTeamProvisioned: { type: Boolean, default: false },
     sessionToken: { type: String, default: '' }, // random token set on login; used to enforce single-session for non-viewer users
     viewTeam: { type: mongoose.Schema.Types.ObjectId, ref: 'Team', index: true, sparse: true }, // viewers only: the one team they can see

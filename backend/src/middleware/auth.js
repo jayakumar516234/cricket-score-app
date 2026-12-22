@@ -1,7 +1,7 @@
 import jwt from 'jsonwebtoken';
 import { config } from '../config.js';
 import { User } from '../models/User.js';
-import { resolveEffectiveFixedXI } from '../models/AppConfig.js';
+import { resolveEffectiveFixedXI, resolveUserTournamentFormats } from '../models/AppConfig.js';
 import { HttpError, wrap } from '../utils/http.js';
 
 export const signToken = (user, sessionToken) => {
@@ -163,6 +163,14 @@ export const publicUser = (u, features = {}) => {
     fixedXI: resolveEffectiveFixedXI(u, features),
     fixedXICustom: Boolean(u.fixedXICustom),
     fixedXIRaw: u.fixedXI === null || u.fixedXI === undefined ? null : Boolean(u.fixedXI),
+    ...(() => {
+      const tf = resolveUserTournamentFormats(u, features);
+      return {
+        allowedTournamentFormats: tf.allowed,
+        tournamentFormatsCustom: tf.isCustom,
+        tournamentFormatsRaw: tf.raw,
+      };
+    })(),
     viewTeam: u.viewTeam ? String(u.viewTeam) : null,
     tournamentId: u.tournamentId ? String(u.tournamentId) : null,
     subscription: resolveUserSubscription(u, features),

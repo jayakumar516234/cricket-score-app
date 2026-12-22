@@ -1,4 +1,6 @@
 export const TOURNAMENT_ROUND_OPTIONS = [
+  'League Stage',
+  'Group Stage',
   'Round 1',
   'Round 2',
   'Round 3',
@@ -31,3 +33,47 @@ export const TOURNAMENT_BYE_ROUND_OPTIONS = [
   { value: 'Semi-Final', label: 'Semi-Final Bye' },
   { value: 'Final', label: '🏆 Final (Direct Finalist / Host Team)' },
 ];
+
+export const TOURNAMENT_FORMAT_LIST = [
+  {
+    key: 'knockout',
+    label: 'Knockout',
+    badge: '🥊 Knockout',
+    desc: 'One-by-one elimination & round progression',
+  },
+  {
+    key: 'league',
+    label: 'Points Table',
+    badge: '📊 Points Table',
+    desc: 'IPL-style Points, NRR & Top qualifiers',
+  },
+  {
+    key: 'flexible',
+    label: 'Open',
+    badge: '🌐 Open',
+    desc: 'Any team can play any team anytime',
+  },
+];
+
+export function formatTournamentLabel(fmt) {
+  const hit = TOURNAMENT_FORMAT_LIST.find((f) => f.key === fmt);
+  return hit ? hit.label : fmt || 'Knockout';
+}
+
+export function resolveClientAllowedFormats(user, features, apiAllowed) {
+  if (user && (user.role === 'superadmin' || user.role === 'admin')) {
+    return ['knockout', 'league', 'flexible'];
+  }
+  if (Array.isArray(apiAllowed) && apiAllowed.length > 0) {
+    return apiAllowed;
+  }
+  if (Array.isArray(user?.allowedTournamentFormats) && user.allowedTournamentFormats.length > 0) {
+    return user.allowedTournamentFormats;
+  }
+  const map = features?.tournamentFormats;
+  if (map && typeof map === 'object') {
+    const active = TOURNAMENT_FORMAT_LIST.map((f) => f.key).filter((k) => Boolean(map[k]));
+    if (active.length > 0) return active;
+  }
+  return ['knockout', 'league', 'flexible'];
+}

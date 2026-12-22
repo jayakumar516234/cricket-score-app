@@ -26,13 +26,22 @@ import {
   UserCheck,
   UserX,
   Pencil,
+  BarChart3,
 } from 'lucide-react';
 import { useFetch } from '../useFetch.js';
 import { useAuth } from '../context/AuthContext.jsx';
+import { useMenuConfig } from '../context/MenuConfigContext.jsx';
 import { api } from '../api.js';
 import { Spinner, ErrorBox, Modal, ConfirmDialog, SkeletonCard, SkeletonTournamentDetail, DropdownSelect } from '../components/ui.jsx';
 import { ScorerLoginModal } from '../components/ScorerLoginModal.jsx';
-import { TOURNAMENT_ROUND_OPTIONS, TOURNAMENT_BYE_ROUND_OPTIONS } from '../utils/tournamentRounds.js';
+import { PointsTableCard } from '../components/PointsTableCard.jsx';
+import {
+  TOURNAMENT_ROUND_OPTIONS,
+  TOURNAMENT_BYE_ROUND_OPTIONS,
+  TOURNAMENT_FORMAT_LIST,
+  formatTournamentLabel,
+  resolveClientAllowedFormats,
+} from '../utils/tournamentRounds.js';
 
 const createDefaultCustomPlayers = () =>
   Array.from({ length: 15 }, (_, i) => ({
@@ -90,7 +99,8 @@ export default function TournamentDetail() {
   const { id } = useParams();
   const nav = useNavigate();
   const { user, isSuper, isAdmin } = useAuth();
-  const [tab, setTab] = useState('fixtures'); // 'fixtures' | 'teams' | 'scorers' | 'rules'
+  const { features } = useMenuConfig() ?? {};
+  const [tab, setTab] = useState('fixtures'); // 'fixtures' | 'points' | 'teams' | 'scorers' | 'rules'
   const [copied, setCopied] = useState(false);
   const [scorerModalOpen, setScorerModalOpen] = useState(false);
 
@@ -130,7 +140,7 @@ export default function TournamentDetail() {
   const [editLimitOpen, setEditLimitOpen] = useState(false);
   const [customMaxTeams, setCustomMaxTeams] = useState(16);
 
-  // Edit Tournament modal (status + winning team + details)
+  // Edit Tournament modal (status + winning team + details + format & points config)
   const [editTournamentOpen, setEditTournamentOpen] = useState(false);
   const [editTrnName, setEditTrnName] = useState('');
   const [editTrnStatus, setEditTrnStatus] = useState('upcoming');
@@ -139,7 +149,16 @@ export default function TournamentDetail() {
   const [editTrnOvers, setEditTrnOvers] = useState(8);
   const [editTrnMaxTeams, setEditTrnMaxTeams] = useState(16);
   const [editTrnTeamMode, setEditTrnTeamMode] = useState('fixed');
+  const [editTrnFormat, setEditTrnFormat] = useState('knockout');
+  const [editWinPoints, setEditWinPoints] = useState(2);
+  const [editTiePoints, setEditTiePoints] = useState(1);
+  const [editQualifiersCount, setEditQualifiersCount] = useState(4);
   const [editTrnRules, setEditTrnRules] = useState('');
+
+  // Manual Points Table adjustment modal
+  const [adjustTeamRow, setAdjustTeamRow] = useState(null);
+  const [adjustPoints, setAdjustPoints] = useState(0);
+  const [adjustReason, setAdjustReason] = useState('');
 
   // Dedicated Declare Winner / Complete Tournament modal
   const [declareWinnerOpen, setDeclareWinnerOpen] = useState(false);
@@ -163,7 +182,22 @@ export default function TournamentDetail() {
   if (error && !data) return <ErrorBox message={error} onRetry={reload} />;
   if (!data?.tournament) return <ErrorBox message="Tournament not found" onRetry={reload} />;
 
-  const { tournament, matches = [], liveMatches = [], upcomingMatches = [], completedMatches = [], isOrganizer: apiIsOrganizer, myTeamsInTournament = [], myOwnTeams: apiMyOwnTeams = [] } = data;
+  const {
+    tournament,
+    matches = [],
+    standings = [],
+    liveMatches = [],
+    upcomingMatches = [],
+    completedMatches = [],
+    isOrganizer: apiIsOrganizer,
+    allowedTournamentFormats,
+    myTeamsInTournament = [],
+    myOwnTeams: apiMyOwnTeams = [],
+  } = data;
+  const formatOptions = (() => {
+    const keys = resolveClientAllowedFormats(user, features, allowedTournamentFormats);
+    return TOURNAMENT_FORMAT_LIST.filter((f) => keys.includes(f.key) || f.key === tournament.format);
+  })();
   const isOrganizer = Boolean(
     apiIsOrganizer ||
     isSuper ||
@@ -476,6 +510,10 @@ export default function TournamentDetail() {
     setEditTrnOvers(tournament.defaultOvers || 8);
     setEditTrnMaxTeams(tournament.maxTeams || 16);
     setEditTrnTeamMode(tournament.teamMode || 'fixed');
+    setEditTrnFormat(tournament.format || 'knockout');
+    setEditWinPoints(tournament.pointsConfig?.winPoints ?? 2);
+    setEditTiePoints(tournament.pointsConfig?.tiePoints ?? 1);
+    setEditQualifiersCount(tournament.pointsConfig?.qualifiersCount ?? 4);
     setEditTrnRules(tournament.rules || '');
     setActionError('');
     setEditTournamentOpen(true);
@@ -497,6 +535,15 @@ export default function TournamentDetail() {
         venue: editTrnVenue.trim(),
         defaultOvers: Number(editTrnOvers) || 8,
         teamMode: editTrnTeamMode,
+        format: editTrnFormat,
+        ...(editTrnFormat === 'league' ? {
+          pointsConfig: {
+            winPoints: Math.max(1, Number(editWinPoints) || 2),
+            tiePoints: Math.max(0, Number(editTiePoints) || 0),
+            lossPoints: 0,
+            qualifiersCount: Math.max(1, Number(editQualifiersCount) || 4),
+          },
+        } : {}),
         maxTeams: editTrnTeamMode === 'open' ? 128 : Math.max(teams.length || 2, Number(editTrnMaxTeams) || 16),
         rules: editTrnRules.trim(),
       });
@@ -506,6 +553,28 @@ export default function TournamentDetail() {
       reload();
     } catch (err) {
       setActionError(err.message || 'Failed to update tournament');
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  const handleSavePointsAdjustment = async (e) => {
+    e.preventDefault();
+    if (!adjustTeamRow) return;
+    setActionLoading(true);
+    setActionError('');
+    try {
+      await api.put(`/tournaments/${id}/points-adjustment`, {
+        teamId: adjustTeamRow.teamId,
+        points: Number(adjustPoints) || 0,
+        reason: adjustReason.trim(),
+      });
+      setAdjustTeamRow(null);
+      setActionSuccess('Points adjustment saved!');
+      setTimeout(() => setActionSuccess(''), 3000);
+      reload();
+    } catch (err) {
+      setActionError(err.message || 'Failed to save points adjustment');
     } finally {
       setActionLoading(false);
     }
@@ -552,12 +621,18 @@ export default function TournamentDetail() {
     }
   };
 
-  const handleGenerateFixtures = async () => {
-    if (!confirm('This will auto-pair registered teams for Round 1 (teams with Byes will advance automatically). Continue?')) return;
+  const handleGenerateFixtures = async (modeOverride = null) => {
+    const mode = typeof modeOverride === 'string'
+      ? modeOverride
+      : (tournament.format === 'league' ? 'round_robin' : 'knockout');
+    const promptMsg = mode === 'round_robin'
+      ? 'This will auto-generate Round-Robin league fixtures where every active team plays every other team. Continue?'
+      : 'This will auto-pair registered teams for Round 1 (teams with Byes will advance automatically). Continue?';
+    if (!confirm(promptMsg)) return;
     setActionLoading(true);
     setActionError('');
     try {
-      const res = await api.post(`/tournaments/${id}/generate-fixtures`, {});
+      const res = await api.post(`/tournaments/${id}/generate-fixtures`, { mode });
       setActionSuccess(res.message || 'Fixtures generated successfully!');
       setTimeout(() => setActionSuccess(''), 3000);
       reload();
@@ -659,7 +734,7 @@ export default function TournamentDetail() {
             <span>{tournament.name}</span>
           </h1>
           <p className="text-xs text-slate-500 truncate">
-            {tournament.venue ? `${tournament.venue} · ` : ''}{tournament.format} · {teams.length}/{tournament.maxTeams || 16} Teams
+            {tournament.venue ? `${tournament.venue} · ` : ''}{formatTournamentLabel(tournament.format)} · {teams.length}/{tournament.maxTeams || 16} Teams
           </p>
         </div>
       </div>
@@ -991,6 +1066,18 @@ export default function TournamentDetail() {
           <span className="hidden sm:inline">Fixtures ({matches.length})</span>
           <span className="sm:hidden">Fixtures</span>
         </button>
+        {tournament.format === 'league' && (
+          <button
+            onClick={() => setTab('points')}
+            className={`flex-1 flex items-center justify-center gap-1.5 rounded-xl px-2 py-2.5 transition-all ${
+              tab === 'points' ? 'bg-white text-indigo-700 shadow font-extrabold' : 'hover:text-slate-800'
+            }`}
+          >
+            <BarChart3 className="h-3.5 w-3.5 shrink-0" />
+            <span className="hidden sm:inline">Points Table</span>
+            <span className="sm:hidden">Points</span>
+          </button>
+        )}
         <button
           onClick={() => setTab('teams')}
           className={`flex-1 flex items-center justify-center gap-1.5 rounded-xl px-2 py-2.5 transition-all relative ${
@@ -1039,9 +1126,13 @@ export default function TournamentDetail() {
               <div>
                 <span className="font-black text-slate-800 text-sm block">🏟️ Organizer Controls</span>
                 <span className="text-[11px] text-slate-500">
-                  {matches.length === 0
-                    ? 'Generate Round 1 pairings or schedule custom matches.'
-                    : 'Add more matches as teams advance to next rounds.'}
+                  {tournament.format === 'league'
+                    ? 'Points Table mode: Schedule or auto-generate League Stage fixtures, then Playoffs.'
+                    : tournament.format === 'flexible'
+                    ? 'Open Tournament: Any team can play against any team anytime.'
+                    : matches.length === 0
+                    ? 'Knockout mode: Generate Round 1 pairings or schedule custom matches.'
+                    : 'Knockout mode: Advance winners and schedule next rounds.'}
                 </span>
               </div>
               <div className="flex flex-wrap items-center gap-2">
@@ -1052,14 +1143,14 @@ export default function TournamentDetail() {
                   <Plus className="h-3.5 w-3.5" />
                   <span>Add Team</span>
                 </button>
-                {matches.length === 0 && (
+                {matches.length === 0 && tournament.format !== 'flexible' && (
                   <button
-                    onClick={handleGenerateFixtures}
+                    onClick={() => handleGenerateFixtures(tournament.format === 'league' ? 'round_robin' : 'knockout')}
                     disabled={actionLoading || teams.length < 2}
                     className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-emerald-500 to-green-600 hover:from-emerald-600 hover:to-green-700 text-white font-black text-xs px-4 py-2 shadow-md transition disabled:opacity-50"
                   >
                     <Sparkles className="h-4 w-4" />
-                    <span>Auto-Generate Round 1</span>
+                    <span>{tournament.format === 'league' ? 'Generate League Fixtures' : 'Auto-Generate Round 1'}</span>
                   </button>
                 )}
                 <button
@@ -1217,11 +1308,24 @@ export default function TournamentDetail() {
                       </Link>
                     </div>
 
-                    {/* Organizer Quick Team Elimination on Completed Match */}
+                    {/* Organizer Quick Knockout Elimination & Advance Winner */}
                     {isOrganizer && m.status === 'completed' && (
-                      <div className="px-4 pb-3 pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-1 text-[11px] bg-slate-50/70">
-                        <span className="text-slate-500 font-semibold">Mark Out:</span>
-                        <div className="flex gap-1.5">
+                      <div className="px-4 pb-3 pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-1.5 text-[11px] bg-slate-50/70">
+                        <span className="text-slate-500 font-semibold">Knockout / Status:</span>
+                        <div className="flex flex-wrap gap-1.5">
+                          {tournament.format === 'knockout' && m.winnerId && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const loserId = m.winnerId === m.homeTeam.id ? m.awayTeam.id : m.homeTeam.id;
+                                handleUpdateTeamStatus(loserId, 'eliminated');
+                              }}
+                              className="min-h-[34px] px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 font-bold border border-emerald-200 text-xs transition"
+                              title="Keep match winner active & mark losing team eliminated"
+                            >
+                              ✓ Advance Winner
+                            </button>
+                          )}
                           <button
                             onClick={() => handleUpdateTeamStatus(m.homeTeam.id, 'eliminated')}
                             className="min-h-[34px] px-2.5 py-1 rounded-lg bg-red-50 hover:bg-red-100 text-red-700 font-bold border border-red-200 text-xs transition"
@@ -1245,6 +1349,27 @@ export default function TournamentDetail() {
             </div>
           )}
         </div>
+      )}
+
+      {/* ============================================================== */}
+      {/* TAB 1B: IPL-STYLE POINTS TABLE & NRR STANDINGS                 */}
+      {/* ============================================================== */}
+      {tab === 'points' && tournament.format === 'league' && (
+        <PointsTableCard
+          standings={standings}
+          pointsConfig={tournament.pointsConfig}
+          isOrganizer={isOrganizer}
+          matchesCount={matches.length}
+          busy={actionLoading}
+          onEditSettings={openEditTournament}
+          onGenerateLeagueMatches={() => handleGenerateFixtures('round_robin')}
+          onAdjustTeam={(row) => {
+            setAdjustTeamRow(row);
+            setAdjustPoints(row.adjustment || 0);
+            setAdjustReason(row.adjustmentReason || '');
+            setActionError('');
+          }}
+        />
       )}
 
       {/* ============================================================== */}
@@ -2350,6 +2475,65 @@ export default function TournamentDetail() {
           </div>
 
           <div>
+            <label className="label font-bold text-slate-700">Tournament Format</label>
+            <div className={`grid gap-2 ${formatOptions.length === 1 ? 'grid-cols-1' : formatOptions.length === 2 ? 'grid-cols-2' : 'grid-cols-3'}`}>
+              {formatOptions.map((opt) => (
+                <button
+                  key={opt.key}
+                  type="button"
+                  onClick={() => setEditTrnFormat(opt.key)}
+                  className={`px-2.5 py-2 rounded-xl border text-left transition ${
+                    editTrnFormat === opt.key
+                      ? 'bg-amber-50 border-amber-400 text-amber-950 ring-1 ring-amber-400/30'
+                      : 'bg-white border-slate-200 text-slate-600'
+                  }`}
+                >
+                  <div className="text-xs font-black">{opt.badge}</div>
+                  <div className="text-[10px] text-slate-500 mt-0.5 leading-tight">{opt.desc}</div>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {editTrnFormat === 'league' && (
+            <div className="grid grid-cols-3 gap-2.5 rounded-xl border border-indigo-200 bg-indigo-50/60 p-3">
+              <div>
+                <label className="label font-bold text-indigo-950 text-[11px]">Win Points</label>
+                <input
+                  type="number"
+                  min={1}
+                  max={10}
+                  value={editWinPoints}
+                  onChange={(e) => setEditWinPoints(Number(e.target.value) || 2)}
+                  className="input py-1.5 text-xs font-black bg-white"
+                />
+              </div>
+              <div>
+                <label className="label font-bold text-indigo-950 text-[11px]">Tie / NR Pts</label>
+                <input
+                  type="number"
+                  min={0}
+                  max={5}
+                  value={editTiePoints}
+                  onChange={(e) => setEditTiePoints(Number(e.target.value) || 0)}
+                  className="input py-1.5 text-xs font-black bg-white"
+                />
+              </div>
+              <div>
+                <label className="label font-bold text-indigo-950 text-[11px]">Top Qualify</label>
+                <input
+                  type="number"
+                  min={1}
+                  max={16}
+                  value={editQualifiersCount}
+                  onChange={(e) => setEditQualifiersCount(Number(e.target.value) || 4)}
+                  className="input py-1.5 text-xs font-black bg-white"
+                />
+              </div>
+            </div>
+          )}
+
+          <div>
             <label className="label font-bold text-slate-700">Rules (Optional)</label>
             <textarea
               rows={2}
@@ -2365,6 +2549,56 @@ export default function TournamentDetail() {
             </button>
             <button type="submit" disabled={actionLoading} className="btn btn-green font-bold">
               {actionLoading ? 'Saving...' : 'Save Tournament'}
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Adjust Points Table Bonus / Penalty Modal */}
+      <Modal
+        open={Boolean(adjustTeamRow)}
+        onClose={() => { setAdjustTeamRow(null); setActionError(''); }}
+        title={`Adjust Points · ${adjustTeamRow?.name || ''}`}
+      >
+        <form onSubmit={handleSavePointsAdjustment} className="space-y-4 text-sm">
+          <p className="text-xs text-slate-600">
+            Add bonus points (+) or penalty deduction (-) on top of match points. Set to <strong>0</strong> to clear adjustment.
+          </p>
+          {actionError && (
+            <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-bold text-rose-700">
+              {actionError}
+            </div>
+          )}
+          <div className="grid grid-cols-3 gap-3">
+            <div>
+              <label className="label font-bold text-slate-700 text-xs">Adjustment</label>
+              <input
+                type="number"
+                min={-20}
+                max={20}
+                value={adjustPoints}
+                onChange={(e) => setAdjustPoints(Number(e.target.value))}
+                className="input font-black text-center"
+              />
+            </div>
+            <div className="col-span-2">
+              <label className="label font-bold text-slate-700 text-xs">Reason (Optional)</label>
+              <input
+                type="text"
+                placeholder="e.g. Walkover bonus / Over-rate penalty"
+                maxLength={120}
+                value={adjustReason}
+                onChange={(e) => setAdjustReason(e.target.value)}
+                className="input text-xs"
+              />
+            </div>
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <button type="button" onClick={() => setAdjustTeamRow(null)} className="btn btn-outline">
+              Cancel
+            </button>
+            <button type="submit" disabled={actionLoading} className="btn btn-green font-bold">
+              {actionLoading ? 'Saving...' : 'Save Points'}
             </button>
           </div>
         </form>
