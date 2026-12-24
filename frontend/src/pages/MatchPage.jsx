@@ -29,13 +29,13 @@ import {
 } from '../utils/offlineStorage.js';
 import { WifiOff } from 'lucide-react';
 
-const WICKET_LABELS = { bowled: 'Bowled', caught: 'Caught', lbw: 'LBW', runout: 'Run out', stumped: 'Stumped', hitwicket: 'Hit wicket' };
+const WICKET_LABELS = { bowled: 'Bowled', caught: 'Caught', lbw: 'LBW', runout: 'Run out', stumped: 'Stumped', hitwicket: 'Hit wicket', retiredout: 'Retired out' };
 const ALLOWED = {
-  none: ['bowled', 'caught', 'lbw', 'runout', 'stumped', 'hitwicket'],
-  wide: ['stumped', 'runout', 'hitwicket'],
-  noball: ['runout'],
-  bye: ['runout', 'stumped'],
-  legbye: ['runout'],
+  none: ['bowled', 'caught', 'lbw', 'runout', 'stumped', 'hitwicket', 'retiredout'],
+  wide: ['stumped', 'runout', 'hitwicket', 'retiredout'],
+  noball: ['runout', 'retiredout'],
+  bye: ['runout', 'stumped', 'retiredout'],
+  legbye: ['runout', 'retiredout'],
 };
 const EXTRA_BUTTONS = [['wide', 'Wide'], ['noball', 'No Ball'], ['bye', 'Bye'], ['legbye', 'Leg Bye']];
 const RUN_BUTTONS = [0, 1, 2, 3, 4, 6];
@@ -762,6 +762,9 @@ function LiveView({ view, act, busy, id, queueProps }) {
   const [strikeSwapped, setStrikeSwapped] = useState(false);
   const [changingBowler, setChangingBowler] = useState(false);
   const [bowlerOverride, setBowlerOverride] = useState('');
+  const [changingBatter, setChangingBatter] = useState(null); // null | 'striker' | 'nonStriker'
+  const [strikerOverride, setStrikerOverride] = useState('');
+  const [nonStrikerOverride, setNonStrikerOverride] = useState('');
   const canAddSquadPlayer = Boolean(manage && !st.completed);
   const battingSide = inn.battingTeam === match.homeTeam.id ? 'home' : 'away';
   const bowlingSide = battingSide === 'home' ? 'away' : 'home';
@@ -770,6 +773,9 @@ function LiveView({ view, act, busy, id, queueProps }) {
     setStrikeSwapped(false);
     setChangingBowler(false);
     setBowlerOverride('');
+    setChangingBatter(null);
+    setStrikerOverride('');
+    setNonStrikerOverride('');
   }, [match.currentInnings, st.balls.length, st.striker, st.nonStriker]);
 
   const toggleSound = () => {
@@ -778,8 +784,8 @@ function LiveView({ view, act, busy, id, queueProps }) {
     setSoundEnabled(next);
   };
 
-  const baseStriker = st.striker || sel.striker;
-  const baseNonStriker = st.nonStriker || sel.nonStriker;
+  const baseStriker = strikerOverride || st.striker || sel.striker;
+  const baseNonStriker = nonStrikerOverride || st.nonStriker || sel.nonStriker;
   const striker = strikeSwapped && baseStriker && baseNonStriker ? baseNonStriker : baseStriker;
   const nonStriker = strikeSwapped && baseStriker && baseNonStriker ? baseStriker : baseNonStriker;
   const bowler = bowlerOverride || st.bowler || sel.bowler;
@@ -848,6 +854,10 @@ function LiveView({ view, act, busy, id, queueProps }) {
 
   const send = (runs, wicket, ex = extra) => {
     const allowBowlerChange = Boolean(bowlerOverride && st.bowler && bowlerOverride !== st.bowler);
+    const allowBatterChange = Boolean(
+      (strikerOverride && st.striker && strikerOverride !== st.striker) ||
+      (nonStrikerOverride && st.nonStriker && nonStrikerOverride !== st.nonStriker)
+    );
     const candidate = {
       striker,
       nonStriker,
@@ -856,6 +866,7 @@ function LiveView({ view, act, busy, id, queueProps }) {
       extra: ex,
       wicket: wicket || null,
       ...(allowBowlerChange ? { allowBowlerChange: true } : {}),
+      ...(allowBatterChange ? { allowBatterChange: true } : {}),
     };
     const accepted = sendBall(candidate);
     if (!accepted) return false;
@@ -865,6 +876,9 @@ function LiveView({ view, act, busy, id, queueProps }) {
     setStrikeSwapped(false);
     setChangingBowler(false);
     setBowlerOverride('');
+    setChangingBatter(null);
+    setStrikerOverride('');
+    setNonStrikerOverride('');
     setSel({ striker: '', nonStriker: '', bowler: '' });
     return true;
   };
@@ -986,19 +1000,18 @@ function LiveView({ view, act, busy, id, queueProps }) {
             )}
           </div>
         </div>
-        <div className="space-y-2 p-3 sm:p-4">
-          <div className="flex items-end justify-between gap-3">
-            <div>
+        <div className="space-y-1.5 p-2.5 sm:p-3.5">
+          <div className="flex items-end justify-between gap-2">
+            <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-1.5">
-                <TeamLogo team={batting} size={28} /><h2 className="text-base sm:text-lg font-bold leading-tight">{batting.name}</h2>
-                {batting.id === match.homeTeam.id && <span className="badge bg-pitch-600/30 text-pitch-400 text-[10px] py-0.2 px-1.5">Your team</span>}
+                <TeamLogo team={batting} size={24} /><h2 className="text-sm sm:text-base font-bold leading-tight truncate">{batting.name}</h2>
+                {batting.id === match.homeTeam.id && <span className="badge bg-pitch-600/30 text-pitch-400 text-[9.5px] py-0.2 px-1.5">Your team</span>}
               </div>
-              <p className="mt-0.5 text-3xl sm:text-4xl font-black tracking-tight">{st.runs}/{st.wickets} <span className="text-base sm:text-lg font-medium text-slate-300">({st.overs} ov)</span></p>
+              <p className="mt-0.5 text-2xl sm:text-3xl font-black tracking-tight">{st.runs}/{st.wickets} <span className="text-sm sm:text-base font-medium text-slate-300">({st.overs} ov)</span></p>
             </div>
-            <div className="text-right text-xs text-slate-300">
-              {st.completed ? <p className="font-semibold text-white">Innings complete</p> : <p className="text-sm font-bold text-white">Over {Math.min(st.currentOver + 1, st.maxOvers)} of {st.maxOvers}</p>}
-              <p>Run rate: <span className="font-semibold text-white">{st.runRate.toFixed(2)}</span></p>
-              <p>{st.ballsRemaining} ball{st.ballsRemaining === 1 ? '' : 's'} left</p>
+            <div className="text-right text-[11px] sm:text-xs text-slate-300 shrink-0">
+              {st.completed ? <p className="font-semibold text-white">Innings complete</p> : <p className="text-xs sm:text-sm font-bold text-white">Over {Math.min(st.currentOver + 1, st.maxOvers)} of {st.maxOvers}</p>}
+              <p>RR <span className="font-semibold text-white">{st.runRate.toFixed(2)}</span> · {st.ballsRemaining}b left</p>
             </div>
           </div>
           <div className="h-1 overflow-hidden rounded-full bg-white/15" role="progressbar" aria-label="Overs completed" aria-valuemin={0} aria-valuemax={st.maxOvers * 6} aria-valuenow={st.legalBalls}>
@@ -1036,20 +1049,28 @@ function LiveView({ view, act, busy, id, queueProps }) {
 
       {manage && !st.completed && (
         <>
-          {(!ready || changingBowler) && (
-            <section className="card space-y-2.5 p-3 border-2 border-amber-300 bg-amber-50/50 shadow-xs" aria-label="Choose players">
+          {(!ready || changingBowler || changingBatter) && (
+            <section className="card space-y-2 p-2.5 sm:p-3 border-2 border-amber-300 bg-amber-50/60 shadow-xs" aria-label="Choose players">
               <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-1.5">
                   <Crosshair className="h-4 w-4 text-amber-600 shrink-0" />
                   <h3 className="font-bold text-amber-950 text-xs sm:text-sm">
-                    {changingBowler ? 'Change Bowler' : !hasBalls ? 'Select Bowler & Openers' : !st.bowler ? 'Select Next Bowler' : 'Select Next Batter'}
+                    {changingBatter
+                      ? 'Change Batter (Injury / Replace)'
+                      : changingBowler
+                      ? 'Change Bowler'
+                      : !hasBalls
+                      ? 'Select Bowler & Openers'
+                      : !st.bowler
+                      ? 'Select Next Bowler'
+                      : 'Select Next Batter'}
                   </h3>
                 </div>
                 <div className="flex items-center gap-1.5">
-                  {changingBowler && (
+                  {(changingBowler || changingBatter) && (
                     <button
                       type="button"
-                      onClick={() => setChangingBowler(false)}
+                      onClick={() => { setChangingBowler(false); setChangingBatter(null); }}
                       className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 px-2 py-1 text-[11px] font-bold text-slate-700 transition"
                     >
                       <ArrowLeft className="h-3 w-3" /> Back
@@ -1058,7 +1079,7 @@ function LiveView({ view, act, busy, id, queueProps }) {
                   {canAddSquadPlayer && (
                     <button
                       type="button"
-                      onClick={() => setAddPlayerSide(!st.striker || !st.nonStriker ? battingSide : bowlingSide)}
+                      onClick={() => setAddPlayerSide(changingBatter ? battingSide : changingBowler ? bowlingSide : (!st.striker || !st.nonStriker ? battingSide : bowlingSide))}
                       className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-white hover:bg-amber-100/60 px-2 py-1 text-[11px] font-bold text-amber-900 transition"
                     >
                       <UserPlus className="h-3 w-3" /> Add Player
@@ -1066,6 +1087,63 @@ function LiveView({ view, act, busy, id, queueProps }) {
                   )}
                 </div>
               </div>
+
+              {/* Mid-Innings Replacement Batter (Injury / Sub — Does NOT mark batter Out) */}
+              {changingBatter && (
+                <div className="space-y-2 rounded-xl bg-white p-2.5 border border-amber-200">
+                  <div className="flex items-center gap-1.5">
+                    {[
+                      ['striker', `Striker: ${nameOf(st.battingCard, striker) || nameOf(st.availableBatters, striker) || '-'}`],
+                      ['nonStriker', `Non-Striker: ${nameOf(st.battingCard, nonStriker) || nameOf(st.availableBatters, nonStriker) || '-'}`],
+                    ].map(([endKey, endLabel]) => (
+                      <button
+                        key={endKey}
+                        type="button"
+                        onClick={() => setChangingBatter(endKey)}
+                        className={`flex-1 rounded-lg border px-2 py-1.5 text-[11px] font-bold truncate transition ${
+                          changingBatter === endKey
+                            ? 'bg-amber-100 border-amber-400 text-amber-950'
+                            : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100'
+                        }`}
+                      >
+                        {endLabel}
+                      </button>
+                    ))}
+                  </div>
+                  {(() => {
+                    const replacementList = (st.availableBatters || []).filter(
+                      (p) => p.id !== striker && p.id !== nonStriker
+                    );
+                    return replacementList.length > 0 ? (
+                      <DropdownSelect
+                        id="sel-replace-batter"
+                        value=""
+                        onChange={(v) => {
+                          if (!v) return;
+                          const editingStrikerEnd = changingBatter === 'striker';
+                          const updatesBaseNonStriker = strikeSwapped ? editingStrikerEnd : !editingStrikerEnd;
+                          if (!st.striker && !updatesBaseNonStriker) {
+                            setSel((prev) => ({ ...prev, striker: v }));
+                          } else if (!st.nonStriker && updatesBaseNonStriker) {
+                            setSel((prev) => ({ ...prev, nonStriker: v }));
+                          } else if (updatesBaseNonStriker) {
+                            setNonStrikerOverride(v);
+                          } else {
+                            setStrikerOverride(v);
+                          }
+                          setChangingBatter(null);
+                        }}
+                        options={replacementList.map((p) => ({ value: p.id, label: p.name }))}
+                        placeholder="Select incoming batter"
+                      />
+                    ) : (
+                      <p className="text-[11px] text-amber-800 font-medium">
+                        No unused batters remaining in squad. Tap <strong>+ Add Player</strong> above to add a substitute.
+                      </p>
+                    );
+                  })()}
+                </div>
+              )}
 
               {/* Bowler Selection */}
               {(!st.bowler || changingBowler) && (
@@ -1129,18 +1207,20 @@ function LiveView({ view, act, busy, id, queueProps }) {
             </section>
           )}
 
-          {/* ─── Compact 1-Line Status Pill ─── */}
+          {/* ─── Compact Quick Action Controls Pill ─── */}
           {ready && (
-            <div className="flex flex-wrap items-center justify-between gap-1.5 rounded-xl bg-blue-50/90 border border-blue-200/70 px-3 py-1.5 text-xs text-blue-950 font-medium shadow-2xs">
-              <span className="font-bold">Over {st.currentOver + 1} · Ball {(st.legalBalls % 6) + 1}</span>
-              <div className="flex flex-wrap items-center justify-end gap-1.5 sm:gap-2">
-                <span className="truncate max-w-[200px] text-right">
-                  <strong className="text-pitch-700">{nameOf(st.battingCard, striker) || nameOf(st.availableBatters, striker)}*</strong> facing {(bowler === st.bowler ? st.bowlerName : '') || nameOf(st.eligibleBowlers, bowler) || nameOf(bowling?.players, bowler)}
+            <div className="rounded-xl bg-blue-50/90 border border-blue-200/70 px-2.5 py-1.5 text-xs text-blue-950 font-medium shadow-2xs space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-bold shrink-0">Ov {st.currentOver + 1}.{(st.legalBalls % 6) + 1}</span>
+                <span className="truncate text-right text-[11.5px]">
+                  <strong className="text-pitch-700">{nameOf(st.battingCard, striker) || nameOf(st.availableBatters, striker)}*</strong> vs {(bowler === st.bowler ? st.bowlerName : '') || nameOf(st.eligibleBowlers, bowler) || nameOf(bowling?.players, bowler)}
                 </span>
+              </div>
+              <div className="grid grid-cols-4 gap-1.5">
                 <button
                   type="button"
                   onClick={() => setStrikeSwapped((v) => !v)}
-                  className={`badge border text-[10px] py-0.5 px-1.5 transition active:scale-95 ${
+                  className={`rounded-lg border py-1 px-1 text-[10.5px] font-bold text-center transition active:scale-95 ${
                     strikeSwapped ? 'bg-amber-100 text-amber-900 border-amber-300' : 'bg-white hover:bg-slate-100 text-slate-700 border-slate-300'
                   }`}
                   title="Swap striker & non-striker"
@@ -1150,13 +1230,27 @@ function LiveView({ view, act, busy, id, queueProps }) {
                 <button
                   type="button"
                   onClick={() => {
+                    setChangingBowler(false);
+                    setChangingBatter((v) => (v ? null : 'striker'));
+                  }}
+                  className={`rounded-lg border py-1 px-1 text-[10.5px] font-bold text-center transition active:scale-95 truncate ${
+                    changingBatter ? 'bg-amber-100 text-amber-900 border-amber-300' : 'bg-white hover:bg-slate-100 text-slate-700 border-slate-300'
+                  }`}
+                  title="Replace striker/non-striker (Injury / Sub)"
+                >
+                  Change Batter
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setChangingBatter(null);
                     if (!st.bowler) {
                       setSel((prev) => ({ ...prev, bowler: '' }));
                     } else {
                       setChangingBowler((v) => !v);
                     }
                   }}
-                  className={`badge border text-[10px] py-0.5 px-1.5 transition active:scale-95 ${
+                  className={`rounded-lg border py-1 px-1 text-[10.5px] font-bold text-center transition active:scale-95 truncate ${
                     changingBowler ? 'bg-amber-100 text-amber-900 border-amber-300' : 'bg-white hover:bg-slate-100 text-slate-700 border-slate-300'
                   }`}
                   title="Change bowler"
@@ -1167,7 +1261,7 @@ function LiveView({ view, act, busy, id, queueProps }) {
                   <button
                     type="button"
                     onClick={() => setAddPlayerSide(battingSide)}
-                    className="badge bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 text-[10px] py-0.5 px-1.5 transition active:scale-95"
+                    className="rounded-lg bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 py-1 px-1 text-[10.5px] font-bold text-center transition active:scale-95 truncate"
                     title="Add player to squad"
                   >
                     + Player
@@ -1241,18 +1335,9 @@ function LiveView({ view, act, busy, id, queueProps }) {
           </section>
 
           {/* ─── Match History & Previous Overs (Cleanly lower down, doesn't interfere with scoring) ─── */}
-          <section className="card p-3 space-y-2.5">
+          <section className="card p-2.5 sm:p-3 space-y-1.5">
             <ExtrasLine state={st} />
             <PreviousOversList state={st} />
-            <details className="rounded-lg bg-slate-50 p-2 text-xs text-slate-600">
-              <summary className="cursor-pointer font-semibold text-slate-700">How to score (simple guide)</summary>
-              <ul className="mt-1.5 list-disc space-y-0.5 pl-4 text-[11px]">
-                <li><span className="font-semibold">Dot, 1, 2, 3, 4, 6</span>: Tap once to record runs instantly.</li>
-                <li><span className="font-semibold">Wide, No Ball, Bye, Leg Bye</span>: Tap the extra first, choose runs, then Add.</li>
-                <li><span className="font-semibold">Wicket / Run Out</span>: Choose how the batter got out.</li>
-                <li><span className="font-semibold">Undo</span>: Removes the last ball recorded.</li>
-              </ul>
-            </details>
           </section>
         </>
       )}
@@ -1484,14 +1569,15 @@ function WicketModal({ open, onClose, initialExtra, initialRuns = 0, initialType
   };
 
   const isRunOut = type === 'runout';
+  const canPickDismissed = isRunOut || type === 'retiredout';
   const usedRuns = isRunOut ? runs : 0;
   const teamRuns = usedRuns + (ex === 'wide' || ex === 'noball' ? 1 : 0);
-  const outName = isRunOut && dismissed === 'nonStriker' ? names.nonStriker : names.striker;
+  const outName = canPickDismissed && dismissed === 'nonStriker' ? names.nonStriker : names.striker;
   const preview = [ex ? EXTRA_LABEL[ex] : 'Normal ball', usedRuns ? `${usedRuns} run${usedRuns > 1 ? 's' : ''}` : null, `${WICKET_LABELS[type]} (${outName || 'batter'})`].filter(Boolean).join(' + ');
 
   const submit = (e) => {
     e.preventDefault();
-    onSubmit(usedRuns, { type, dismissed: isRunOut ? dismissed : 'striker', fielder: fielder.trim() || undefined }, ex);
+    onSubmit(usedRuns, { type, dismissed: canPickDismissed ? dismissed : 'striker', fielder: fielder.trim() || undefined }, ex);
   };
 
   return (
@@ -1517,7 +1603,7 @@ function WicketModal({ open, onClose, initialExtra, initialRuns = 0, initialType
           </div>
           {ex && <p className="mt-1 text-xs text-slate-500">On a {EXTRA_LABEL[ex].toLowerCase()}, only {types.map((t) => WICKET_LABELS[t].toLowerCase()).join(', ')} {types.length === 1 ? 'is' : 'are'} possible.</p>}
         </fieldset>
-        {isRunOut && (
+        {canPickDismissed && (
           <>
             <fieldset>
               <legend className="label">Who is out?</legend>
@@ -1529,10 +1615,12 @@ function WicketModal({ open, onClose, initialExtra, initialRuns = 0, initialType
                 ))}
               </div>
             </fieldset>
-            <div>
-              <label className="label" htmlFor="w-runs">{ex === 'wide' || ex === 'noball' ? `Runs run before the run out (the 1 ${EXTRA_LABEL[ex].toLowerCase()} run is added automatically)` : 'Runs completed before the run out'}</label>
-              <DropdownSelect id="w-runs" value={runs} onChange={(v) => setRuns(Number(v))} options={[0, 1, 2, 3, 4, 5, 6].map((r) => ({ value: r, label: String(r) }))} />
-            </div>
+            {isRunOut && (
+              <div>
+                <label className="label" htmlFor="w-runs">{ex === 'wide' || ex === 'noball' ? `Runs run before the run out (the 1 ${EXTRA_LABEL[ex].toLowerCase()} run is added automatically)` : 'Runs completed before the run out'}</label>
+                <DropdownSelect id="w-runs" value={runs} onChange={(v) => setRuns(Number(v))} options={[0, 1, 2, 3, 4, 5, 6].map((r) => ({ value: r, label: String(r) }))} />
+              </div>
+            )}
           </>
         )}
         {['caught', 'stumped', 'runout'].includes(type) && (

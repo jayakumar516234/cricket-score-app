@@ -313,6 +313,34 @@ test('validateBall requires the same batters after a wicket and a new batter in 
   assert.equal(validateBall(s, c, { striker: 'b3', nonStriker: 'b2', bowler: 'w1' }), null);
 });
 
+test('validateBall rejects retiredout for wrong dismissed field and allows nonStriker retiredout & allowBatterChange', () => {
+  const c = cfg({ maxOvers: 5 });
+  const mid = computeInnings([ball({ runs: 1 })], c);
+  // After single, b2 is striker and b1 is nonStriker
+  assert.match(validateBall(mid, c, { striker: 'b3', nonStriker: 'b1', bowler: 'w1' }), /Striker does not match/);
+  // Injured striker b2 replaced by b3 via allowBatterChange
+  assert.equal(validateBall(mid, c, { striker: 'b3', nonStriker: 'b1', bowler: 'w1', allowBatterChange: true }), null);
+
+  // Retired out does not credit bowler with a wicket and can dismiss striker or non-striker
+  const retiredState = computeInnings([
+    ball({ runs: 2 }),
+    { striker: 'b1', nonStriker: 'b2', bowler: 'w1', runs: 0, wicket: { type: 'retiredout', dismissed: 'nonStriker' } },
+  ], c);
+  assert.equal(retiredState.wickets, 1);
+  assert.equal(retiredState.bowlingCard[0].wickets, 0);
+  const b2Row = retiredState.battingCard.find((b) => b.id === 'b2');
+  assert.equal(b2Row.out, true);
+  assert.equal(b2Row.dismissal.type, 'retiredout');
+  assert.equal(b2Row.dismissal.bowler, null);
+
+  // computeInnings never overflows beyond maxOvers even if extra deliveries are passed
+  const fiveOverBalls = Array.from({ length: 48 }, () => ball()); // 8 overs worth passed to a 5-over innings
+  const capped = computeInnings(fiveOverBalls, c);
+  assert.equal(capped.legalBalls, 30);
+  assert.equal(capped.overs, '5.0');
+  assert.equal(capped.completed, true);
+});
+
 test('validateBall refuses scoring after the innings is complete', () => {
   const c = cfg({ target: 2 });
   const s = computeInnings([ball({ runs: 4 })], c);

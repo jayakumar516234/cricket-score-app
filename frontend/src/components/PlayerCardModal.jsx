@@ -16,16 +16,11 @@ export function generatePlayerWhatsAppText(player, teamName) {
   if (player.strikeRate != null) text += `• Strike Rate: ${player.strikeRate}\n`;
   text += `• Boundaries: ${player.fours || 0} (4s) | ${player.sixes || 0} (6s)\n\n`;
 
-  if (player.legalBallsBowled > 0 || player.wickets > 0) {
-    text += `⚾ *Career Bowling Stats:*\n`;
-    text += `• Overs: ${player.oversDisplay || '0.0'} | Wickets: ${player.wickets || 0}\n`;
-    if (player.bowlingAvg != null) text += `• Bowling Avg: ${player.bowlingAvg}\n`;
-    if (player.economyRate != null) text += `• Economy: ${player.economyRate}\n\n`;
-  }
+  text += `⚾ *Career Bowling Stats:*\n`;
+  text += `• Overs: ${player.oversDisplay || '0.0'} | Wickets: ${player.wickets || 0} | Runs: ${player.runsConceded || 0}\n`;
+  text += `• Bowling Avg: ${player.bowlingAvg ?? '-'} | Economy: ${player.economyRate ?? '-'}\n\n`;
 
-  if (player.catches > 0 || player.runOuts > 0 || player.stumpings > 0) {
-    text += `🧤 *Fielding:* ${player.catches || 0} Catches · ${player.runOuts || 0} Run Outs\n\n`;
-  }
+  text += `🧤 *Fielding:* ${player.catches || 0} Catches · ${player.runOuts || 0} Run Outs · ${player.stumpings || 0} Stumpings\n\n`;
 
   const url = typeof window !== 'undefined' ? window.location.href : '';
   if (url) text += `📲 *View Stats Online:* ${url}\n`;
@@ -161,8 +156,22 @@ export function PlayerCardModal({ player, teamName, teamLogo, open, onClose }) {
                 <div className="text-[10px] font-semibold text-slate-400">Economy</div>
               </div>
               <div className="rounded-xl border border-navy-800 bg-navy-900/60 p-2.5">
-                <div className="text-lg font-black text-emerald-300">{player.catches || 0}</div>
+                <div className="text-lg font-black text-white">{player.bowlingAvg ?? '-'}</div>
+                <div className="text-[10px] font-semibold text-slate-400">Bowl Avg</div>
+              </div>
+            </div>
+            <div className="grid grid-cols-3 gap-2 text-center mt-2">
+              <div className="rounded-xl border border-navy-800/80 bg-navy-900/40 p-2">
+                <div className="text-sm font-bold text-emerald-300">{player.catches || 0}</div>
                 <div className="text-[10px] font-semibold text-slate-400">Catches</div>
+              </div>
+              <div className="rounded-xl border border-navy-800/80 bg-navy-900/40 p-2">
+                <div className="text-sm font-bold text-amber-300">{player.runOuts || 0}</div>
+                <div className="text-[10px] font-semibold text-slate-400">Run Outs</div>
+              </div>
+              <div className="rounded-xl border border-navy-800/80 bg-navy-900/40 p-2">
+                <div className="text-sm font-bold text-sky-300">{player.stumpings || 0}</div>
+                <div className="text-[10px] font-semibold text-slate-400">Stumpings</div>
               </div>
             </div>
           </div>

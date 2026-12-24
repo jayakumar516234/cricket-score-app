@@ -135,6 +135,7 @@ export function decorate(state, names) {
       case 'stumped': return `st ${fielder || 'keeper'} b ${n(bowler)}`;
       case 'hitwicket': return `hit wicket b ${n(bowler)}`;
       case 'runout': return `run out${fielder ? ` (${fielder})` : ''}`;
+      case 'retiredout': return 'retired out';
       default: return type;
     }
   };
@@ -176,7 +177,7 @@ function commentaryText(b, n) {
   if (b.wicket) {
     const w = b.wicket;
     const out = n(w.dismissed);
-    const how = { bowled: 'bowled', caught: `caught${w.fielder ? ` by ${w.fielder}` : ''}`, lbw: 'lbw', runout: `run out${w.fielder ? ` (${w.fielder})` : ''}`, stumped: `stumped${w.fielder ? ` by ${w.fielder}` : ''}`, hitwicket: 'hit wicket' }[w.type];
+    const how = { bowled: 'bowled', caught: `caught${w.fielder ? ` by ${w.fielder}` : ''}`, lbw: 'lbw', runout: `run out${w.fielder ? ` (${w.fielder})` : ''}`, stumped: `stumped${w.fielder ? ` by ${w.fielder}` : ''}`, hitwicket: 'hit wicket', retiredout: 'retired out' }[w.type];
     text += `. WICKET! ${out} ${how}`;
   }
   return text;

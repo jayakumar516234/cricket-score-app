@@ -3,15 +3,15 @@
 
 export const BALLS_PER_OVER = 6;
 export const EXTRAS = ['wide', 'noball', 'bye', 'legbye'];
-export const WICKET_TYPES = ['bowled', 'caught', 'lbw', 'runout', 'stumped', 'hitwicket'];
+export const WICKET_TYPES = ['bowled', 'caught', 'lbw', 'runout', 'stumped', 'hitwicket', 'retiredout'];
 
 // Which dismissals are possible on which kind of delivery.
 const ALLOWED_WICKETS = {
   none: [...WICKET_TYPES],
-  wide: ['stumped', 'runout', 'hitwicket'],
-  noball: ['runout'],
-  bye: ['runout', 'stumped'],
-  legbye: ['runout'],
+  wide: ['stumped', 'runout', 'hitwicket', 'retiredout'],
+  noball: ['runout', 'retiredout'],
+  bye: ['runout', 'stumped', 'retiredout'],
+  legbye: ['runout', 'retiredout'],
 };
 
 export const bowlerOverLimit = (maxOvers) => Math.ceil(maxOvers / 5);
@@ -43,6 +43,7 @@ function ballLabel(d) {
 export function computeInnings(deliveries, cfg) {
   const { maxOvers, battingXI, bowlingXI, target = null } = cfg;
   const maxWickets = Math.max(battingXI.length - 1, 1);
+  const maxLegalBalls = maxOvers * BALLS_PER_OVER;
   const limit = cfg.bowlerOverLimit ?? bowlerOverLimit(maxOvers);
 
   const batters = new Map();
@@ -68,7 +69,11 @@ export function computeInnings(deliveries, cfg) {
     return bowlers.get(id);
   };
 
-  deliveries.forEach((d, i) => {
+  for (let i = 0; i < deliveries.length; i++) {
+    if (legalBalls >= maxLegalBalls || wickets >= maxWickets || (target != null && runs >= target)) {
+      break;
+    }
+    const d = deliveries[i];
     const extra = d.extra || null;
     const r = d.runs || 0;
     getBatter(d.striker);
@@ -119,13 +124,14 @@ export function computeInnings(deliveries, cfg) {
       const outId = d.wicket.dismissed === 'nonStriker' ? d.nonStriker : d.striker;
       const ob = batters.get(outId);
       ob.out = true;
+      const noBowlerCredit = d.wicket.type === 'runout' || d.wicket.type === 'retiredout';
       ob.dismissal = {
         type: d.wicket.type,
-        bowler: d.wicket.type === 'runout' ? null : d.bowler,
+        bowler: noBowlerCredit ? null : d.bowler,
         fielder: d.wicket.fielder || null,
       };
       wickets += 1;
-      if (d.wicket.type !== 'runout') bw.wickets += 1;
+      if (!noBowlerCredit) bw.wickets += 1;
       fow.push({ wicket: wickets, runs, over: formatOvers(legalBalls + (legal ? 1 : 0)), batter: outId });
       if (pos.s === outId) pos.s = null;
       if (pos.n === outId) pos.n = null;
@@ -147,6 +153,7 @@ export function computeInnings(deliveries, cfg) {
 
     balls.push({
       seq: d.seq ?? i + 1,
+      clientId: d.clientId || null,
       over: overIdx,
       ball: ballsBefore + 1,
       overLabel: `${overIdx}.${ballsBefore + 1}`,
@@ -163,7 +170,7 @@ export function computeInnings(deliveries, cfg) {
         : null,
       label: ballLabel(d),
     });
-  });
+  }
 
   extras.total = extras.wide + extras.noball + extras.bye + extras.legbye;
 
@@ -277,7 +284,7 @@ export function validateBall(state, cfg, input) {
     striker === state.nonStriker &&
     nonStriker === state.striker
   );
-  if (!isStrikeSwap) {
+  if (!isStrikeSwap && !input.allowBatterChange) {
     if (state.striker && state.striker !== striker) return 'Striker does not match the current state';
     if (state.nonStriker && state.nonStriker !== nonStriker) return 'Non-striker does not match the current state';
   }
@@ -297,7 +304,9 @@ export function validateBall(state, cfg, input) {
       return `A ${wicket.type} dismissal is not possible on ${extra ? `a ${extra}` : 'this delivery'}`;
     }
     if (wicket.dismissed && !['striker', 'nonStriker'].includes(wicket.dismissed)) return 'Invalid dismissed batter';
-    if (wicket.type !== 'runout' && wicket.dismissed === 'nonStriker') return 'Only a run out can dismiss the non-striker';
+    if (!['runout', 'retiredout'].includes(wicket.type) && wicket.dismissed === 'nonStriker') {
+      return 'Only a run out or retired out can dismiss the non-striker';
+    }
   }
   return null;
 }

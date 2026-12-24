@@ -116,6 +116,51 @@ export default function Matches() {
     });
   }, [offlineTick]);
 
+  const enrichWithLocalFlow = (m) => {
+    if (!m?.id || m.status !== 'live') return m;
+    try {
+      const raw = localStorage.getItem(`cricket_local_flow_${m.id}`);
+      if (!raw) return m;
+      const flow = JSON.parse(raw);
+      const b1 = Array.isArray(flow?.inn1Balls) ? flow.inn1Balls.length : 0;
+      const b2 = Array.isArray(flow?.inn2Balls) ? flow.inn2Balls.length : 0;
+      if (b1 === 0 && !flow?.inn2Started && b2 === 0) return m;
+      const calcRuns = (arr) => arr.reduce((sum, q) => {
+        const c = q?.candidate || q || {};
+        const ex = c.extra === 'wide' || c.extra === 'noball' ? 1 : 0;
+        return sum + (c.runs || 0) + ex;
+      }, 0);
+      const calcLegal = (arr) => arr.filter((q) => {
+        const c = q?.candidate || q || {};
+        return c.extra !== 'wide' && c.extra !== 'noball';
+      }).length;
+      const calcWkts = (arr) => arr.filter((q) => Boolean((q?.candidate || q)?.wicket?.type)).length;
+      const fmtOv = (lb) => `${Math.floor(lb / 6)}.${lb % 6}`;
+      const existingScores = Array.isArray(m.scores) ? [...m.scores] : [];
+      if (b1 > 0 && existingScores.length === 0) {
+        const lb1 = calcLegal(flow.inn1Balls);
+        existingScores.push({
+          team: m.homeTeam?.id,
+          runs: calcRuns(flow.inn1Balls),
+          wickets: calcWkts(flow.inn1Balls),
+          overs: fmtOv(lb1),
+        });
+      }
+      if ((flow.inn2Started || b2 > 0) && existingScores.length < 2) {
+        const lb2 = calcLegal(flow.inn2Balls || []);
+        existingScores.push({
+          team: m.awayTeam?.id,
+          runs: calcRuns(flow.inn2Balls || []),
+          wickets: calcWkts(flow.inn2Balls || []),
+          overs: fmtOv(lb2),
+        });
+      }
+      return { ...m, scores: existingScores, hasLocalUnsynced: true };
+    } catch {
+      return m;
+    }
+  };
+
   useEffect(() => {
     const t = setTimeout(() => {
       setQ(search);
@@ -129,9 +174,12 @@ export default function Matches() {
     { poll: 20000 }
   );
 
+  const hasSavedOfflineMatches = offlineMatches.length > 0;
+  const showOfflineMatchesList = showOfflineFeature || hasSavedOfflineMatches;
+
   const combinedItems = useMemo(() => {
-    const serverItems = data?.items || [];
-    if (!showOfflineFeature) return serverItems;
+    const serverItems = (data?.items || []).map(enrichWithLocalFlow);
+    if (!showOfflineMatchesList) return serverItems;
     let off = offlineMatches;
     if (q) {
       const lower = q.toLowerCase();
@@ -142,7 +190,7 @@ export default function Matches() {
       off = off.filter((m) => m.status === status);
     }
     return [...off, ...serverItems];
-  }, [data?.items, offlineMatches, q, status, showOfflineFeature]);
+  }, [data?.items, offlineMatches, q, status, showOfflineMatchesList]);
 
   const doDelete = async () => {
     setBusy(true);
@@ -210,7 +258,7 @@ export default function Matches() {
   const statusChips = [
     { value: '', label: 'All Matches' },
     { value: 'live', label: 'Live', isLive: true },
-    ...(showOfflineFeature ? [{ value: 'offline', label: 'Offline Local', isOfflineChip: true }] : []),
+    ...(showOfflineMatchesList ? [{ value: 'offline', label: `Offline (${offlineMatches.length})`, isOfflineChip: true }] : []),
     { value: 'scheduled', label: 'Scheduled' },
     { value: 'completed', label: 'Completed' },
   ];

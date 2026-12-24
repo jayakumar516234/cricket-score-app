@@ -5,6 +5,7 @@ const deliverySchema = new mongoose.Schema(
     match: { type: mongoose.Schema.Types.ObjectId, ref: 'Match', required: true, index: true },
     innings: { type: mongoose.Schema.Types.ObjectId, ref: 'Innings', required: true },
     seq: { type: Number, required: true },
+    clientId: { type: String, trim: true, maxlength: 80 },
     // Player ids are stored as strings (snapshot ids from Match.xi)
     striker: { type: String, required: true },
     nonStriker: { type: String, required: true },
@@ -12,7 +13,7 @@ const deliverySchema = new mongoose.Schema(
     runs: { type: Number, default: 0, min: 0, max: 7 },
     extra: { type: String, enum: ['wide', 'noball', 'bye', 'legbye', null], default: null },
     wicket: {
-      type: { type: String, enum: ['bowled', 'caught', 'lbw', 'runout', 'stumped', 'hitwicket'] },
+      type: { type: String, enum: ['bowled', 'caught', 'lbw', 'runout', 'stumped', 'hitwicket', 'retiredout'] },
       dismissed: { type: String, enum: ['striker', 'nonStriker'] },
       fielder: { type: String, maxlength: 60 },
     },

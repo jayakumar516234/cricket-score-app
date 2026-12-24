@@ -215,10 +215,18 @@ export function recordOfflineBall(matchId, ballInput) {
     target: currentInn.state?.target || null,
   };
 
-  const err = validateBall(currentInn.state, cfg, ballInput);
+  const stampedInput = {
+    ...ballInput,
+    clientId: ballInput?.clientId || `off_b_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+  };
+  const err = validateBall(currentInn.state, cfg, stampedInput);
   if (err) throw new Error(err);
 
-  const deliveries = [...(currentInn.deliveries || []), ballInput];
+  const existingDeliveries = currentInn.deliveries || [];
+  if (stampedInput.clientId && existingDeliveries.some((d) => d.clientId === stampedInput.clientId)) {
+    return getOfflineMatchView(matchId);
+  }
+  const deliveries = [...existingDeliveries, stampedInput];
   const newState = computeDecoratedInnings(deliveries, cfg, names);
 
   currentInn.deliveries = deliveries;

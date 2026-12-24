@@ -926,6 +926,7 @@ router.get('/:id/player-stats', wrap(async (req, res) => {
     const pid = String(p._id);
     stats[pid] = {
       id: pid, name: p.name, photo: p.photo, role: p.role, jerseyNumber: p.jerseyNumber,
+      battingStyle: p.battingStyle || '', bowlingStyle: p.bowlingStyle || '',
       matches: 0,
       innings: 0, runs: 0, ballsFaced: 0, fours: 0, sixes: 0, notOuts: 0, highestScore: 0,
       bowlingInnings: 0, legalBallsBowled: 0, runsConceded: 0, wickets: 0,
@@ -992,7 +993,7 @@ router.get('/:id/player-stats', wrap(async (req, res) => {
         bo.runs += d.runs;
         if (d.extra === 'wide' || d.extra === 'noball') bo.runs += 1; // the 1-run penalty
       }
-      if (d.wicket?.type && d.wicket.type !== 'runout') bo.wickets++;
+      if (d.wicket?.type && d.wicket.type !== 'runout' && d.wicket.type !== 'retiredout') bo.wickets++;
     }
 
     // --- Fielding (catches, stumpings, run outs by name match) ---

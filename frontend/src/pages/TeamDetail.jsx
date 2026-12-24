@@ -148,40 +148,47 @@ export default function TeamDetail() {
   const canEditTeam = isAdmin || isLocal || team.canManage;
 
   return (
-    <div className="space-y-3 sm:space-y-4">
+    <div className="space-y-2.5 sm:space-y-3">
       {delError && <ErrorBox message={delError} />}
-      <div className="flex items-center gap-2">
-        <Link to="/teams" className="btn btn-ghost !p-1.5 sm:!p-2" aria-label="Back to teams"><ArrowLeft className="h-4 w-4 sm:h-5 sm:w-5" /></Link>
-        <div className="flex-1 min-w-0">
-          <div className="flex items-center gap-2 flex-wrap">
-            <h1 className="text-lg sm:text-xl font-bold text-slate-900 leading-tight truncate">{team.name}</h1>
-            {isLocal && showOfflineFeature && (
-              <span className="badge bg-purple-100 text-purple-800 border border-purple-200 text-[10px] font-bold py-0.5 px-2 rounded">
-                📱 Offline Local Team
-              </span>
-            )}
-            {team.allowOnlineScoring && (
-              <span className="badge bg-emerald-100 text-emerald-800 border border-emerald-200 text-[10px] font-bold py-0.5 px-2 rounded">
-                🌐 Online Live Allowed
-              </span>
-            )}
-            {(team.isGuest || team.isOpponent) && !isLocal && (
-              <span className="badge bg-amber-500/15 text-amber-800 border border-amber-300 text-[10px] font-bold py-0.5 px-2 rounded">
-                Guest Team
-              </span>
-            )}
+      {/* Compact Header Bar */}
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5 min-w-0 flex-1">
+          <Link to="/teams" className="btn btn-ghost !p-1.5 shrink-0" aria-label="Back to teams"><ArrowLeft className="h-4 w-4 sm:h-5 sm:w-5" /></Link>
+          <TeamLogo team={team} size={36} className="h-9 w-9 rounded-xl shrink-0" />
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <h1 className="text-base sm:text-lg font-extrabold text-slate-900 leading-tight truncate">{team.name}</h1>
+              {isLocal && showOfflineFeature && (
+                <span className="badge bg-purple-100 text-purple-800 border border-purple-200 text-[9.5px] font-bold py-0.2 px-1.5 rounded">
+                  📱 Local
+                </span>
+              )}
+              {team.allowOnlineScoring && (
+                <span className="badge bg-emerald-100 text-emerald-800 border border-emerald-200 text-[9.5px] font-bold py-0.2 px-1.5 rounded">
+                  🌐 Online
+                </span>
+              )}
+              {(team.isGuest || team.isOpponent) && !isLocal && (
+                <span className="badge bg-amber-500/15 text-amber-800 border border-amber-300 text-[9.5px] font-bold py-0.2 px-1.5 rounded">
+                  Guest
+                </span>
+              )}
+            </div>
+            <p className="text-[11px] text-slate-500 truncate">
+              {players.length} players{team.location ? ` · ${team.location}` : ''}{team.description ? ` · ${team.description}` : ''}
+            </p>
           </div>
         </div>
         {canEditTeam && (
-          <div className="flex items-center gap-1.5">
-            <Link to={`/teams/${team.id}/edit`} className="btn btn-outline text-xs sm:text-sm !py-1.5 !px-3">
-              <Pencil className="h-3.5 w-3.5 mr-1" /> Edit My Squad
+          <div className="flex items-center gap-1 shrink-0">
+            <Link to={`/teams/${team.id}/edit`} className="btn btn-outline text-xs !py-1.5 !px-2.5">
+              <Pencil className="h-3.5 w-3.5 mr-1" /> Edit
             </Link>
             {(user?.role === 'superadmin' || user?.role === 'admin' || (!team.isOwn && team.canManage)) && (
               <button
                 type="button"
                 onClick={() => setDelOpen(true)}
-                className="btn btn-ghost !p-2 text-red-600 hover:bg-red-50 rounded-xl"
+                className="btn btn-ghost !p-1.5 text-red-600 hover:bg-red-50 rounded-lg"
                 title={team.isGuest ? 'Delete Guest Team' : 'Delete Team'}
               >
                 <Trash2 className="h-4 w-4" />
@@ -205,58 +212,51 @@ export default function TeamDetail() {
         }
       />
 
-      <section className="card p-3.5 sm:p-4">
-        <div className="flex flex-col gap-3.5 sm:flex-row sm:items-center">
-          <TeamLogo team={team} size={56} className="h-14 w-14 sm:h-16 sm:w-16 rounded-xl sm:rounded-2xl shrink-0" />
-          <div className="flex-1 text-xs sm:text-sm text-slate-600">
-            {team.location && <div className="font-bold text-slate-900 text-sm sm:text-base">{team.location}</div>}
-            <div className="mt-0.5">{players.length} players{team.location ? ` · ${team.location}` : ''}</div>
-            {team.description && <p className="mt-1 text-slate-500 text-xs">{team.description}</p>}
-          </div>
-          {team.code && canSeeCode && (
-            <div className="rounded-xl border border-pitch-200 bg-pitch-50/70 p-2.5 sm:p-3 sm:text-right">
-              <div className="text-[10px] sm:text-xs font-bold uppercase tracking-wider text-pitch-700">Team Code</div>
-              <div className="mt-0.5 flex items-center gap-2 sm:justify-end">
-                <span className="font-mono text-lg sm:text-xl font-black tracking-widest text-pitch-900">{team.code}</span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    navigator.clipboard.writeText(team.code);
-                    setCopied(true);
-                    setTimeout(() => setCopied(false), 2000);
-                  }}
-                  className="inline-flex items-center gap-1 rounded bg-white px-2 py-1 text-xs font-medium text-slate-700 shadow-sm border border-slate-200 hover:bg-slate-50 transition"
-                  title="Copy team code"
-                >
-                  {copied ? <Check className="h-3.5 w-3.5 text-green-600" /> : <Copy className="h-3.5 w-3.5 text-slate-500" />}
-                  {copied ? 'Copied!' : 'Copy'}
-                </button>
-              </div>
+      {/* Compact Summary Strip: Team Code + 4 Record Counters */}
+      <section className="card p-2.5 sm:p-3 space-y-2 border border-slate-200/80">
+        {team.code && canSeeCode && (
+          <div className="flex items-center justify-between gap-2 rounded-lg border border-pitch-200 bg-pitch-50/70 px-2.5 py-1.5">
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-pitch-700 shrink-0">Team Code</span>
+              <span className="font-mono text-sm sm:text-base font-black tracking-widest text-pitch-900 truncate">{team.code}</span>
             </div>
-          )}
-        </div>
-      </section>
-
-      <section className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3 text-center" aria-label="Match record">
-        {[
-          ['Played', record.played, 'border-blue-200/80 bg-blue-50/40 text-blue-700'],
-          ['Won', record.won, 'border-emerald-200/80 bg-emerald-50/40 text-emerald-700'],
-          ['Lost', record.lost, 'border-red-200/80 bg-red-50/40 text-red-700'],
-          ['Tied', record.tied, 'border-amber-200/80 bg-amber-50/40 text-amber-700'],
-        ].map(([l, v, tone]) => (
-          <div key={l} className={`card p-3 sm:p-4 border ${tone.split(' ')[0]} ${tone.split(' ')[1]}`}>
-            <div className={`text-2xl font-extrabold ${tone.split(' ')[2]}`}>{v}</div>
-            <div className="text-[11px] sm:text-xs font-semibold uppercase tracking-wider text-slate-500 mt-0.5">{l}</div>
+            <button
+              type="button"
+              onClick={() => {
+                navigator.clipboard.writeText(team.code);
+                setCopied(true);
+                setTimeout(() => setCopied(false), 2000);
+              }}
+              className="inline-flex items-center gap-1 rounded-md bg-white px-2 py-0.5 text-[11px] font-semibold text-slate-700 shadow-2xs border border-slate-200 hover:bg-slate-50 transition shrink-0"
+              title="Copy team code"
+            >
+              {copied ? <Check className="h-3 w-3 text-green-600" /> : <Copy className="h-3 w-3 text-slate-500" />}
+              {copied ? 'Copied!' : 'Copy'}
+            </button>
           </div>
-        ))}
+        )}
+
+        <div className="grid grid-cols-4 gap-1.5 sm:gap-2 text-center" aria-label="Match record">
+          {[
+            ['Played', record.played, 'border-blue-200/80 bg-blue-50/50 text-blue-700'],
+            ['Won', record.won, 'border-emerald-200/80 bg-emerald-50/50 text-emerald-700'],
+            ['Lost', record.lost, 'border-red-200/80 bg-red-50/50 text-red-700'],
+            ['Tied', record.tied, 'border-amber-200/80 bg-amber-50/50 text-amber-700'],
+          ].map(([l, v, tone]) => (
+            <div key={l} className={`rounded-lg py-1.5 px-1 border ${tone.split(' ')[0]} ${tone.split(' ')[1]}`}>
+              <div className={`text-base sm:text-lg font-extrabold leading-tight ${tone.split(' ')[2]}`}>{v}</div>
+              <div className="text-[9.5px] sm:text-[10px] font-bold uppercase tracking-wider text-slate-500">{l}</div>
+            </div>
+          ))}
+        </div>
       </section>
 
       {team.canManage && <TeamCredentialsManager team={team} />}
 
       {/* Tab switcher */}
-      <div className="flex gap-1.5 rounded-xl bg-slate-200/70 p-1.5 shadow-2xs">
-        <button onClick={() => setTab('squad')} className={`flex-1 rounded-lg px-3 py-2 text-xs sm:text-sm font-bold transition ${tab === 'squad' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'}`}>Squad ({players.length})</button>
-        <button onClick={() => setTab('stats')} className={`flex-1 rounded-lg px-3 py-2 text-xs sm:text-sm font-bold transition ${tab === 'stats' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'}`}><BarChart3 className="mr-1 inline h-3.5 w-3.5" />Stats</button>
+      <div className="flex gap-1.5 rounded-xl bg-slate-200/70 p-1 shadow-2xs">
+        <button onClick={() => setTab('squad')} className={`flex-1 rounded-lg px-3 py-1.5 text-xs sm:text-sm font-bold transition ${tab === 'squad' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'}`}>Squad ({players.length})</button>
+        <button onClick={() => setTab('stats')} className={`flex-1 rounded-lg px-3 py-1.5 text-xs sm:text-sm font-bold transition ${tab === 'stats' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'}`}><BarChart3 className="mr-1 inline h-3.5 w-3.5" />Stats</button>
       </div>
 
       {tab === 'squad' ? (
@@ -428,19 +428,20 @@ function PlayerStats({ teamId, teamName, teamLogo }) {
   if (error && !data) return <ErrorBox message={error} onRetry={reload} />;
 
   const stats = data?.stats || [];
-  const hasBatting = stats.some((s) => s.innings > 0);
-  const hasBowling = stats.some((s) => s.bowlingInnings > 0);
-  const hasFielding = stats.some((s) => s.catches > 0 || s.runOuts > 0 || s.stumpings > 0);
 
-  if (!hasBatting && !hasBowling && !hasFielding) {
+  if (stats.length === 0) {
     return (
       <div className="card flex flex-col items-center p-8 text-center">
         <BarChart3 className="mb-3 h-10 w-10 text-slate-300" />
-        <h3 className="font-semibold text-slate-700">No stats yet</h3>
-        <p className="mt-1 text-sm text-slate-500">Player statistics will appear here after matches are played.</p>
+        <h3 className="font-semibold text-slate-700">No players found</h3>
+        <p className="mt-1 text-sm text-slate-500">Add players to the squad to track Batting, Bowling and Fielding statistics.</p>
       </div>
     );
   }
+
+  const battingList = [...stats].sort((a, b) => (b.runs - a.runs) || (b.matches - a.matches) || a.name.localeCompare(b.name));
+  const bowlingList = [...stats].sort((a, b) => (b.wickets - a.wickets) || (b.legalBallsBowled - a.legalBallsBowled) || (b.matches - a.matches) || a.name.localeCompare(b.name));
+  const fieldingList = [...stats].sort((a, b) => ((b.catches + b.runOuts + b.stumpings) - (a.catches + a.runOuts + a.stumpings)) || (b.matches - a.matches) || a.name.localeCompare(b.name));
 
   return (
     <div className="space-y-3">
@@ -452,7 +453,7 @@ function PlayerStats({ teamId, teamName, teamLogo }) {
           ))}
         </div>
         <div className="text-[11px] text-slate-500 font-medium hidden sm:flex items-center gap-1">
-          <span>💡 Click any player row to view career card & share</span>
+          <span>💡 All {stats.length} squad players listed · Tap any player for full career card</span>
         </div>
       </div>
 
@@ -475,11 +476,12 @@ function PlayerStats({ teamId, teamName, teamLogo }) {
               </tr>
             </thead>
             <tbody>
-              {stats.filter((s) => s.matches > 0).sort((a, b) => b.runs - a.runs).map((s) => (
+              {battingList.map((s) => (
                 <tr key={s.id} onClick={() => setSelectedPlayer(s)} className="border-t border-slate-100 hover:bg-blue-50/60 cursor-pointer transition group">
                   <td className="p-3">
                     <div className="flex items-center gap-2">
                       <span className="font-medium text-slate-900 group-hover:text-blue-600 transition">{s.name}</span>
+                      {s.role && <span className="text-[10px] text-slate-500 bg-slate-100 px-1.5 py-0.2 rounded">{s.role}</span>}
                       <span className="text-[10px] text-blue-600 bg-blue-50 border border-blue-200/60 px-1.5 py-0.2 rounded font-medium opacity-80 group-hover:opacity-100">Card</span>
                     </div>
                   </td>
@@ -514,17 +516,18 @@ function PlayerStats({ teamId, teamName, teamLogo }) {
               </tr>
             </thead>
             <tbody>
-              {stats.filter((s) => s.bowlingInnings > 0).sort((a, b) => b.wickets - a.wickets).map((s) => (
+              {bowlingList.map((s) => (
                 <tr key={s.id} onClick={() => setSelectedPlayer(s)} className="border-t border-slate-100 hover:bg-blue-50/60 cursor-pointer transition group">
                   <td className="p-3">
                     <div className="flex items-center gap-2">
                       <span className="font-medium text-slate-900 group-hover:text-blue-600 transition">{s.name}</span>
+                      {s.role && <span className="text-[10px] text-slate-500 bg-slate-100 px-1.5 py-0.2 rounded">{s.role}</span>}
                       <span className="text-[10px] text-blue-600 bg-blue-50 border border-blue-200/60 px-1.5 py-0.2 rounded font-medium opacity-80 group-hover:opacity-100">Card</span>
                     </div>
                   </td>
                   <td className="p-3 text-center">{s.matches}</td>
                   <td className="p-3 text-center">{s.bowlingInnings}</td>
-                  <td className="p-3 text-center">{s.oversDisplay}</td>
+                  <td className="p-3 text-center">{s.oversDisplay || '0.0'}</td>
                   <td className="p-3 text-center">{s.runsConceded}</td>
                   <td className="p-3 text-center font-semibold text-slate-900">{s.wickets}</td>
                   <td className="p-3 text-center">{s.bowlingAvg ?? '-'}</td>
@@ -548,11 +551,12 @@ function PlayerStats({ teamId, teamName, teamLogo }) {
               </tr>
             </thead>
             <tbody>
-              {stats.filter((s) => s.catches + s.runOuts + s.stumpings > 0).sort((a, b) => (b.catches + b.runOuts + b.stumpings) - (a.catches + a.runOuts + a.stumpings)).map((s) => (
+              {fieldingList.map((s) => (
                 <tr key={s.id} onClick={() => setSelectedPlayer(s)} className="border-t border-slate-100 hover:bg-blue-50/60 cursor-pointer transition group">
                   <td className="p-3">
                     <div className="flex items-center gap-2">
                       <span className="font-medium text-slate-900 group-hover:text-blue-600 transition">{s.name}</span>
+                      {s.role && <span className="text-[10px] text-slate-500 bg-slate-100 px-1.5 py-0.2 rounded">{s.role}</span>}
                       <span className="text-[10px] text-blue-600 bg-blue-50 border border-blue-200/60 px-1.5 py-0.2 rounded font-medium opacity-80 group-hover:opacity-100">Card</span>
                     </div>
                   </td>
@@ -660,21 +664,21 @@ function TeamCredentialsManager({ team }) {
   };
 
   return (
-    <section className="card p-3.5 sm:p-4 border border-slate-200/80 shadow-xs space-y-3">
-      {/* Tab Switcher: Share Link / Admin Login */}
-      <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
-        <div className="flex rounded-lg bg-slate-100 p-1 text-xs font-semibold">
+    <section className="card p-2.5 sm:p-3 border border-slate-200/80 shadow-2xs space-y-2.5">
+      {/* Compact Tab Switcher: Share Link / Admin Login */}
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex rounded-lg bg-slate-100 p-0.5 text-[11px] font-semibold">
           <button
             type="button"
             onClick={() => setCredTab('share')}
-            className={`rounded-md px-3 py-1.5 transition ${credTab === 'share' ? 'bg-white text-slate-900 shadow-2xs font-bold' : 'text-slate-600 hover:text-slate-900'}`}
+            className={`rounded-md px-2.5 py-1 transition ${credTab === 'share' ? 'bg-white text-slate-900 shadow-2xs font-bold' : 'text-slate-600 hover:text-slate-900'}`}
           >
-            🔗 Viewer Share Link
+            🔗 Share Link
           </button>
           <button
             type="button"
             onClick={() => setCredTab('admin')}
-            className={`rounded-md px-3 py-1.5 transition ${credTab === 'admin' ? 'bg-white text-slate-900 shadow-2xs font-bold' : 'text-slate-600 hover:text-slate-900'}`}
+            className={`rounded-md px-2.5 py-1 transition ${credTab === 'admin' ? 'bg-white text-slate-900 shadow-2xs font-bold' : 'text-slate-600 hover:text-slate-900'}`}
           >
             🛡️ Admin Login
           </button>
@@ -682,39 +686,36 @@ function TeamCredentialsManager({ team }) {
       </div>
 
       {loading && !data ? (
-        <SkeletonList count={2} />
+        <SkeletonList count={1} />
       ) : error ? (
         <ErrorBox message={error} onRetry={reload} />
       ) : credTab === 'share' ? (
         /* Viewer Share Link Section */
-        <div className="space-y-2">
-          <label className="text-xs font-bold text-slate-700">Viewer Share Link</label>
-          <div className="flex flex-col sm:flex-row gap-2">
-            <input
-              readOnly
-              value={viewUrl}
-              onClick={(e) => e.target.select()}
-              className="input font-mono text-xs flex-1 bg-slate-50 cursor-pointer"
-            />
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={copyViewLink}
-                className="btn btn-outline text-xs !py-2 !px-3 font-bold flex-1 sm:flex-none justify-center"
-              >
-                {vCopied ? <Check className="h-4 w-4 text-emerald-600 mr-1" /> : <Copy className="h-4 w-4 mr-1 text-slate-500" />}
-                {vCopied ? 'Copied!' : 'Copy Link'}
-              </button>
-              <button
-                type="button"
-                onClick={shareWhatsApp}
-                className="btn bg-[#25D366] hover:bg-[#20ba59] text-white text-xs !py-2 !px-3 font-bold flex-1 sm:flex-none justify-center"
-              >
-                <Share2 className="h-4 w-4 mr-1" />
-                WhatsApp
-              </button>
-            </div>
-          </div>
+        <div className="flex items-center gap-1.5">
+          <input
+            readOnly
+            value={viewUrl}
+            onClick={(e) => e.target.select()}
+            className="input font-mono text-[11px] flex-1 bg-slate-50 cursor-pointer !py-1.5"
+          />
+          <button
+            type="button"
+            onClick={copyViewLink}
+            className="btn btn-outline text-[11px] !py-1.5 !px-2.5 font-bold shrink-0"
+            title="Copy share link"
+          >
+            {vCopied ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5 text-slate-500" />}
+            <span className="hidden sm:inline ml-1">{vCopied ? 'Copied!' : 'Copy'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={shareWhatsApp}
+            className="btn bg-[#25D366] hover:bg-[#20ba59] text-white text-[11px] !py-1.5 !px-2.5 font-bold shrink-0"
+            title="Share on WhatsApp"
+          >
+            <Share2 className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline ml-1">WhatsApp</span>
+          </button>
         </div>
       ) : (
         /* Team Admin Login Section */

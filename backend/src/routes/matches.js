@@ -121,6 +121,8 @@ const ballSchema = z.object({
   runs: z.number().int().min(0).max(7).optional().default(0),
   extra: z.enum(EXTRAS).nullable().optional().default(null),
   allowBowlerChange: z.boolean().optional(),
+  allowBatterChange: z.boolean().optional(),
+  clientId: z.string().trim().max(80).optional(),
   wicket: z.object({
     type: z.enum(WICKET_TYPES),
     dismissed: z.enum(['striker', 'nonStriker']).optional(),
@@ -144,6 +146,7 @@ function buildDeliveryDoc(matchId, inningsId, seq, candidate, userId) {
     match: matchId,
     innings: inningsId,
     seq,
+    ...(candidate.clientId ? { clientId: candidate.clientId } : {}),
     striker: candidate.striker,
     nonStriker: candidate.nonStriker,
     bowler: candidate.bowler,
@@ -845,6 +848,9 @@ router.post('/:id/balls', wrap(async (req, res) => {
   const { cfg, deliveries, state } = await loadState(match, innings);
 
   const candidate = toBallCandidate(input);
+  if (candidate.clientId && deliveries.some((d) => d.clientId === candidate.clientId)) {
+    return res.status(200).json(await buildView(match, req.user));
+  }
   const problem = validateBall(state, cfg, candidate);
   if (problem) throw new HttpError(400, problem);
 
@@ -867,22 +873,29 @@ router.post('/:id/balls/batch', wrap(async (req, res) => {
   const innings = await currentInnings(match);
   const { cfg, deliveries } = await loadState(match, innings);
 
+  const seenClientIds = new Set(deliveries.map((d) => d.clientId).filter(Boolean));
   const runningDeliveries = [...deliveries];
   const docsToInsert = [];
   for (let i = 0; i < rawBalls.length; i++) {
     const candidate = toBallCandidate(rawBalls[i]);
+    if (candidate.clientId) {
+      if (seenClientIds.has(candidate.clientId)) continue;
+      seenClientIds.add(candidate.clientId);
+    }
     const runningState = computeInnings(runningDeliveries, cfg);
     const problem = validateBall(runningState, cfg, candidate);
     if (problem) throw new HttpError(400, `Ball ${i + 1}: ${problem}`);
     runningDeliveries.push(candidate);
-    docsToInsert.push(buildDeliveryDoc(match._id, innings._id, deliveries.length + 1 + i, candidate, req.user._id));
+    docsToInsert.push(buildDeliveryDoc(match._id, innings._id, runningDeliveries.length, candidate, req.user._id));
   }
 
-  try {
-    await Delivery.insertMany(docsToInsert);
-  } catch (e) {
-    if (e.code === 11000) throw new HttpError(409, 'Another scorer just added a ball. Refresh and try again');
-    throw e;
+  if (docsToInsert.length > 0) {
+    try {
+      await Delivery.insertMany(docsToInsert);
+    } catch (e) {
+      if (e.code === 11000) throw new HttpError(409, 'Another scorer just added a ball. Refresh and try again');
+      throw e;
+    }
   }
   const next = await loadState(match, innings);
   await syncSummary(innings, next.state);
@@ -935,21 +948,28 @@ async function appendValidatedBalls(match, innings, rawBalls, userId) {
     return (await loadState(match, innings)).state;
   }
   const { cfg, deliveries } = await loadState(match, innings);
+  const seenClientIds = new Set(deliveries.map((d) => d.clientId).filter(Boolean));
   const runningDeliveries = [...deliveries];
   const docsToInsert = [];
   for (let i = 0; i < rawBalls.length; i++) {
     const candidate = toBallCandidate(rawBalls[i]);
+    if (candidate.clientId) {
+      if (seenClientIds.has(candidate.clientId)) continue;
+      seenClientIds.add(candidate.clientId);
+    }
     const runningState = computeInnings(runningDeliveries, cfg);
     const problem = validateBall(runningState, cfg, candidate);
     if (problem) throw new HttpError(400, `Ball ${i + 1}: ${problem}`);
     runningDeliveries.push(candidate);
-    docsToInsert.push(buildDeliveryDoc(match._id, innings._id, deliveries.length + 1 + i, candidate, userId));
+    docsToInsert.push(buildDeliveryDoc(match._id, innings._id, runningDeliveries.length, candidate, userId));
   }
-  try {
-    await Delivery.insertMany(docsToInsert);
-  } catch (e) {
-    if (e.code === 11000) throw new HttpError(409, 'Another scorer just added a ball. Refresh and try again');
-    throw e;
+  if (docsToInsert.length > 0) {
+    try {
+      await Delivery.insertMany(docsToInsert);
+    } catch (e) {
+      if (e.code === 11000) throw new HttpError(409, 'Another scorer just added a ball. Refresh and try again');
+      throw e;
+    }
   }
   const next = await loadState(match, innings);
   await syncSummary(innings, next.state);
@@ -1090,8 +1110,11 @@ const completeLocalSchema = z.object({
 router.post('/:id/complete-local', wrap(async (req, res) => {
   const match = await getMatch(req.params.id);
   await requireManage(req.user, match);
-  if (match.status !== 'live') throw new HttpError(409, 'Match is not live');
   const body = parse(completeLocalSchema, req.body || {});
+  if (match.status === 'completed' && body.finish) {
+    return res.json(await buildView(match, req.user));
+  }
+  if (match.status !== 'live') throw new HttpError(409, 'Match is not live');
 
   if (match.currentInnings === 1 && body.inn1Balls.length > 0) {
     const inn1 = await Innings.findOne({ match: match._id, number: 1 });

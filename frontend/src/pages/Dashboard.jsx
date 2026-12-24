@@ -28,6 +28,7 @@ import { useFetch } from '../useFetch.js';
 import { Empty, ErrorBox, StatusBadge, TeamLogo } from '../components/ui.jsx';
 import { SubscriptionPlanCard } from '../components/SubscriptionPlanCard.jsx';
 import { MatchScoreLine } from './Matches.jsx';
+import { getOfflineMatches } from '../utils/offlineStorage.js';
 
 function ShimmerBar({ className = '' }) {
   return <div className={`animate-pulse rounded-md bg-slate-200/90 ${className}`} />;
@@ -146,6 +147,7 @@ function UserHomeView({ data, user, myTeam, t, isViewer, reload }) {
   const record = data.myTeamRecord || { played: 0, won: 0, lost: 0, tied: 0, winRate: 0, playerCount: 0 };
   const liveMatch = data.activeLiveMatch;
   const pendingMatchRequests = data.pendingMatchRequests || [];
+  const liveOfflineMatch = getOfflineMatches().find((m) => m.status === 'live');
 
   const respondMatchRequest = async (matchId, status) => {
     setReqBusyId(matchId);
@@ -178,6 +180,30 @@ function UserHomeView({ data, user, myTeam, t, isViewer, reload }) {
 
   return (
     <div className="space-y-3.5 sm:space-y-4">
+      {/* 📱 Saved Local Offline Match Resume Banner (survives logout/login) */}
+      {liveOfflineMatch && (
+        <section className="rounded-2xl border-2 border-amber-400 bg-amber-50 p-3 shadow-xs flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5">
+              <span className="badge bg-amber-500 text-white text-[9.5px] font-black uppercase px-1.5 py-0.5">Saved Local Match</span>
+              <span className="text-xs font-black text-slate-900 truncate">{liveOfflineMatch.name}</span>
+            </div>
+            <p className="text-[11px] text-amber-900 mt-0.5 truncate">
+              {(() => {
+                const inn = liveOfflineMatch.innings?.[(liveOfflineMatch.currentInnings || 1) - 1]?.state;
+                return inn ? `${inn.runs}/${inn.wickets} (${inn.overs}/${liveOfflineMatch.overs} ov)` : `${liveOfflineMatch.overs} overs match`;
+              })()}
+            </p>
+          </div>
+          <Link
+            to={`/matches/${liveOfflineMatch.id}`}
+            className="btn btn-green bg-amber-500 hover:bg-amber-600 text-white font-black text-xs !py-2 !px-3.5 shrink-0 rounded-xl shadow-xs"
+          >
+            Resume Match
+          </Link>
+        </section>
+      )}
+
       {/* 🔔 Incoming Match Requests Banner */}
       {!isViewer && pendingMatchRequests.length > 0 && (
         <section className="rounded-2xl border-2 border-amber-300 bg-amber-50/90 p-3 sm:p-3.5 shadow-xs space-y-2">

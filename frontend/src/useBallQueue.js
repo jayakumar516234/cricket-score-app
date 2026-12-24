@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from './api.js';
+import { invalidateCache } from './useFetch.js';
 import { applyLocalFlowToView, applyUndoToView, validateBall } from './engine/scoring.js';
 
 function getInningsCfg(v) {
@@ -114,7 +115,18 @@ export function useBallQueue({
   };
 
   useEffect(() => {
+    const flushOnLeave = () => {
+      if (persistTimerRef.current) {
+        clearTimeout(persistTimerRef.current);
+        persistTimerRef.current = null;
+      }
+      persistNow(flowRef.current);
+    };
+    window.addEventListener('beforeunload', flushOnLeave);
+    window.addEventListener('pagehide', flushOnLeave);
     return () => {
+      window.removeEventListener('beforeunload', flushOnLeave);
+      window.removeEventListener('pagehide', flushOnLeave);
       if (retryTimerRef.current) clearTimeout(retryTimerRef.current);
       if (persistTimerRef.current) {
         clearTimeout(persistTimerRef.current);
@@ -124,21 +136,14 @@ export function useBallQueue({
     };
   }, [matchId]);
 
-  const saveFlow = (nextFlow, { deferStorage = false } = {}) => {
+  const saveFlow = (nextFlow) => {
     flowRef.current = nextFlow;
     setFlow(nextFlow);
     if (persistTimerRef.current) {
       clearTimeout(persistTimerRef.current);
       persistTimerRef.current = null;
     }
-    if (deferStorage) {
-      persistTimerRef.current = setTimeout(() => {
-        persistTimerRef.current = null;
-        persistNow(flowRef.current);
-      }, 0);
-    } else {
-      persistNow(nextFlow);
-    }
+    persistNow(nextFlow);
   };
 
   const applyServerWithRemaining = (res, nextFlow) => {
@@ -363,6 +368,7 @@ export function useBallQueue({
       serverViewRef.current = res;
       optimisticViewRef.current = res;
       saveFlow({ ...EMPTY_FLOW });
+      invalidateCache(['/matches', '/dashboard']);
       setData(res);
       setSyncStatus('synced');
       if (setActError) setActError('');
@@ -432,16 +438,18 @@ export function useBallQueue({
     const serverInn = baseView?.match?.currentInnings || 1;
     const isInn2 = flowRef.current.inn2Started || serverInn === 2;
     const activeKey = isInn2 ? 'inn2Balls' : 'inn1Balls';
+    const ballId = candidate.clientId || `b_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    const stampedCandidate = { ...candidate, clientId: ballId };
     const nextBalls = [
       ...(flowRef.current[activeKey] || []),
-      { id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, candidate },
+      { id: ballId, candidate: stampedCandidate },
     ];
     const nextFlow = { ...flowRef.current, [activeKey]: nextBalls };
 
     const optimisticView = applyLocalFlowToView(baseView, nextFlow);
     optimisticViewRef.current = optimisticView;
     setData(optimisticView);
-    saveFlow(nextFlow, { deferStorage: true });
+    saveFlow(nextFlow);
 
     const currIdx = (optimisticView?.match?.currentInnings || 1) - 1;
     const inningsCompleted = Boolean(optimisticView?.innings?.[currIdx]?.state?.completed);
@@ -473,7 +481,7 @@ export function useBallQueue({
         : baseView;
       optimisticViewRef.current = optimisticView;
       setData(optimisticView);
-      saveFlow(nextFlow, { deferStorage: true });
+      saveFlow(nextFlow);
       if (!hasPendingFlow(nextFlow)) {
         setSyncStatus('synced');
       } else if (!isProcessingRef.current) {
@@ -488,7 +496,7 @@ export function useBallQueue({
       const optimisticView = hasPendingFlow(nextFlow) ? applyLocalFlowToView(baseView, nextFlow) : baseView;
       optimisticViewRef.current = optimisticView;
       setData(optimisticView);
-      saveFlow(nextFlow, { deferStorage: true });
+      saveFlow(nextFlow);
       setSyncStatus('local');
       return { ok: true };
     }

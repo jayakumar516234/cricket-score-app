@@ -3,14 +3,14 @@
 
 export const BALLS_PER_OVER = 6;
 export const EXTRAS = ['wide', 'noball', 'bye', 'legbye'];
-export const WICKET_TYPES = ['bowled', 'caught', 'lbw', 'runout', 'stumped', 'hitwicket'];
+export const WICKET_TYPES = ['bowled', 'caught', 'lbw', 'runout', 'stumped', 'hitwicket', 'retiredout'];
 
 const ALLOWED_WICKETS = {
   none: [...WICKET_TYPES],
-  wide: ['stumped', 'runout', 'hitwicket'],
-  noball: ['runout'],
-  bye: ['runout', 'stumped'],
-  legbye: ['runout'],
+  wide: ['stumped', 'runout', 'hitwicket', 'retiredout'],
+  noball: ['runout', 'retiredout'],
+  bye: ['runout', 'stumped', 'retiredout'],
+  legbye: ['runout', 'retiredout'],
 };
 
 export const bowlerOverLimit = (maxOvers) => Math.ceil(maxOvers / 5);
@@ -36,6 +36,7 @@ function ballLabel(d) {
 export function computeInnings(deliveries, cfg) {
   const { maxOvers, battingXI, bowlingXI, target = null } = cfg;
   const maxWickets = Math.max(battingXI.length - 1, 1);
+  const maxLegalBalls = maxOvers * BALLS_PER_OVER;
   const limit = cfg.bowlerOverLimit ?? bowlerOverLimit(maxOvers);
 
   const batters = new Map();
@@ -61,7 +62,11 @@ export function computeInnings(deliveries, cfg) {
     return bowlers.get(id);
   };
 
-  deliveries.forEach((d, i) => {
+  for (let i = 0; i < deliveries.length; i++) {
+    if (legalBalls >= maxLegalBalls || wickets >= maxWickets || (target != null && runs >= target)) {
+      break;
+    }
+    const d = deliveries[i];
     const extra = d.extra || null;
     const r = d.runs || 0;
     getBatter(d.striker);
@@ -112,13 +117,14 @@ export function computeInnings(deliveries, cfg) {
       const outId = d.wicket.dismissed === 'nonStriker' ? d.nonStriker : d.striker;
       const ob = batters.get(outId);
       ob.out = true;
+      const noBowlerCredit = d.wicket.type === 'runout' || d.wicket.type === 'retiredout';
       ob.dismissal = {
         type: d.wicket.type,
-        bowler: d.wicket.type === 'runout' ? null : d.bowler,
+        bowler: noBowlerCredit ? null : d.bowler,
         fielder: d.wicket.fielder || null,
       };
       wickets += 1;
-      if (d.wicket.type !== 'runout') bw.wickets += 1;
+      if (!noBowlerCredit) bw.wickets += 1;
       fow.push({ wicket: wickets, runs, over: formatOvers(legalBalls + (legal ? 1 : 0)), batter: outId });
       if (pos.s === outId) pos.s = null;
       if (pos.n === outId) pos.n = null;
@@ -140,6 +146,7 @@ export function computeInnings(deliveries, cfg) {
 
     balls.push({
       seq: d.seq ?? i + 1,
+      clientId: d.clientId || null,
       over: overIdx,
       ball: ballsBefore + 1,
       overLabel: `${overIdx}.${ballsBefore + 1}`,
@@ -156,7 +163,7 @@ export function computeInnings(deliveries, cfg) {
         : null,
       label: ballLabel(d),
     });
-  });
+  }
 
   extras.total = extras.wide + extras.noball + extras.bye + extras.legbye;
 
@@ -263,7 +270,7 @@ function commentaryText(b, n) {
   if (b.wicket) {
     const w = b.wicket;
     const out = n(w.dismissed);
-    const how = { bowled: 'bowled', caught: `caught${w.fielder ? ` by ${w.fielder}` : ''}`, lbw: 'lbw', runout: `run out${w.fielder ? ` (${w.fielder})` : ''}`, stumped: `stumped${w.fielder ? ` by ${w.fielder}` : ''}`, hitwicket: 'hit wicket' }[w.type];
+    const how = { bowled: 'bowled', caught: `caught${w.fielder ? ` by ${w.fielder}` : ''}`, lbw: 'lbw', runout: `run out${w.fielder ? ` (${w.fielder})` : ''}`, stumped: `stumped${w.fielder ? ` by ${w.fielder}` : ''}`, hitwicket: 'hit wicket', retiredout: 'retired out' }[w.type];
     text += `. WICKET! ${out} ${how}`;
   }
   return text;
@@ -281,6 +288,7 @@ export function decorate(state, names) {
       case 'stumped': return `st ${fielder || 'keeper'} b ${n(bowler)}`;
       case 'hitwicket': return `hit wicket b ${n(bowler)}`;
       case 'runout': return `run out${fielder ? ` (${fielder})` : ''}`;
+      case 'retiredout': return 'retired out';
       default: return type;
     }
   };
@@ -332,7 +340,7 @@ export function validateBall(state, cfg, input) {
     striker === state.nonStriker &&
     nonStriker === state.striker
   );
-  if (!isStrikeSwap) {
+  if (!isStrikeSwap && !input.allowBatterChange) {
     if (state.striker && state.striker !== striker) return 'Striker does not match the current state';
     if (state.nonStriker && state.nonStriker !== nonStriker) return 'Non-striker does not match the current state';
   }
@@ -352,7 +360,9 @@ export function validateBall(state, cfg, input) {
       return `A ${wicket.type} dismissal is not possible on ${extra ? `a ${extra}` : 'this delivery'}`;
     }
     if (wicket.dismissed && !['striker', 'nonStriker'].includes(wicket.dismissed)) return 'Invalid dismissed batter';
-    if (wicket.type !== 'runout' && wicket.dismissed === 'nonStriker') return 'Only a run out can dismiss the non-striker';
+    if (!['runout', 'retiredout'].includes(wicket.type) && wicket.dismissed === 'nonStriker') {
+      return 'Only a run out or retired out can dismiss the non-striker';
+    }
   }
   return null;
 }
@@ -385,6 +395,7 @@ export function applyLocalFlowToView(serverView, flow) {
 
   const toDeliveries = (balls = []) =>
     balls.map((b) => ({
+      clientId: b.clientId || null,
       striker: b.striker,
       nonStriker: b.nonStriker,
       bowler: b.bowler,
@@ -393,10 +404,28 @@ export function applyLocalFlowToView(serverView, flow) {
       wicket: b.wicket ? { type: b.wicket.type, dismissed: b.wicket.dismissed, fielder: b.wicket.fielder } : null,
     }));
 
+  const dedupePending = (serverBalls = [], queued = []) => {
+    const seen = new Set((serverBalls || []).map((b) => b.clientId).filter(Boolean));
+    return queued
+      .map((q) => {
+        const c = q?.candidate ? { ...q.candidate, clientId: q.candidate.clientId || q.id } : q;
+        return c;
+      })
+      .filter((c) => {
+        if (!c) return false;
+        if (c.clientId) {
+          if (seen.has(c.clientId)) return false;
+          seen.add(c.clientId);
+        }
+        return true;
+      });
+  };
+
   const newInnings = [...(serverView.innings || [])];
   const inn1 = newInnings[0];
-  if (inn1 && inn1Balls.length > 0 && (match.currentInnings || 1) === 1) {
-    const allInn1 = [...toDeliveries(inn1.state?.balls), ...inn1Balls.map((q) => q.candidate || q)];
+  const pendingInn1 = inn1 ? dedupePending(inn1.state?.balls, inn1Balls) : [];
+  if (inn1 && pendingInn1.length > 0 && (match.currentInnings || 1) === 1) {
+    const allInn1 = [...toDeliveries(inn1.state?.balls), ...pendingInn1];
     newInnings[0] = {
       ...inn1,
       state: computeDecoratedInnings(allInn1, buildCfg(inn1.battingTeam, inn1.target), names),
@@ -409,13 +438,14 @@ export function applyLocalFlowToView(serverView, flow) {
     const target = updatedInn1.state.runs + 1;
     const battingTeam = updatedInn1.bowlingTeam;
     const bowlingTeam = updatedInn1.battingTeam;
+    const pendingInn2 = dedupePending([], inn2Balls);
     newInnings.push({
       number: 2,
       battingTeam,
       bowlingTeam,
       target,
       state: computeDecoratedInnings(
-        inn2Balls.map((q) => q.candidate || q),
+        pendingInn2,
         buildCfg(battingTeam, target),
         names
       ),
@@ -423,11 +453,14 @@ export function applyLocalFlowToView(serverView, flow) {
     effectiveCurrentInnings = 2;
   } else if (newInnings[1] && inn2Balls.length > 0) {
     const inn2 = newInnings[1];
-    const allInn2 = [...toDeliveries(inn2.state?.balls), ...inn2Balls.map((q) => q.candidate || q)];
-    newInnings[1] = {
-      ...inn2,
-      state: computeDecoratedInnings(allInn2, buildCfg(inn2.battingTeam, inn2.target), names),
-    };
+    const pendingInn2 = dedupePending(inn2.state?.balls, inn2Balls);
+    if (pendingInn2.length > 0) {
+      const allInn2 = [...toDeliveries(inn2.state?.balls), ...pendingInn2];
+      newInnings[1] = {
+        ...inn2,
+        state: computeDecoratedInnings(allInn2, buildCfg(inn2.battingTeam, inn2.target), names),
+      };
+    }
   }
 
   return {
