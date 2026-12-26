@@ -140,7 +140,7 @@ const Stat = ({ icon: Icon, label, value, sub, tone, borderTone }) => (
   </div>
 );
 
-// User-specific Home View (Focuses on My Team, Live Match & Opponents)
+// User-specific Home View (Focuses on My Team, Live Match, Quick Actions & Recent Matches)
 function UserHomeView({ data, user, myTeam, t, isViewer, reload }) {
   const [copied, setCopied] = useState(false);
   const [reqBusyId, setReqBusyId] = useState(null);
@@ -171,40 +171,40 @@ function UserHomeView({ data, user, myTeam, t, isViewer, reload }) {
   };
 
   const shareTeamCodeWhatsApp = (team) => {
-    const t = team || myTeam;
-    if (!t?.code) return;
+    const tm = team || myTeam;
+    if (!tm?.code) return;
     const text = encodeURIComponent(
-      `🏏 Connect with *${t.name}* on Cricket Score!\nTeam Code: *${t.code}*\nUse this code to connect and play matches with us!`
+      `🏏 Connect with *${tm.name}* on Cricket Score!\nTeam Code: *${tm.code}*\nUse this code to connect and play matches with us!`
     );
     window.open(`https://api.whatsapp.com/send?text=${text}`, '_blank');
   };
 
   return (
-    <div className="space-y-3.5 sm:space-y-4">
+    <div className="space-y-3">
       {/* 🔔 Incoming Match Requests Banner */}
       {!isViewer && pendingMatchRequests.length > 0 && (
-        <section className="rounded-2xl border-2 border-amber-300 bg-amber-50/90 p-3 sm:p-3.5 shadow-xs space-y-2">
+        <section className="rounded-2xl border-2 border-amber-300 bg-amber-50/95 p-2.5 sm:p-3 shadow-xs space-y-2">
           <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 text-amber-950 font-extrabold text-xs sm:text-sm">
-              <Clock className="h-4 w-4 text-amber-600 shrink-0 animate-pulse" />
-              <span>Incoming Match Requests ({pendingMatchRequests.length})</span>
+            <div className="flex items-center gap-1.5 text-amber-950 font-extrabold text-xs">
+              <Clock className="h-3.5 w-3.5 text-amber-600 shrink-0 animate-pulse" />
+              <span>Match Requests ({pendingMatchRequests.length})</span>
             </div>
             <Link to="/matches" className="text-[11px] font-bold text-amber-800 hover:underline">
               View All
             </Link>
           </div>
           {reqErr && <p className="text-xs font-semibold text-red-600">{reqErr}</p>}
-          <div className="space-y-2">
+          <div className="space-y-1.5">
             {pendingMatchRequests.map((m) => (
-              <div key={m.id} className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-xl border border-amber-200 bg-white p-2.5 shadow-2xs">
-                <Link to={`/matches/${m.id}`} className="flex items-center gap-2.5 min-w-0 flex-1">
-                  <TeamLogo team={m.homeTeam} size={34} />
+              <div key={m.id} className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-xl border border-amber-200 bg-white p-2 shadow-2xs">
+                <Link to={`/matches/${m.id}`} className="flex items-center gap-2 min-w-0 flex-1">
+                  <TeamLogo team={m.homeTeam} size={30} />
                   <div className="min-w-0">
-                    <div className="text-xs sm:text-sm font-bold text-slate-900 truncate">
-                      {m.homeTeam?.name} <span className="text-slate-400 font-normal">wants to play</span> {m.awayTeam?.name}
+                    <div className="text-xs font-bold text-slate-900 truncate">
+                      {m.homeTeam?.name} <span className="text-slate-400 font-normal">vs</span> {m.awayTeam?.name}
                     </div>
-                    <div className="text-[10.5px] text-slate-500 truncate">
-                      {m.format} · {m.overs} overs{m.venue ? ` · ${m.venue}` : ''}
+                    <div className="text-[10px] text-slate-500 truncate">
+                      {m.format} · {m.overs} ov{m.venue ? ` · ${m.venue}` : ''}
                     </div>
                   </div>
                 </Link>
@@ -213,17 +213,17 @@ function UserHomeView({ data, user, myTeam, t, isViewer, reload }) {
                     type="button"
                     disabled={reqBusyId === m.id}
                     onClick={() => setAcceptMatchModal(m)}
-                    className="btn btn-green flex-1 sm:flex-none text-xs !py-1.5 !px-3 font-bold"
+                    className="btn btn-green flex-1 sm:flex-none text-[11px] !py-1 !px-2.5 font-bold rounded-lg"
                   >
-                    <Check className="h-3.5 w-3.5" /> Accept
+                    <Check className="h-3 w-3" /> Accept
                   </button>
                   <button
                     type="button"
                     disabled={reqBusyId === m.id}
                     onClick={() => respondMatchRequest(m.id, 'declined')}
-                    className="btn btn-outline flex-1 sm:flex-none text-xs !py-1.5 !px-3 text-red-600 hover:bg-red-50 hover:border-red-200 font-bold"
+                    className="btn btn-outline flex-1 sm:flex-none text-[11px] !py-1 !px-2.5 text-red-600 border-red-200 hover:bg-red-50 font-bold rounded-lg"
                   >
-                    <X className="h-3.5 w-3.5" /> Decline
+                    <X className="h-3 w-3" /> Decline
                   </button>
                 </div>
               </div>
@@ -232,185 +232,154 @@ function UserHomeView({ data, user, myTeam, t, isViewer, reload }) {
         </section>
       )}
 
-      {/* 🛡️ My Team Showcase Banner */}
+      {/* 🛡️ Team Hero Card (Team Info + Embedded Stats + Primary CTA) */}
       {myTeam ? (
-        <section className="rounded-2xl bg-gradient-to-br from-navy-950 via-navy-900 to-navy-850 p-3.5 sm:p-4 text-white shadow-md border border-navy-700/60 relative overflow-hidden">
-          <div className="pointer-events-none absolute -right-6 -bottom-6 h-28 w-28 rounded-full bg-pitch-500/10 blur-2xl" />
+        <section className="rounded-2xl bg-gradient-to-br from-navy-950 via-navy-900 to-navy-850 p-3.5 text-white shadow-md border border-navy-700/70 relative overflow-hidden space-y-3">
+          <div className="pointer-events-none absolute -right-8 -top-8 h-32 w-32 rounded-full bg-emerald-500/15 blur-2xl" />
 
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
-              <TeamLogo team={myTeam} size="md" className="h-12 w-12 sm:h-14 sm:w-14 rounded-xl border-2 border-pitch-400/40 shadow-sm shrink-0" />
-              <div className="min-w-0">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <h2 className="text-base sm:text-xl font-black tracking-tight text-white truncate">{myTeam.name}</h2>
-                  <span className="badge bg-emerald-500/20 text-emerald-300 text-[9.5px] font-bold uppercase tracking-wider py-0.2 px-1.5 border border-emerald-500/30 rounded">
-                    Your Team
-                  </span>
+          <div className="flex items-center justify-between gap-2.5">
+            <div className="flex items-center gap-2.5 min-w-0 flex-1">
+              <TeamLogo team={myTeam} size="md" className="h-11 w-11 sm:h-12 sm:w-12 rounded-xl border border-pitch-400/40 shadow-sm shrink-0" />
+              <div className="min-w-0 flex-1">
+                <h2 className="text-base sm:text-lg font-black tracking-tight text-white truncate leading-tight">{myTeam.name}</h2>
+                <div className="mt-1 flex items-center gap-1.5 flex-wrap text-[10.5px] text-slate-300">
+                  {myTeam.location && <span className="truncate max-w-[140px]">📍 {myTeam.location}</span>}
+                  {myTeam.code && (
+                    <span className="inline-flex items-center gap-1 rounded-md bg-white/10 px-1.5 py-0.5 font-mono font-bold text-pitch-300 border border-white/10">
+                      <button
+                        type="button"
+                        onClick={() => copyCode(myTeam.code)}
+                        className="inline-flex items-center gap-1 hover:text-white transition"
+                        title="Copy team code"
+                      >
+                        <span>{myTeam.code}</span>
+                        {copied ? <Check className="h-2.5 w-2.5 text-emerald-400" /> : <Copy className="h-2.5 w-2.5 text-slate-400" />}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => shareTeamCodeWhatsApp(myTeam)}
+                        className="text-pitch-400 hover:text-pitch-200 pl-0.5 border-l border-white/15"
+                        title="Share Team Code on WhatsApp"
+                      >
+                        <Share2 className="h-2.5 w-2.5" />
+                      </button>
+                    </span>
+                  )}
                 </div>
-                <div className="text-[11px] text-slate-300 mt-0.5 flex items-center gap-2 flex-wrap">
-                  {myTeam.location && <span>📍 {myTeam.location}</span>}
-                  <span>👥 {record.playerCount || 11} players</span>
-                </div>
-
-                {myTeam.code && (
-                  <div className="mt-1.5 flex items-center gap-1.5 flex-wrap">
-                    <span className="text-[9.5px] font-bold text-slate-400 uppercase tracking-wider">Code:</span>
-                    <button
-                      type="button"
-                      onClick={() => copyCode(myTeam.code)}
-                      className="inline-flex items-center gap-1 rounded-md bg-navy-800/90 hover:bg-navy-750 px-2 py-0.5 text-[11px] font-mono font-bold text-pitch-300 border border-pitch-500/30 transition shadow-2xs"
-                      title="Click to copy team code"
-                    >
-                      <span>{myTeam.code}</span>
-                      {copied ? <Check className="h-3 w-3 text-emerald-400" /> : <Copy className="h-3 w-3 text-slate-400" />}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => shareTeamCodeWhatsApp(myTeam)}
-                      className="text-pitch-400 hover:text-pitch-200 transition p-0.5"
-                      title="Share on WhatsApp"
-                    >
-                      <Share2 className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                )}
               </div>
             </div>
 
-            {/* Quick Action buttons */}
-            <div className="flex flex-wrap items-center gap-2 pt-2 sm:pt-0 border-t sm:border-t-0 border-white/10">
-              <Link
-                to={`/teams/${myTeam.id}`}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-500/60 bg-white/8 hover:bg-white/15 px-3 py-1.5 text-xs font-bold text-slate-200 transition shadow-xs"
-              >
-                <Users className="h-3.5 w-3.5 text-slate-300" /> Squad
-              </Link>
-              {!isViewer && (
-                liveMatch ? (
-                  <Link
-                    to={`/matches/${liveMatch.id}`}
-                    className="relative inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-amber-500 via-orange-500 to-amber-600 hover:from-amber-400 hover:to-orange-500 px-3.5 py-1.5 text-xs font-black text-white shadow-md shadow-amber-900/30 transition-all hover:scale-105 active:scale-95 overflow-hidden"
-                  >
-                    <Radio className="h-3.5 w-3.5 animate-pulse text-amber-100" />
-                    <span>Update Match</span>
-                  </Link>
-                ) : data.can?.createMatch ? (
-                  <Link
-                    to="/matches/new"
-                    className="relative inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-emerald-500 to-emerald-600 hover:from-emerald-400 hover:to-emerald-500 px-4 py-1.5 text-xs font-black text-white shadow-md shadow-emerald-900/40 transition-all hover:scale-105 active:scale-95 overflow-hidden"
-                  >
-                    <span className="absolute inset-0 bg-white/10 opacity-0 hover:opacity-100 transition" />
-                    <Zap className="h-3.5 w-3.5 drop-shadow" />
-                    <span>Start Match</span>
-                  </Link>
-                ) : null
-              )}
-            </div>
+            {!isViewer && (
+              liveMatch ? (
+                <Link
+                  to={`/matches/${liveMatch.id}`}
+                  className="shrink-0 inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 px-3 py-2 text-xs font-black text-white shadow-md transition active:scale-95"
+                >
+                  <Radio className="h-3.5 w-3.5 animate-pulse text-amber-100" />
+                  <span>Resume Live</span>
+                </Link>
+              ) : data.can?.createMatch ? (
+                <Link
+                  to="/matches/new"
+                  className="shrink-0 inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-emerald-500 to-emerald-600 hover:from-emerald-400 hover:to-emerald-500 px-3.5 py-2 text-xs font-black text-white shadow-md transition active:scale-95"
+                >
+                  <Zap className="h-3.5 w-3.5" />
+                  <span>Start Match</span>
+                </Link>
+              ) : null
+            )}
+          </div>
+
+          {/* Embedded 4-Column Glass Record Strip */}
+          <div className="grid grid-cols-4 gap-1.5 rounded-xl bg-white/5 border border-white/10 p-1.5 text-center">
+            {[
+              ['Matches', record.played || 0, 'text-white'],
+              ['Won', record.won || 0, 'text-emerald-300'],
+              ['Win %', `${record.winRate || 0}%`, 'text-amber-300'],
+              ['Squad', record.playerCount || 11, 'text-sky-300'],
+            ].map(([lbl, val, clr]) => (
+              <div key={lbl} className="rounded-lg bg-white/5 py-1.5 px-1">
+                <div className={`text-sm sm:text-base font-black leading-tight ${clr}`}>{val}</div>
+                <div className="text-[9.5px] font-semibold text-slate-300 uppercase tracking-wide">{lbl}</div>
+              </div>
+            ))}
           </div>
         </section>
       ) : (
-        <section className="rounded-2xl bg-gradient-to-br from-navy-950 via-navy-900 to-navy-800 p-4 sm:p-5 text-white shadow-sm border border-navy-700/60">
-          <div className="max-w-xl space-y-2">
-            <h2 className="text-lg sm:text-xl font-bold tracking-tight">Welcome, {user?.name}!</h2>
-            <p className="text-xs text-slate-300">
-              Create your club squad and score live matches.
-            </p>
+        <section className="rounded-2xl bg-gradient-to-br from-navy-950 via-navy-900 to-navy-800 p-4 text-white shadow-sm border border-navy-700/60">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h2 className="text-base sm:text-lg font-black tracking-tight">Welcome, {user?.name}!</h2>
+              <p className="text-xs text-slate-300 mt-0.5">Create your team squad to start scoring live matches.</p>
+            </div>
             {data.can?.createTeam && (
-              <Link to="/teams/new" className="btn btn-green bg-emerald-600 hover:bg-emerald-700 text-white mt-1.5 min-h-[40px] !py-2 !px-4 font-bold shadow-xs inline-flex items-center gap-2 text-xs sm:text-sm rounded-xl">
-                <Plus className="h-4 w-4" /> Create Your Team
+              <Link to="/teams/new" className="btn btn-green bg-emerald-600 hover:bg-emerald-700 text-white py-2 px-4 font-bold shadow-xs inline-flex items-center gap-1.5 text-xs rounded-xl shrink-0">
+                <Plus className="h-4 w-4" /> Create Team
               </Link>
             )}
           </div>
         </section>
       )}
 
-      {/* 🚀 Quick Action Shortcuts Dock — 2 cards: Squad + Tournaments */}
-      <div className="grid grid-cols-2 gap-2.5">
-        {myTeam ? (
-          <Link
-            to={`/teams/${myTeam.id}`}
-            className="group relative overflow-hidden rounded-2xl bg-gradient-to-br from-blue-600 via-blue-700 to-indigo-700 p-3 flex flex-col gap-2 shadow-md shadow-blue-900/30 hover:shadow-lg hover:shadow-blue-900/40 hover:scale-[1.02] transition-all active:scale-95 border border-blue-400/30"
-          >
-            <div className="pointer-events-none absolute -right-3 -bottom-3 h-14 w-14 rounded-full bg-white/10 blur-lg" />
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-white/20 text-white shadow-xs">
-              <Shield className="h-5 w-5" />
-            </div>
-            <div>
-              <div className="text-sm font-black text-white leading-tight">My Squad</div>
-              <div className="text-[10px] text-blue-100 font-medium">{record.playerCount || 11} Players</div>
-            </div>
-          </Link>
-        ) : (
-          <Link
-            to="/teams/new"
-            className="group relative overflow-hidden rounded-2xl bg-gradient-to-br from-blue-600 via-blue-700 to-indigo-700 p-3 flex flex-col gap-2 shadow-md shadow-blue-900/30 hover:shadow-lg hover:shadow-blue-900/40 hover:scale-[1.02] transition-all active:scale-95 border border-blue-400/30"
-          >
-            <div className="pointer-events-none absolute -right-3 -bottom-3 h-14 w-14 rounded-full bg-white/10 blur-lg" />
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-white/20 text-white shadow-xs">
-              <Shield className="h-5 w-5" />
-            </div>
-            <div>
-              <div className="text-sm font-black text-white leading-tight">Create Squad</div>
-              <div className="text-[10px] text-blue-100 font-medium">Add Your Team</div>
-            </div>
-          </Link>
-        )}
+      {/* 🔴 Active Live Match Spotlight (1-Tap Continue Scoring) */}
+      {liveMatch && (
+        <Link
+          to={`/matches/${liveMatch.id}`}
+          className="block rounded-2xl border-2 border-amber-400 bg-gradient-to-r from-amber-50 via-white to-orange-50/40 p-2.5 shadow-xs hover:shadow-sm transition"
+        >
+          <div className="flex items-center justify-between gap-2 mb-1">
+            <span className="inline-flex items-center gap-1.5 text-[11px] font-black text-amber-900">
+              <span className="h-2 w-2 rounded-full bg-red-600 animate-ping" />
+              <span>LIVE NOW · {liveMatch.name}</span>
+            </span>
+            <span className="text-[11px] font-black text-amber-700 flex items-center gap-0.5 shrink-0">
+              Score <ArrowRight className="h-3 w-3" />
+            </span>
+          </div>
+          <MatchScoreLine match={liveMatch} />
+        </Link>
+      )}
+
+      {/* ⚡ Clean 3-Tile Quick Navigation Dock */}
+      <div className="grid grid-cols-3 gap-2">
+        <Link
+          to={myTeam ? `/teams/${myTeam.id}` : '/teams/new'}
+          className="card flex flex-col items-center justify-center gap-1 p-2.5 border border-slate-200/90 hover:border-blue-400 hover:bg-blue-50/40 text-center transition rounded-xl"
+        >
+          <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-blue-100 text-blue-700">
+            <Shield className="h-4 w-4" />
+          </span>
+          <span className="text-xs font-extrabold text-slate-900 leading-tight">
+            {myTeam ? 'My Squad' : 'Create Team'}
+          </span>
+        </Link>
+
+        <Link
+          to="/matches"
+          className="card flex flex-col items-center justify-center gap-1 p-2.5 border border-slate-200/90 hover:border-emerald-400 hover:bg-emerald-50/40 text-center transition rounded-xl"
+        >
+          <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-100 text-emerald-700">
+            <Trophy className="h-4 w-4" />
+          </span>
+          <span className="text-xs font-extrabold text-slate-900 leading-tight">Matches</span>
+        </Link>
 
         <Link
           to="/tournaments"
-          className="group relative overflow-hidden rounded-2xl bg-gradient-to-br from-purple-600 via-violet-600 to-purple-700 p-3 flex flex-col gap-2 shadow-md shadow-purple-900/30 hover:shadow-lg hover:shadow-purple-900/40 hover:scale-[1.02] transition-all active:scale-95 border border-purple-400/30"
+          className="card flex flex-col items-center justify-center gap-1 p-2.5 border border-slate-200/90 hover:border-purple-400 hover:bg-purple-50/40 text-center transition rounded-xl"
         >
-          <div className="pointer-events-none absolute -right-3 -bottom-3 h-14 w-14 rounded-full bg-white/10 blur-lg" />
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-white/20 text-white shadow-xs">
-            <Medal className="h-5 w-5" />
-          </div>
-          <div>
-            <div className="text-sm font-black text-white leading-tight">Tournaments</div>
-            <div className="text-[10px] text-purple-100 font-medium">Cups & Brackets</div>
-          </div>
+          <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-purple-100 text-purple-700">
+            <Medal className="h-4 w-4" />
+          </span>
+          <span className="text-xs font-extrabold text-slate-900 leading-tight">Tournaments</span>
         </Link>
       </div>
-
-      {/* 📊 Team Performance Stats Grid */}
-      {myTeam && (
-        <section className="grid grid-cols-2 gap-2 sm:gap-2.5 md:grid-cols-4" aria-label="Team stats">
-          <Stat
-            icon={Users}
-            label="Players"
-            value={`${record.playerCount || 11}`}
-            tone="bg-purple-100 text-purple-700"
-            borderTone="border-purple-200/60"
-          />
-          <Stat
-            icon={Trophy}
-            label="Played"
-            value={record.played || 0}
-            tone="bg-blue-100 text-blue-700"
-            borderTone="border-blue-200/60"
-          />
-          <Stat
-            icon={CheckCircle2}
-            label="Won"
-            value={record.won || 0}
-            sub={`${record.lost || 0}L · ${record.tied || 0}T`}
-            tone="bg-emerald-100 text-emerald-700"
-            borderTone="border-emerald-200/60"
-          />
-          <Stat
-            icon={Flame}
-            label="Win %"
-            value={`${record.winRate || 0}%`}
-            tone="bg-amber-100 text-amber-700"
-            borderTone="border-amber-200/60"
-          />
-        </section>
-      )}
 
       {/* 🏏 Recent Matches */}
       <section className="space-y-2">
         <div className="flex items-center justify-between">
           <h2 className="text-xs sm:text-sm font-extrabold text-slate-900 flex items-center gap-1.5">
-            <Trophy className="h-4 w-4 text-emerald-600" />
+            <Trophy className="h-3.5 w-3.5 text-emerald-600" />
             <span>Recent Matches</span>
           </h2>
           <Link to="/matches" className="text-[11px] font-bold text-emerald-700 hover:text-emerald-900 flex items-center gap-0.5">
@@ -424,21 +393,15 @@ function UserHomeView({ data, user, myTeam, t, isViewer, reload }) {
             title="No matches recorded yet"
             text="Start scoring a live match with your squad or opponent."
             action={
-              !isViewer && (
-                liveMatch ? (
-                  <Link to={`/matches/${liveMatch.id}`} className="btn bg-gradient-to-r from-amber-500 to-orange-500 text-white text-xs font-bold shadow-xs inline-flex items-center gap-1.5">
-                    <Radio className="h-3.5 w-3.5 animate-pulse text-amber-100" /> Update Match
-                  </Link>
-                ) : data.can?.createMatch ? (
-                  <Link to="/matches/new" className="btn btn-green bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs">
-                    <Plus className="h-3.5 w-3.5 mr-1" /> Start New Match
-                  </Link>
-                ) : null
-              )
+              !isViewer && !liveMatch && data.can?.createMatch ? (
+                <Link to="/matches/new" className="btn btn-green bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs">
+                  <Plus className="h-3.5 w-3.5 mr-1" /> Start First Match
+                </Link>
+              ) : null
             }
           />
         ) : (
-          <ul className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+          <ul className="grid grid-cols-1 md:grid-cols-2 gap-2">
             {data.recentMatches.map((m) => {
               const isLive = m.status === 'live';
               const isCompleted = m.status === 'completed';
@@ -453,22 +416,21 @@ function UserHomeView({ data, user, myTeam, t, isViewer, reload }) {
 
               return (
                 <li key={m.id}>
-                  <Link to={`/matches/${m.id}`} className={`card block p-3 transition shadow-2xs hover:shadow-xs rounded-xl ${borderAccent}`}>
-                    {isTournament && (
-                      <div className="mb-1.5 flex items-center gap-1.5 flex-wrap">
-                        <span className="inline-flex items-center gap-1 rounded-md bg-indigo-600 text-white px-2 py-0.5 text-[10px] font-black uppercase tracking-wide">
-                          🏆 Tournament
-                        </span>
+                  <Link to={`/matches/${m.id}`} className={`card block p-2.5 transition shadow-2xs hover:shadow-xs rounded-xl ${borderAccent}`}>
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="text-xs sm:text-sm font-bold text-slate-900 truncate">{m.name}</span>
+                          {isTournament && (
+                            <span className="inline-flex items-center gap-0.5 rounded bg-indigo-600 text-white px-1.5 py-0.2 text-[9px] font-black uppercase">
+                              🏆 {m.tournamentRound || 'Tournament'}
+                            </span>
+                          )}
+                        </div>
                         {m.tournamentName && (
-                          <span className="text-[11px] font-bold text-indigo-900 truncate max-w-[160px]">{m.tournamentName}</span>
-                        )}
-                        {m.tournamentRound && (
-                          <span className="rounded bg-indigo-100 text-indigo-800 px-1.5 py-0.2 text-[10px] font-bold">{m.tournamentRound}</span>
+                          <div className="text-[10px] font-semibold text-indigo-800 truncate">{m.tournamentName}</div>
                         )}
                       </div>
-                    )}
-                    <div className="flex items-center justify-between gap-2 mb-1">
-                      <span className="text-xs sm:text-sm font-bold text-slate-900 truncate">{m.name}</span>
                       <StatusBadge status={m.status} />
                     </div>
                     <MatchScoreLine match={m} />
@@ -692,15 +654,7 @@ export default function Dashboard() {
   const myTeam = data?.myTeam || data?.mine?.myTeam;
 
   return (
-    <div className="space-y-3 sm:space-y-4">
-      {/* Page Heading */}
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-base sm:text-lg font-black text-slate-900 leading-tight tracking-tight">{pageTitle}</h1>
-          <p className="text-[10px] sm:text-[11px] text-slate-500">Cricket match center & live score hub</p>
-        </div>
-      </div>
-
+    <div className="space-y-3">
       {isAdmin ? (
         <AdminDashboardView data={data} user={user} t={t} myTeam={myTeam} />
       ) : (

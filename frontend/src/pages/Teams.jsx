@@ -589,7 +589,7 @@ export default function Teams() {
                   </Link>
 
                   {/* Actions Bar */}
-                  <div className="flex items-center justify-between sm:justify-end gap-2 pt-2 sm:pt-0 border-t sm:border-t-0 border-slate-100 flex-wrap">
+                  <div className="flex items-center justify-between sm:justify-end gap-1.5 pt-1.5 sm:pt-0 border-t sm:border-t-0 border-slate-100 flex-wrap">
                     {showCode && (
                       <div className="flex items-center gap-1.5 rounded-lg border border-pitch-200 bg-pitch-50/80 px-2 py-0.5 text-xs shadow-2xs">
                         <span className="text-[10px] font-bold text-pitch-700">Code:</span>
@@ -635,18 +635,18 @@ export default function Teams() {
                         activeLiveMatch && !isSuper ? (
                           <Link
                             to={`/matches/${activeLiveMatch.id}`}
-                            className="btn bg-gradient-to-r from-amber-500 via-orange-500 to-amber-600 hover:from-amber-600 hover:to-orange-600 text-xs !py-1.5 !px-3 font-bold text-white shadow-xs flex items-center gap-1 rounded-xl"
+                            className="btn bg-gradient-to-r from-amber-500 to-orange-500 text-[11px] !py-1 !px-2.5 font-bold text-white shadow-2xs flex items-center gap-1 rounded-lg"
                             title={`Live match in progress (${activeLiveMatch.name}). Click to update.`}
                           >
-                            <Radio className="h-3.5 w-3.5 animate-pulse text-amber-100" /> Update Match
+                            <Radio className="h-3 w-3 animate-pulse text-amber-100" /> Update
                           </Link>
                         ) : (
                           <Link
                             to={`/matches/new?home=${myTeamId}&away=${t.id}`}
-                            className="btn btn-green text-xs !py-1.5 !px-3 font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs flex items-center gap-1"
+                            className="btn btn-green text-[11px] !py-1 !px-2.5 font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-2xs flex items-center gap-1 rounded-lg"
                             title="Play Match with this Opponent"
                           >
-                            <Trophy className="h-3.5 w-3.5" /> Play
+                            <Trophy className="h-3 w-3" /> Play
                           </Link>
                         )
                       )}
@@ -654,7 +654,7 @@ export default function Teams() {
                       {canEditOrDelete && (
                         <div className="flex items-center gap-1">
                           <button
-                            className="btn btn-outline text-xs !py-1 !px-2.5 text-slate-700 font-medium"
+                            className="btn btn-outline text-[11px] !py-1 !px-2 text-slate-700 font-medium rounded-lg"
                             onClick={() => nav(`/teams/${t.id}/edit`)}
                             aria-label={`Edit ${t.name}`}
                             title="Edit Team"

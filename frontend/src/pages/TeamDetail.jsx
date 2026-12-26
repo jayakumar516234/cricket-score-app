@@ -152,37 +152,37 @@ export default function TeamDetail() {
   const canEditTeam = isAdmin || isLocal || team.canManage;
 
   return (
-    <div className="space-y-2.5 sm:space-y-3">
+    <div className="space-y-2">
       {delError && <ErrorBox message={delError} />}
       {/* Compact Header Bar */}
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 min-w-0 flex-1">
-          <Link to="/teams" className="btn btn-ghost !p-1.5 shrink-0" aria-label="Back to teams"><ArrowLeft className="h-4 w-4 sm:h-5 sm:w-5" /></Link>
-          <TeamLogo team={team} size={36} className="h-9 w-9 rounded-xl shrink-0" />
+          <Link to="/teams" className="btn btn-ghost !p-1 shrink-0" aria-label="Back to teams"><ArrowLeft className="h-4 w-4" /></Link>
+          <TeamLogo team={team} size={32} className="h-8 w-8 rounded-lg shrink-0" />
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-1.5 flex-wrap">
-              <h1 className="text-base sm:text-lg font-extrabold text-slate-900 leading-tight truncate">{team.name}</h1>
+              <h1 className="text-sm sm:text-base font-extrabold text-slate-900 leading-tight truncate">{team.name}</h1>
               {(team.isGuest || team.isOpponent) && !isLocal && (
-                <span className="badge bg-amber-500/15 text-amber-800 border border-amber-300 text-[9.5px] font-bold py-0.2 px-1.5 rounded">
+                <span className="badge bg-amber-500/15 text-amber-800 border border-amber-300 text-[9px] font-bold py-0 px-1.5 rounded">
                   Guest
                 </span>
               )}
             </div>
-            <p className="text-[11px] text-slate-500 truncate">
-              {players.length} players{team.location ? ` · ${team.location}` : ''}{team.description ? ` · ${team.description}` : ''}
+            <p className="text-[10.5px] text-slate-500 truncate">
+              {players.length} players{team.location ? ` · ${team.location}` : ''}
             </p>
           </div>
         </div>
         {canEditTeam && (
           <div className="flex items-center gap-1 shrink-0">
-            <Link to={`/teams/${team.id}/edit`} className="btn btn-outline text-xs !py-1.5 !px-2.5">
-              <Pencil className="h-3.5 w-3.5 mr-1" /> Edit
+            <Link to={`/teams/${team.id}/edit`} className="btn btn-outline text-xs !py-1 !px-2">
+              <Pencil className="h-3 w-3 mr-1" /> Edit
             </Link>
             {(team.canDelete ?? (isAdmin || (features?.allowUserDeleteTeams && (isLocal || team.canManage)))) && (
               <button
                 type="button"
                 onClick={() => setDelOpen(true)}
-                className="btn btn-ghost !p-1.5 text-red-600 hover:bg-red-50 rounded-lg"
+                className="btn btn-ghost !p-1 text-red-600 hover:bg-red-50 rounded-lg"
                 title={team.isGuest ? 'Delete Guest Team' : 'Delete Team'}
               >
                 <Trash2 className="h-4 w-4" />
@@ -206,13 +206,13 @@ export default function TeamDetail() {
         }
       />
 
-      {/* Compact Summary Strip: Team Code + 4 Record Counters */}
-      <section className="card p-2.5 sm:p-3 space-y-2 border border-slate-200/80">
+      {/* Ultra-Compact Code + 4 Record Strip */}
+      <section className="card p-2 space-y-1.5 border border-slate-200/80">
         {team.code && canSeeCode && (
-          <div className="flex items-center justify-between gap-2 rounded-lg border border-pitch-200 bg-pitch-50/70 px-2.5 py-1.5">
-            <div className="flex items-center gap-2 min-w-0">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-pitch-700 shrink-0">Team Code</span>
-              <span className="font-mono text-sm sm:text-base font-black tracking-widest text-pitch-900 truncate">{team.code}</span>
+          <div className="flex items-center justify-between gap-2 rounded-lg border border-pitch-200 bg-pitch-50/70 px-2 py-1">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <span className="text-[10px] font-bold uppercase text-pitch-700 shrink-0">Code:</span>
+              <span className="font-mono text-xs sm:text-sm font-black tracking-widest text-pitch-900 truncate">{team.code}</span>
             </div>
             <button
               type="button"
@@ -221,25 +221,25 @@ export default function TeamDetail() {
                 setCopied(true);
                 setTimeout(() => setCopied(false), 2000);
               }}
-              className="inline-flex items-center gap-1 rounded-md bg-white px-2 py-0.5 text-[11px] font-semibold text-slate-700 shadow-2xs border border-slate-200 hover:bg-slate-50 transition shrink-0"
+              className="inline-flex items-center gap-1 rounded bg-white px-2 py-0.5 text-[10.5px] font-semibold text-slate-700 border border-slate-200 hover:bg-slate-50 transition shrink-0"
               title="Copy team code"
             >
               {copied ? <Check className="h-3 w-3 text-green-600" /> : <Copy className="h-3 w-3 text-slate-500" />}
-              {copied ? 'Copied!' : 'Copy'}
+              {copied ? 'Copied' : 'Copy'}
             </button>
           </div>
         )}
 
-        <div className="grid grid-cols-4 gap-1.5 sm:gap-2 text-center" aria-label="Match record">
+        <div className="grid grid-cols-4 gap-1 text-center" aria-label="Match record">
           {[
             ['Played', record.played, 'border-blue-200/80 bg-blue-50/50 text-blue-700'],
             ['Won', record.won, 'border-emerald-200/80 bg-emerald-50/50 text-emerald-700'],
             ['Lost', record.lost, 'border-red-200/80 bg-red-50/50 text-red-700'],
             ['Tied', record.tied, 'border-amber-200/80 bg-amber-50/50 text-amber-700'],
           ].map(([l, v, tone]) => (
-            <div key={l} className={`rounded-lg py-1.5 px-1 border ${tone.split(' ')[0]} ${tone.split(' ')[1]}`}>
-              <div className={`text-base sm:text-lg font-extrabold leading-tight ${tone.split(' ')[2]}`}>{v}</div>
-              <div className="text-[9.5px] sm:text-[10px] font-bold uppercase tracking-wider text-slate-500">{l}</div>
+            <div key={l} className={`rounded-md py-1 px-1 border ${tone.split(' ')[0]} ${tone.split(' ')[1]}`}>
+              <div className={`text-sm font-extrabold leading-tight ${tone.split(' ')[2]}`}>{v}</div>
+              <div className="text-[9px] font-bold uppercase text-slate-500">{l}</div>
             </div>
           ))}
         </div>
@@ -248,58 +248,50 @@ export default function TeamDetail() {
       {team.canManage && <TeamCredentialsManager team={team} />}
 
       {/* Tab switcher */}
-      <div className="flex gap-1.5 rounded-xl bg-slate-200/70 p-1 shadow-2xs">
-        <button onClick={() => setTab('squad')} className={`flex-1 rounded-lg px-3 py-1.5 text-xs sm:text-sm font-bold transition ${tab === 'squad' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'}`}>Squad ({players.length})</button>
-        <button onClick={() => setTab('stats')} className={`flex-1 rounded-lg px-3 py-1.5 text-xs sm:text-sm font-bold transition ${tab === 'stats' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'}`}><BarChart3 className="mr-1 inline h-3.5 w-3.5" />Stats</button>
+      <div className="flex gap-1 rounded-xl bg-slate-200/70 p-0.5 shadow-2xs">
+        <button onClick={() => setTab('squad')} className={`flex-1 rounded-lg px-3 py-1 text-xs font-bold transition ${tab === 'squad' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'}`}>Squad ({players.length})</button>
+        <button onClick={() => setTab('stats')} className={`flex-1 rounded-lg px-3 py-1 text-xs font-bold transition ${tab === 'stats' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'}`}><BarChart3 className="mr-1 inline h-3.5 w-3.5" />Stats</button>
       </div>
 
       {tab === 'squad' ? (
         <section className="card overflow-hidden border border-slate-200/80">
-          {/* Mobile Player Cards (< sm) */}
+          {/* Mobile Player Cards (< sm) - Compact rows */}
           <div className="divide-y divide-slate-100 sm:hidden">
             {players.map((p) => (
-              <div key={p.id} className="p-3 flex items-center justify-between gap-3">
-                <div className="flex items-center gap-2.5 min-w-0">
+              <div key={p.id} className="px-2.5 py-2 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
                   <div className="relative shrink-0">
                     {p.photo ? (
-                      <img src={p.photo} alt="" className="h-10 w-10 rounded-full object-cover border border-slate-200" />
+                      <img src={p.photo} alt="" className="h-8 w-8 rounded-full object-cover border border-slate-200" />
                     ) : (
-                      <span className="flex h-10 w-10 items-center justify-center rounded-full bg-slate-100 text-slate-400">
-                        <UserRound className="h-5 w-5" />
+                      <span className="flex h-8 w-8 items-center justify-center rounded-full bg-slate-100 text-slate-400">
+                        <UserRound className="h-4 w-4" />
                       </span>
                     )}
                     {p.jerseyNumber !== null && p.jerseyNumber !== undefined && (
-                      <span className="absolute -bottom-1 -right-1 flex h-4.5 min-w-[1.125rem] px-1 items-center justify-center rounded-full bg-navy-800 text-[10px] font-bold text-white shadow-2xs">
+                      <span className="absolute -bottom-0.5 -right-0.5 flex h-4 min-w-[1rem] px-0.5 items-center justify-center rounded-full bg-navy-800 text-[9px] font-bold text-white">
                         #{p.jerseyNumber}
                       </span>
                     )}
                   </div>
                   <div className="min-w-0">
-                    <div className="font-bold text-slate-900 text-sm truncate">{p.name}</div>
-                    <div className="text-[11px] text-slate-500 truncate">
-                      {p.battingStyle || p.bowlingStyle ? `${p.battingStyle || ''}${p.battingStyle && p.bowlingStyle ? ' • ' : ''}${p.bowlingStyle || ''}` : p.age ? `Age ${p.age}` : 'Player'}
+                    <div className="font-bold text-slate-900 text-xs truncate">{p.name}</div>
+                    <div className="text-[10px] text-slate-500 truncate">
+                      {p.role}{p.age ? ` · ${p.age}y` : ''}{p.battingStyle ? ` · ${p.battingStyle}` : ''}
                     </div>
                   </div>
                 </div>
-                <div className="shrink-0 flex items-center gap-2">
-                  <div className="text-right">
-                    <span className="badge bg-slate-100 text-slate-700 text-[11px] font-semibold">
-                      {p.role}
-                    </span>
-                    {p.age && <div className="text-[10px] text-slate-400 mt-0.5">{p.age} yrs</div>}
-                  </div>
-                  {canEditTeam && (
-                    <button
-                      type="button"
-                      onClick={() => openEditPlayer(p)}
-                      className="btn btn-ghost !p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg"
-                      aria-label={`Edit ${p.name}`}
-                      title={`Edit ${p.name}`}
-                    >
-                      <Pencil className="h-3.5 w-3.5" />
-                    </button>
-                  )}
-                </div>
+                {canEditTeam && (
+                  <button
+                    type="button"
+                    onClick={() => openEditPlayer(p)}
+                    className="btn btn-ghost !p-1 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg shrink-0"
+                    aria-label={`Edit ${p.name}`}
+                    title={`Edit ${p.name}`}
+                  >
+                    <Pencil className="h-3.5 w-3.5" />
+                  </button>
+                )}
               </div>
             ))}
           </div>
@@ -658,23 +650,23 @@ function TeamCredentialsManager({ team }) {
   };
 
   return (
-    <section className="card p-2.5 sm:p-3 border border-slate-200/80 shadow-2xs space-y-2.5">
+    <section className="card p-2 border border-slate-200/80 shadow-2xs space-y-1.5">
       {/* Compact Tab Switcher: Share Link / Admin Login */}
       <div className="flex items-center justify-between gap-2">
         <div className="flex rounded-lg bg-slate-100 p-0.5 text-[11px] font-semibold">
           <button
             type="button"
             onClick={() => setCredTab('share')}
-            className={`rounded-md px-2.5 py-1 transition ${credTab === 'share' ? 'bg-white text-slate-900 shadow-2xs font-bold' : 'text-slate-600 hover:text-slate-900'}`}
+            className={`rounded-md px-2 py-0.5 transition ${credTab === 'share' ? 'bg-white text-slate-900 shadow-2xs font-bold' : 'text-slate-600 hover:text-slate-900'}`}
           >
-            🔗 Share Link
+            🔗 Share
           </button>
           <button
             type="button"
             onClick={() => setCredTab('admin')}
-            className={`rounded-md px-2.5 py-1 transition ${credTab === 'admin' ? 'bg-white text-slate-900 shadow-2xs font-bold' : 'text-slate-600 hover:text-slate-900'}`}
+            className={`rounded-md px-2 py-0.5 transition ${credTab === 'admin' ? 'bg-white text-slate-900 shadow-2xs font-bold' : 'text-slate-600 hover:text-slate-900'}`}
           >
-            🛡️ Admin Login
+            🛡️ Admin
           </button>
         </div>
       </div>

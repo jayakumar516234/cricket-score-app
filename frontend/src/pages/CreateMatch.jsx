@@ -251,6 +251,7 @@ export default function CreateMatch() {
 
   const [homePlayerIds, setHomePlayerIds] = useState([]);
   const [homePlayers, setHomePlayers] = useState([]);
+  const [homeXiExpanded, setHomeXiExpanded] = useState(false);
 
   const { data: homeTeamDetail, loading: homeTeamLoading } = useFetch(
     requiresOpponentApproval && f.homeTeam ? `/teams/${f.homeTeam}` : null,
@@ -534,31 +535,27 @@ export default function CreateMatch() {
       {/* 🏟️ ARENA MATCH SETUP POPUP CARD */}
       <div className="relative overflow-hidden rounded-3xl bg-white shadow-2xl border border-slate-200/90 backdrop-blur-md">
         
-        {/* Top Glow & Header */}
-        <div className="relative bg-gradient-to-r from-navy-950 via-slate-900 to-navy-900 p-4 text-white overflow-hidden">
-          <div className="pointer-events-none absolute -right-6 -top-6 h-24 w-24 rounded-full bg-emerald-500/20 blur-xl" />
-          <div className="pointer-events-none absolute -left-6 -bottom-6 h-24 w-24 rounded-full bg-blue-500/20 blur-xl" />
+        {/* Top Compact Header & Slim VS Strip */}
+        <div className="relative bg-gradient-to-r from-navy-950 via-slate-900 to-navy-900 p-3 text-white overflow-hidden space-y-2.5">
+          <div className="pointer-events-none absolute -right-6 -top-6 h-20 w-20 rounded-full bg-emerald-500/20 blur-xl" />
 
-          <div className="relative flex items-center justify-between">
-            <div className="flex items-center gap-2.5">
-              <div className="flex h-9 w-9 items-center justify-center rounded-2xl bg-gradient-to-tr from-emerald-500 to-pitch-400 text-navy-950 font-black shadow-glow-pitch">
-                <Trophy className="h-4.5 w-4.5" />
+          <div className="relative flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-gradient-to-tr from-emerald-500 to-pitch-400 text-navy-950 font-black">
+                <Trophy className="h-4 w-4" />
               </div>
               <div>
-                <h1 className="text-base font-black tracking-tight text-white flex items-center gap-1.5">
-                  <span>Match Arena</span>
-                  <span className="badge bg-emerald-400/20 text-emerald-300 border border-emerald-400/30 text-[9px] uppercase tracking-wider py-0 px-1.5 font-bold">
-                    Live Score
-                  </span>
+                <h1 className="text-sm sm:text-base font-black tracking-tight text-white leading-tight">
+                  Start Match
                 </h1>
-                <p className="text-[10.5px] text-slate-300">Fast 1-step live match kickoff</p>
+                <p className="text-[10px] text-slate-300">Quick 1-step setup</p>
               </div>
             </div>
 
             <button
               type="button"
               onClick={() => nav(-1)}
-              className="flex h-8 w-8 items-center justify-center rounded-xl bg-white/10 hover:bg-white/20 text-slate-300 hover:text-white transition"
+              className="flex h-7 w-7 items-center justify-center rounded-lg bg-white/10 hover:bg-white/20 text-slate-300 hover:text-white transition"
               aria-label="Close"
             >
               <X className="h-4 w-4" />
@@ -567,133 +564,90 @@ export default function CreateMatch() {
 
           {/* ⚠️ MONTHLY MATCH QUOTA REACHED BANNER */}
           {monthlyMatchBlocked && f.mode !== 'offline' && (
-            <div className="mt-3 rounded-2xl border border-amber-400/80 bg-amber-500/15 p-3.5 backdrop-blur-md text-left">
-              <div className="flex flex-wrap items-center justify-between gap-2.5">
-                <div>
-                  <span className="badge bg-amber-400 text-navy-950 text-[9px] font-black uppercase px-1.5 py-0.5">
-                    Monthly Limit Reached ({subUsage?.monthlyMatchesUsed}/{subInfo?.monthlyMatchLimit})
-                  </span>
-                  <p className="text-xs font-medium text-slate-200 mt-1">
-                    You have used all {subInfo?.monthlyMatchLimit} matches this month on {subInfo?.planName}. Upgrade to All Access for unlimited matches.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setUpgradeOpen(true)}
-                  className="btn bg-amber-400 hover:bg-amber-300 text-navy-950 font-black text-xs !py-1.5 !px-3 rounded-xl"
-                >
-                  Upgrade Plan
-                </button>
+            <div className="rounded-xl border border-amber-400/80 bg-amber-500/15 p-2.5 text-left flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <span className="badge bg-amber-400 text-navy-950 text-[9px] font-black uppercase px-1.5 py-0.2">
+                  Limit Reached ({subUsage?.monthlyMatchesUsed}/{subInfo?.monthlyMatchLimit})
+                </span>
+                <p className="text-[11px] text-slate-200 mt-0.5 truncate">Upgrade to All Access for unlimited matches.</p>
               </div>
+              <button
+                type="button"
+                onClick={() => setUpgradeOpen(true)}
+                className="btn bg-amber-400 hover:bg-amber-300 text-navy-950 font-black text-[11px] !py-1 !px-2.5 rounded-lg shrink-0"
+              >
+                Upgrade
+              </button>
             </div>
           )}
 
-          {/* ⚠️ LIVE MATCH ACTIVE WARNING BANNER (for non-superadmin users) */}
+          {/* ⚠️ LIVE MATCH ACTIVE WARNING BANNER */}
           {liveMatchBlocked && (
-            <div className="mt-3 rounded-2xl border border-amber-400/80 bg-amber-500/15 p-3.5 backdrop-blur-md text-left">
-              <div className="flex items-start gap-2.5">
-                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-amber-400 text-navy-950 font-black">
-                  <Radio className="h-4 w-4 animate-pulse" />
-                </div>
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-center gap-1.5 flex-wrap">
-                    <span className="badge bg-amber-400 text-navy-950 text-[9px] font-black uppercase px-1.5 py-0.2">
-                      Live Match in progress
-                    </span>
-                    <span className="text-xs font-bold text-amber-200 truncate">{activeLiveMatch.name}</span>
-                  </div>
-                  <p className="text-xs font-medium text-slate-200 mt-1">
-                    Complete or end your live match before starting a new one.
-                  </p>
-                  <div className="mt-2.5 flex items-center gap-2">
-                    <Link
-                      to={`/matches/${activeLiveMatch.id}`}
-                      className="btn bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 text-navy-950 font-black text-xs !py-1.5 !px-3 shadow-sm inline-flex items-center gap-1 rounded-xl"
-                    >
-                      <Radio className="h-3 w-3 animate-pulse" />
-                      <span>Update Live Match</span>
-                    </Link>
-                  </div>
-                </div>
+            <div className="rounded-xl border border-amber-400/80 bg-amber-500/15 p-2.5 flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <span className="text-[11px] font-bold text-amber-200 block truncate">
+                  Live: {activeLiveMatch.name}
+                </span>
+                <span className="text-[10px] text-slate-300">End current match to start a new one</span>
               </div>
+              <Link
+                to={`/matches/${activeLiveMatch.id}`}
+                className="btn bg-amber-400 hover:bg-amber-300 text-navy-950 font-black text-[11px] !py-1 !px-2.5 rounded-lg shrink-0"
+              >
+                Resume
+              </Link>
             </div>
           )}
 
-          {/* ⚔️ VISUAL VS BATTLE ARENA (COMPACT & PROMINENT) */}
-          <div className="mt-2.5 rounded-2xl bg-white/5 border border-white/10 p-2.5 backdrop-blur-sm">
-            <div className="flex items-center justify-between gap-2.5">
-              
-              {/* Home Team Side (Team Name) */}
-              <div className="flex-1 text-center min-w-0">
-                <div className="mx-auto flex h-10 w-10 sm:h-11 sm:w-11 items-center justify-center rounded-2xl bg-emerald-500/20 border-2 border-emerald-400/50 text-emerald-400 shadow-md">
-                  {home ? <TeamLogo team={home} size={28} /> : <Shield className="h-5 w-5 text-emerald-400" />}
-                </div>
-                <div className="mt-1 text-xs sm:text-sm font-black truncate text-white tracking-tight">
-                  {home?.name || 'Your Team'}
-                </div>
-                <span className="text-[9px] font-bold text-emerald-400 uppercase tracking-widest block">
-                  Home Team
-                </span>
-              </div>
+          {/* ⚔️ Slim VS Preview Bar */}
+          <div className="rounded-xl bg-white/8 border border-white/10 px-2.5 py-2 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 min-w-0 flex-1">
+              {home ? <TeamLogo team={home} size={22} /> : <Shield className="h-4 w-4 text-emerald-400 shrink-0" />}
+              <span className="text-xs font-black truncate text-white">{home?.name || 'Your Team'}</span>
+            </div>
 
-              {/* Glowing VS Badge & Match Overs Display */}
-              <div className="flex flex-col items-center justify-center shrink-0 px-1">
-                <span className="flex h-7 w-7 items-center justify-center rounded-full bg-gradient-to-tr from-amber-500 to-rose-600 text-[11px] font-black text-white shadow-md ring-2 ring-white/30">
-                  VS
-                </span>
-                <span className="text-[11px] sm:text-xs font-black text-amber-300 uppercase tracking-wider mt-0.5 drop-shadow-sm">
-                  {f.overs ? `${f.overs} Overs` : 'Match'}
-                </span>
-                {tossWinnerTeam && (
-                  <span className="text-[9px] font-bold text-slate-300 mt-0.5 max-w-[120px] truncate text-center">
-                    Toss: {tossWinnerTeam.name.slice(0, 10)} ({f.tossDecision === 'bat' ? 'Bat' : 'Bowl'})
-                  </span>
-                )}
-              </div>
+            <div className="flex flex-col items-center shrink-0 px-1">
+              <span className="rounded-full bg-gradient-to-tr from-amber-500 to-rose-600 px-1.5 py-0.5 text-[9px] font-black text-white">
+                VS
+              </span>
+              <span className="text-[9.5px] font-bold text-amber-300 mt-0.5">
+                {f.overs ? `${f.overs} ov` : 'Match'}
+              </span>
+            </div>
 
-              {/* Away Team Side (Team Name) */}
-              <div className="flex-1 text-center min-w-0">
-                <div className="mx-auto flex h-10 w-10 sm:h-11 sm:w-11 items-center justify-center rounded-2xl bg-blue-500/20 border-2 border-blue-400/50 text-blue-400 shadow-md">
-                  {effectiveAway?.isGuest ? (
-                    <Users className="h-5 w-5 text-amber-400" />
-                  ) : effectiveAway ? (
-                    <TeamLogo team={effectiveAway} size={28} />
-                  ) : (
-                    <Shield className="h-5 w-5 text-blue-400" />
-                  )}
-                </div>
-                <div className="mt-1 text-xs sm:text-sm font-black truncate text-white tracking-tight">
-                  {effectiveAway?.name || 'Opponent'}
-                </div>
-                <span className="text-[9px] font-bold text-blue-400 uppercase tracking-widest block">
-                  {isOpponentGuest ? 'Guest Opponent' : 'Opponent'}
-                </span>
-              </div>
-
+            <div className="flex items-center justify-end gap-1.5 min-w-0 flex-1 text-right">
+              <span className="text-xs font-black truncate text-white">{effectiveAway?.name || 'Opponent'}</span>
+              {effectiveAway?.isGuest ? (
+                <Users className="h-4 w-4 text-amber-400 shrink-0" />
+              ) : effectiveAway ? (
+                <TeamLogo team={effectiveAway} size={22} />
+              ) : (
+                <Shield className="h-4 w-4 text-blue-400 shrink-0" />
+              )}
             </div>
           </div>
         </div>
 
         {/* Form Body */}
-        <form onSubmit={submit} noValidate className="p-3.5 sm:p-4 space-y-3 bg-slate-50/50">
+        <form onSubmit={submit} noValidate className="p-3 space-y-2.5 bg-slate-50/60">
           <ErrorBox message={formError} />
 
           {/* Scoring Mode Switcher: Only shown when Super Admin enables offline mode */}
           {showOfflineFeature && (
-            <div className="flex items-center justify-between p-1 rounded-2xl bg-white border border-slate-200 shadow-2xs gap-1">
+            <div className="flex items-center justify-between p-1 rounded-xl bg-white border border-slate-200 shadow-2xs gap-1">
               <button
                 type="button"
                 onClick={() => {
                   set({ mode: 'online' });
                   localStorage.setItem('cricket_scoring_mode', 'online');
                 }}
-                className={`flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl text-xs font-black transition-all ${
+                className={`flex-1 py-1.5 px-3 rounded-lg text-xs font-black transition-all ${
                   f.mode === 'online'
-                    ? 'bg-gradient-to-r from-emerald-500 to-emerald-600 text-white shadow-xs'
+                    ? 'bg-emerald-600 text-white shadow-xs'
                     : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
                 }`}
               >
-                <span>Live</span>
+                Live
               </button>
               <button
                 type="button"
@@ -701,30 +655,24 @@ export default function CreateMatch() {
                   set({ mode: 'offline' });
                   localStorage.setItem('cricket_scoring_mode', 'offline');
                 }}
-                className={`flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl text-xs font-black transition-all ${
+                className={`flex-1 py-1.5 px-3 rounded-lg text-xs font-black transition-all ${
                   f.mode === 'offline'
-                    ? 'bg-gradient-to-r from-amber-500 to-amber-600 text-white shadow-xs'
+                    ? 'bg-amber-500 text-white shadow-xs'
                     : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
                 }`}
               >
-                <span>Offline</span>
+                Offline
               </button>
             </div>
           )}
 
-          {/* 1. TEAM SELECTION DROPDOWNS - STACKED 1-BY-1 FOR FULL VISIBILITY */}
-          <div className="rounded-2xl border border-slate-200 bg-white p-2.5 sm:p-3 space-y-2 shadow-2xs">
-            {/* Your Team (Home) */}
+          {/* 1. TEAMS SELECTION */}
+          <div className="rounded-2xl border border-slate-200 bg-white p-2.5 space-y-2 shadow-2xs">
             <div className="space-y-1">
-              <div className="flex items-center justify-between px-0.5">
-                <label className="text-[10px] font-black uppercase tracking-wider text-emerald-800 flex items-center gap-1.5">
-                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-                  Your Team (Home)
-                </label>
-                <span className="text-[9.5px] font-bold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-100">
-                  Primary Squad
-                </span>
-              </div>
+              <label htmlFor="home" className="text-[10px] font-black uppercase tracking-wider text-emerald-800 flex items-center gap-1.5">
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                Your Team
+              </label>
               <DropdownSelect
                 id="home"
                 value={f.homeTeam}
@@ -732,21 +680,15 @@ export default function CreateMatch() {
                 options={homeOptions}
                 placeholder="Select squad"
                 error={!!errors.homeTeam}
-                buttonClassName="!py-2 !px-3 text-xs sm:text-sm font-bold min-h-[40px] w-full"
+                buttonClassName="!py-1.5 !px-2.5 text-xs sm:text-sm font-bold min-h-[36px] w-full"
               />
             </div>
 
-            {/* Opponent Team (Away / Guest) - Full Width so long names are completely visible */}
             <div className="space-y-1 pt-1.5 border-t border-slate-100">
-              <div className="flex items-center justify-between px-0.5">
-                <label className="text-[10px] font-black uppercase tracking-wider text-blue-800 flex items-center gap-1.5">
-                  <span className="h-1.5 w-1.5 rounded-full bg-blue-500" />
-                  Opponent Team
-                </label>
-                <span className="text-[9.5px] font-bold text-blue-600 bg-blue-50 px-2 py-0.5 rounded-full border border-blue-100">
-                  {isOpponentGuest ? 'Guest XI' : 'Registered / Guest'}
-                </span>
-              </div>
+              <label htmlFor="away" className="text-[10px] font-black uppercase tracking-wider text-blue-800 flex items-center gap-1.5">
+                <span className="h-1.5 w-1.5 rounded-full bg-blue-500" />
+                Opponent Team
+              </label>
               <DropdownSelect
                 id="away"
                 value={f.awayTeam}
@@ -754,72 +696,56 @@ export default function CreateMatch() {
                 options={opponentOptions}
                 placeholder={connLoading ? 'Loading...' : 'Select Opponent'}
                 error={!!errors.awayTeam}
-                buttonClassName="!py-2 !px-3 text-xs sm:text-sm font-bold min-h-[40px] w-full"
+                buttonClassName="!py-1.5 !px-2.5 text-xs sm:text-sm font-bold min-h-[36px] w-full"
               />
             </div>
 
-            {/* If Guest XI is selected: Clean dynamic Team Name + Edit 11 button */}
+            {/* Guest Team compact bar with Edit icon (opens modal to rename team & edit players) */}
             {isOpponentGuest && (
-              <div className="rounded-xl bg-gradient-to-r from-amber-50 via-orange-50/40 to-amber-50 border border-amber-200/90 p-2 sm:p-2.5 space-y-1.5 text-xs mt-1">
-                <div className="flex items-center justify-between">
-                  <span className="text-[10px] font-black uppercase tracking-wider text-amber-900 flex items-center gap-1">
-                    <Edit2 className="h-3 w-3 text-amber-600" />
-                    Opponent Team Name
-                  </span>
-                  <div className="flex items-center gap-1">
-                    {awayDoc?.code && (
-                      <span className="badge bg-amber-200 text-amber-950 border border-amber-400 font-mono text-[9px] font-black py-0.2 px-1.5 rounded">
-                        {awayDoc.code}
-                      </span>
-                    )}
-                    <span className="badge bg-amber-100 text-amber-800 border border-amber-300 text-[9px] font-bold py-0.2 px-1.5 rounded">
-                      Opponent for {home?.name || 'Your Team'}
-                    </span>
-                  </div>
+              <div className="flex items-center justify-between gap-2 rounded-xl bg-amber-50/90 border border-amber-200 px-2.5 py-1.5 text-xs">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <Users className="h-3.5 w-3.5 text-amber-600 shrink-0" />
+                  <span className="font-bold text-slate-900 truncate">{f.guestTeamName.trim() || awayDoc?.name || 'Guest XI'}</span>
+                  <span className="text-[10px] text-amber-800 font-semibold shrink-0">· {guestPlayers.length}p</span>
                 </div>
-                <div className="flex items-center gap-2">
-                  <div className="relative flex-1">
-                    <input
-                      type="text"
-                      className="input !py-1.5 !px-2.5 text-xs sm:text-sm font-bold text-slate-900 w-full bg-white border-amber-300 focus:border-amber-500 focus:ring-amber-400/20 shadow-2xs"
-                      value={f.guestTeamName}
-                      onChange={(e) => set({ guestTeamName: e.target.value })}
-                      placeholder="e.g. Guest Team 1, Kovai Kings XI"
-                      maxLength={60}
-                    />
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setGuestModalOpen(true)}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 hover:bg-amber-600 px-3 py-1.5 text-xs font-black text-white shadow-xs shrink-0 transition active:scale-95 min-h-[36px]"
-                    title="Customize 11 players"
-                  >
-                    <Users className="h-3.5 w-3.5" />
-                    <span>{guestPlayers.length} Players</span>
-                  </button>
-                </div>
-                <p className="text-[9.5px] text-amber-700 font-medium leading-tight">
-                  💡 {f.awayTeam === 'guest'
-                    ? `This team will be saved in Teams > Opponents with a unique Guest Code (GST...) for ${home?.name || 'your team'}.`
-                    : `Saved opponent team for ${home?.name || 'your team'}. You can play matches or adjust the squad anytime.`}
-                </p>
+                <button
+                  type="button"
+                  onClick={() => setGuestModalOpen(true)}
+                  className="inline-flex items-center gap-1 rounded-lg bg-white hover:bg-amber-100 border border-amber-300 px-2 py-1 text-[11px] font-bold text-amber-900 transition shrink-0"
+                  title="Edit guest team name & players"
+                >
+                  <Edit2 className="h-3 w-3" />
+                  <span>Edit Team</span>
+                </button>
               </div>
             )}
           </div>
 
-          {/* 2. MATCH OVERS (INPUT WITH DEFAULT 10) */}
-          <div className="rounded-2xl border border-slate-200 bg-white p-3 sm:p-3.5 space-y-2 shadow-2xs">
-            <div className="flex items-center justify-between">
-              <label htmlFor="match-overs" className="text-xs font-black uppercase tracking-wider text-slate-700">
-                Match Overs
+          {/* 2. MATCH OVERS (QUICK CHIPS + DIRECT INPUT) */}
+          <div className="rounded-2xl border border-slate-200 bg-white p-2.5 space-y-1.5 shadow-2xs">
+            <div className="flex items-center justify-between gap-2">
+              <label htmlFor="match-overs" className="text-[10px] font-black uppercase tracking-wider text-slate-700">
+                Overs
               </label>
-              <span className="text-xs font-black text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 rounded-full">
-                {f.overs ? `${f.overs} Overs Per Side` : 'Enter overs'}
-              </span>
+              <div className="flex items-center gap-1">
+                {[6, 8, 10, 15, 20].map((ov) => (
+                  <button
+                    key={ov}
+                    type="button"
+                    onClick={() => handlePresetClick(ov)}
+                    className={`rounded-lg px-2 py-0.5 text-[11px] font-black transition ${
+                      Number(f.overs) === ov
+                        ? 'bg-emerald-600 text-white shadow-2xs'
+                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                    }`}
+                  >
+                    {ov}
+                  </button>
+                ))}
+              </div>
             </div>
 
-            {/* Direct Input (Default 10) */}
-            <div className="flex items-center gap-2 bg-slate-50 border-2 border-emerald-500/70 rounded-xl px-3.5 py-2.5 min-h-[46px] focus-within:border-emerald-600 focus-within:ring-2 focus-within:ring-emerald-500/20 transition shadow-2xs">
+            <div className="flex items-center gap-2 bg-slate-50 border border-emerald-500/60 rounded-xl px-3 py-1.5 focus-within:border-emerald-600 focus-within:ring-2 focus-within:ring-emerald-500/20 transition">
               <input
                 id="match-overs"
                 type="number"
@@ -828,106 +754,78 @@ export default function CreateMatch() {
                 value={f.overs}
                 onChange={handleOversChange}
                 placeholder="10"
-                className="w-full font-black text-base text-slate-900 bg-transparent focus:outline-none"
+                className="w-full font-black text-sm text-slate-900 bg-transparent focus:outline-none"
               />
-              <span className="text-xs font-bold text-slate-500 shrink-0">Overs</span>
+              <span className="text-[11px] font-bold text-slate-500 shrink-0">Overs / side</span>
             </div>
             {errors.overs && <span className="text-xs text-red-600 font-bold block">{errors.overs}</span>}
           </div>
 
-          {/* 3. WHO WON THE TOSS SECTION (FULL WIDTH NAMES - NO TRUNCATION) */}
-          <div className="rounded-2xl border border-slate-200 bg-white p-3 sm:p-3.5 space-y-2.5 shadow-2xs">
+          {/* 3. TOSS & DECISION (COMPACT 2-COLUMN GRID) */}
+          <div className="rounded-2xl border border-slate-200 bg-white p-2.5 space-y-2 shadow-2xs">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-black uppercase tracking-wider text-slate-800 flex items-center gap-1">
-                <span>Who Won The Toss?</span>
-                <span className="text-red-500">*</span>
+              <span className="text-[10px] font-black uppercase tracking-wider text-slate-700">
+                Toss Winner <span className="text-red-500">*</span>
               </span>
 
-              {/* 3D Coin Toss Arena Popup Button (Only if enabled in Settings) */}
               {showCoinFlip && (
                 <button
                   type="button"
                   onClick={() => setCoinModalOpen(true)}
                   disabled={!home || !effectiveAway}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-amber-400 via-amber-500 to-yellow-500 hover:from-amber-500 hover:to-yellow-600 px-3 py-1.5 text-xs font-black text-slate-950 transition active:scale-95 shadow-sm border border-amber-300 min-h-[34px]"
-                  title="Open 3D Coin Toss Arena"
+                  className="inline-flex items-center gap-1 rounded-lg bg-amber-400 hover:bg-amber-500 px-2 py-0.5 text-[10.5px] font-black text-slate-950 transition active:scale-95"
+                  title="Open 3D Coin Toss"
                 >
-                  <Coins className="h-4 w-4 text-amber-950" />
-                  <span>Flip Coin 🪙</span>
+                  <Coins className="h-3 w-3" />
+                  <span>Flip Coin</span>
                 </button>
               )}
             </div>
 
-            {/* Team Toss Winner Selector - Full Width Stacked Cards so Full Team Name is Always Visible */}
-            <div className="space-y-2">
-              {/* Home Team Button */}
+            <div className="grid grid-cols-2 gap-1.5">
               {home && (
                 <button
                   type="button"
                   onClick={() => set({ tossWinner: home.id })}
-                  className={`w-full flex items-center justify-between gap-3 p-2.5 sm:p-3 rounded-2xl border-2 transition-all min-h-[44px] ${
+                  className={`flex items-center gap-1.5 p-2 rounded-xl border transition-all min-w-0 ${
                     isHomeWinner
-                      ? 'bg-gradient-to-r from-emerald-500 to-emerald-600 text-white border-emerald-500 shadow-sm'
-                      : 'bg-emerald-50/40 text-slate-800 border-emerald-200/80 hover:bg-emerald-50'
+                      ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                      : 'bg-emerald-50/50 text-slate-800 border-emerald-200 hover:bg-emerald-50'
                   }`}
                 >
-                  <div className="flex items-center gap-2.5 min-w-0 flex-1 text-left">
-                    <TeamLogo team={home} size={24} />
-                    <span className="text-xs sm:text-sm font-black leading-snug break-words">{home.name}</span>
-                  </div>
-                  <span
-                    className={`text-[10px] font-black uppercase px-2.5 py-1 rounded-lg shrink-0 ${
-                      isHomeWinner
-                        ? 'bg-white/20 text-white ring-1 ring-white/30'
-                        : 'bg-emerald-100 text-emerald-800'
-                    }`}
-                  >
-                    {isHomeWinner ? '✓ Won Toss' : 'Home Team'}
-                  </span>
+                  <TeamLogo team={home} size={20} />
+                  <span className="text-xs font-bold truncate flex-1 text-left">{home.name}</span>
+                  {isHomeWinner && <Check className="h-3.5 w-3.5 shrink-0" />}
                 </button>
               )}
 
-              {/* Away / Opponent Team Button */}
               {effectiveAway && (
                 <button
                   type="button"
                   onClick={() => set({ tossWinner: effectiveAway.id })}
-                  className={`w-full flex items-center justify-between gap-3 p-2.5 sm:p-3 rounded-2xl border-2 transition-all min-h-[44px] ${
+                  className={`flex items-center gap-1.5 p-2 rounded-xl border transition-all min-w-0 ${
                     isAwayWinner
-                      ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white border-blue-500 shadow-sm'
-                      : 'bg-blue-50/40 text-slate-800 border-blue-200/80 hover:bg-blue-50'
+                      ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
+                      : 'bg-blue-50/50 text-slate-800 border-blue-200 hover:bg-blue-50'
                   }`}
                 >
-                  <div className="flex items-center gap-2.5 min-w-0 flex-1 text-left">
-                    {effectiveAway.isGuest ? (
-                      <Users className="h-5 w-5 text-amber-500 shrink-0" />
-                    ) : (
-                      <TeamLogo team={effectiveAway} size={24} />
-                    )}
-                    <span className="text-xs sm:text-sm font-black leading-snug break-words">{effectiveAway.name}</span>
-                  </div>
-                  <span
-                    className={`text-[10px] font-black uppercase px-2.5 py-1 rounded-lg shrink-0 ${
-                      isAwayWinner
-                        ? 'bg-white/20 text-white ring-1 ring-white/30'
-                        : 'bg-blue-100 text-blue-800'
-                    }`}
-                  >
-                    {isAwayWinner ? '✓ Won Toss' : isOpponentGuest ? 'Guest XI' : 'Opponent'}
-                  </span>
+                  {effectiveAway.isGuest ? (
+                    <Users className="h-4 w-4 text-amber-500 shrink-0" />
+                  ) : (
+                    <TeamLogo team={effectiveAway} size={20} />
+                  )}
+                  <span className="text-xs font-bold truncate flex-1 text-left">{effectiveAway.name}</span>
+                  {isAwayWinner && <Check className="h-3.5 w-3.5 shrink-0" />}
                 </button>
               )}
             </div>
 
-            {/* Toss Decision: Bat or Bowl - Default: Bat First */}
-            <div className="pt-2 border-t border-slate-100 flex items-center gap-2">
-              <span className="text-xs font-black text-slate-600 shrink-0">
-                Elected to:
-              </span>
-              <div className="grid grid-cols-2 gap-2 flex-1">
+            <div className="flex items-center gap-2 pt-1.5 border-t border-slate-100">
+              <span className="text-[11px] font-bold text-slate-500 shrink-0">Elected:</span>
+              <div className="grid grid-cols-2 gap-1.5 flex-1">
                 {[
-                  ['bat', '🏏 Bat First'],
-                  ['bowl', '⚾ Bowl First'],
+                  ['bat', '🏏 Bat'],
+                  ['bowl', '⚾ Bowl'],
                 ].map(([v, l]) => {
                   const active = f.tossDecision === v;
                   return (
@@ -935,9 +833,9 @@ export default function CreateMatch() {
                       key={v}
                       type="button"
                       onClick={() => set({ tossDecision: v })}
-                      className={`rounded-xl py-2 px-3 text-xs sm:text-sm font-black border transition-all min-h-[40px] ${
+                      className={`rounded-xl py-1.5 px-2.5 text-xs font-black border transition-all ${
                         active
-                          ? 'bg-slate-900 text-white border-slate-900 shadow-sm font-black'
+                          ? 'bg-slate-900 text-white border-slate-900 shadow-2xs'
                           : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
                       }`}
                     >
@@ -949,77 +847,92 @@ export default function CreateMatch() {
             </div>
           </div>
 
-          {/* 4. OPTIONAL MATCH DETAILS TOGGLE (WITH CLEAR DATE PLACEHOLDER) */}
-          <div className="rounded-2xl border border-slate-200/80 bg-white p-3">
+          {/* 4. OPTIONAL DETAILS (CLEAN DATE & VENUE INPUTS — NO OVERLAPPING PLACEHOLDER) */}
+          <div className="rounded-2xl border border-slate-200/80 bg-white p-2.5">
             <button
               type="button"
               onClick={() => setShowMoreSettings(!showMoreSettings)}
-              className="flex items-center justify-between w-full text-xs sm:text-sm font-bold text-slate-700 hover:text-slate-900 transition py-1 px-0.5"
+              className="flex items-center justify-between w-full text-xs font-bold text-slate-700 hover:text-slate-900 transition"
             >
-              <span className="flex items-center gap-2">
-                <MapPin className="h-4 w-4 text-slate-400" />
-                <span>Venue, Date & Match Name (Optional)</span>
+              <span className="flex items-center gap-1.5">
+                <MapPin className="h-3.5 w-3.5 text-slate-400" />
+                <span>Venue, Date &amp; Title (Optional)</span>
               </span>
               {showMoreSettings ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
             </button>
 
             {showMoreSettings && (
-              <div className="mt-3 space-y-2.5 pt-2.5 border-t border-slate-100 animate-fadeIn">
+              <div className="mt-2.5 space-y-2 pt-2 border-t border-slate-100 animate-fadeIn">
                 <input
                   value={f.name}
                   onChange={(e) => set({ name: e.target.value })}
                   placeholder="Match Title (defaults to Team A vs Team B)"
-                  className="input !py-2.5 text-sm w-full font-medium"
+                  className="input !py-1.5 text-xs font-medium w-full"
                   maxLength={100}
                 />
-                <div className="grid grid-cols-2 gap-2">
-                  {/* Styled Date Picker with visible "Select Date & Time" placeholder */}
-                  <div className="relative">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <div>
+                    <label htmlFor="match-venue" className="text-[10px] font-bold text-slate-500 block mb-0.5">
+                      Ground / Venue
+                    </label>
                     <input
+                      id="match-venue"
+                      value={f.venue}
+                      onChange={(e) => set({ venue: e.target.value })}
+                      placeholder="Enter ground name"
+                      className="input !py-1.5 text-xs font-semibold text-slate-800 w-full"
+                      maxLength={100}
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="match-date" className="text-[10px] font-bold text-slate-500 block mb-0.5">
+                      Date &amp; Time
+                    </label>
+                    <input
+                      id="match-date"
                       type="datetime-local"
                       value={f.date}
                       onChange={(e) => set({ date: e.target.value })}
-                      className="input !py-2.5 !pl-9 text-xs sm:text-sm font-semibold text-slate-800 w-full"
+                      className="input !py-1.5 text-xs font-semibold text-slate-800 w-full"
                     />
-                    <Calendar className="absolute left-2.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400 pointer-events-none" />
-                    {!f.date && (
-                      <span className="pointer-events-none absolute left-9 top-1/2 -translate-y-1/2 text-xs text-slate-400 font-medium select-none">
-                        Date & Time
-                      </span>
-                    )}
-                  </div>
-                  <div className="relative">
-                    <input
-                      value={f.venue}
-                      onChange={(e) => set({ venue: e.target.value })}
-                      placeholder="Ground / Venue"
-                      className="input !py-2.5 !pl-9 text-xs sm:text-sm font-semibold text-slate-800 w-full"
-                      maxLength={100}
-                    />
-                    <MapPin className="absolute left-2.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400 pointer-events-none" />
                   </div>
                 </div>
               </div>
             )}
           </div>
 
-          {/* 5. BIG BOLD LAUNCH CTA */}
+          {/* 5. PLAYING 11 FOR MAIN TEAM REQUEST + CTA */}
           {requiresOpponentApproval && !liveMatchBlocked && (
-            <div className="space-y-2.5">
-              <div className="rounded-2xl border border-amber-300 bg-white p-3 space-y-2 shadow-2xs">
-                <div className="flex items-center justify-between gap-2">
+            <div className="rounded-2xl border border-amber-300 bg-white p-2.5 space-y-1.5 shadow-2xs">
+              <div className="flex items-center justify-between gap-2">
+                <div className="min-w-0">
                   <span className="text-xs font-black text-slate-900 flex items-center gap-1.5">
-                    <Users className="h-3.5 w-3.5 text-emerald-600" />
-                    <span>Select Your Playing 11 ({home?.name || 'Home'}) *</span>
+                    <Users className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
+                    <span className="truncate">Playing 11 · {home?.name}</span>
                   </span>
-                  <span className={`badge text-[10px] font-bold ${homePlayerIds.length === 11 ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}`}>
-                    {homePlayerIds.length}/11 selected
+                  <span className="text-[10px] text-amber-800 block truncate">
+                    Request sent to {awayDoc?.name} with your 11
                   </span>
                 </div>
-                {homeTeamLoading && homePlayers.length === 0 ? (
-                  <p className="text-[11px] text-slate-500 py-2">Loading squad...</p>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <span className={`badge text-[10px] font-bold ${homePlayerIds.length === 11 ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}`}>
+                    {homePlayerIds.length}/11
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setHomeXiExpanded((v) => !v)}
+                    className="btn btn-outline text-[11px] !py-1 !px-2 font-bold"
+                  >
+                    {homeXiExpanded ? 'Done' : 'Change'}
+                  </button>
+                </div>
+              </div>
+
+              {homeXiExpanded && (
+                homeTeamLoading && homePlayers.length === 0 ? (
+                  <p className="text-[11px] text-slate-500 py-1.5">Loading squad...</p>
                 ) : (
-                  <div className="max-h-44 overflow-y-auto divide-y divide-slate-100 rounded-xl border border-slate-200 px-2.5">
+                  <div className="max-h-40 overflow-y-auto divide-y divide-slate-100 rounded-xl border border-slate-200 px-2.5">
                     {homePlayers.map((p) => {
                       const checked = homePlayerIds.includes(p.id);
                       const disabled = !checked && homePlayerIds.length >= 11;
@@ -1041,68 +954,72 @@ export default function CreateMatch() {
                       );
                     })}
                   </div>
-                )}
-              </div>
-
-              <div className="rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-[11px] font-semibold text-amber-900 flex items-center gap-2">
-                <Users className="h-4 w-4 text-amber-600 shrink-0" />
-                <span>
-                  A match request with your Playing 11 will be sent to <strong>{awayDoc?.name}</strong>. They will select their Playing 11 to accept.
-                </span>
-              </div>
+                )
+              )}
             </div>
           )}
 
           {liveMatchBlocked ? (
             <Link
               to={`/matches/${activeLiveMatch.id}`}
-              className="w-full relative overflow-hidden inline-flex items-center justify-center gap-2 rounded-2xl py-3.5 sm:py-4 text-sm sm:text-base font-black text-white shadow-lg bg-gradient-to-r from-amber-500 via-orange-500 to-amber-600 hover:from-amber-400 hover:to-orange-500 shadow-amber-900/30 transition-all min-h-[52px]"
+              className="w-full inline-flex items-center justify-center gap-2 rounded-2xl py-3 text-sm font-black text-white shadow-md bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 transition"
             >
-              <Radio className="h-5 w-5 animate-pulse text-amber-100" />
-              <span>Update Match: {activeLiveMatch.name}</span>
+              <Radio className="h-4 w-4 animate-pulse text-amber-100" />
+              <span>Resume Live Match</span>
             </Link>
           ) : (
             <button
               type="submit"
               disabled={busy}
-              className={`w-full relative overflow-hidden inline-flex items-center justify-center gap-2 rounded-2xl py-3.5 sm:py-4 text-sm sm:text-base font-black text-white shadow-lg active:scale-98 transition-all disabled:opacity-60 min-h-[52px] ${
+              className={`w-full inline-flex items-center justify-center gap-2 rounded-2xl py-3 text-sm font-black text-white shadow-md active:scale-98 transition disabled:opacity-60 ${
                 f.mode === 'offline'
-                  ? 'bg-gradient-to-r from-amber-500 via-amber-600 to-orange-600 hover:from-amber-400 hover:to-orange-500 shadow-amber-900/30'
-                  : 'bg-gradient-to-r from-emerald-500 via-emerald-600 to-teal-600 hover:from-emerald-400 hover:to-teal-500 shadow-emerald-900/30'
+                  ? 'bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400'
+                  : 'bg-gradient-to-r from-emerald-500 to-emerald-600 hover:from-emerald-400 hover:to-emerald-500'
               }`}
             >
               {busy ? (
-                <Loader2 className="h-4.5 w-4.5 animate-spin" />
+                <Loader2 className="h-4 w-4 animate-spin" />
               ) : (
-                <Zap className="h-4.5 w-4.5 text-yellow-300 drop-shadow animate-pulse" />
+                <Zap className="h-4 w-4 text-yellow-200" />
               )}
               <span>
                 {busy
-                  ? (requiresOpponentApproval ? 'Sending request…' : 'Launching match…')
+                  ? (requiresOpponentApproval ? 'Sending request…' : 'Starting match…')
                   : f.mode === 'offline'
-                  ? '⚡ START OFFLINE MATCH'
+                  ? 'Start Offline Match'
                   : requiresOpponentApproval
-                  ? '📩 SEND MATCH REQUEST'
-                  : '⚡ START LIVE SCORING'}
+                  ? 'Send Match Request'
+                  : 'Start Live Scoring'}
               </span>
             </button>
           )}
         </form>
       </div>
 
-      {/* POPUP MODAL FOR CUSTOMIZING GUEST 11 PLAYERS */}
+      {/* POPUP MODAL FOR EDITING GUEST TEAM NAME & 11 PLAYERS */}
       <Modal
         open={guestModalOpen}
         onClose={() => {
           setGuestModalError('');
           setGuestModalOpen(false);
         }}
-        title="Guest XI - 11 Players"
+        title="Edit Guest Team"
       >
         <div className="space-y-3">
-          <p className="text-xs text-slate-500">
-            Customize player names and roles for <strong>{f.guestTeamName || awayDoc?.name || 'Guest XI'}</strong>.
-          </p>
+          <div>
+            <label htmlFor="guest-modal-name" className="text-[11px] font-bold text-slate-700 block mb-1">
+              Team Name
+            </label>
+            <input
+              id="guest-modal-name"
+              type="text"
+              className="input !py-1.5 text-xs sm:text-sm font-bold text-slate-900 w-full"
+              value={f.guestTeamName}
+              onChange={(e) => set({ guestTeamName: e.target.value })}
+              placeholder="e.g. Guest Team 1"
+              maxLength={60}
+            />
+          </div>
 
           {guestModalError && (
             <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-bold text-rose-700">
