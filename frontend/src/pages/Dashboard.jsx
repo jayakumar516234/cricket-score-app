@@ -479,6 +479,16 @@ function UserHomeView({ data, user, myTeam, t, isViewer, reload }) {
           </ul>
         )}
       </section>
+
+      <AcceptMatchXiModal
+        open={Boolean(acceptMatchModal)}
+        match={acceptMatchModal}
+        onClose={() => setAcceptMatchModal(null)}
+        onAccepted={() => {
+          setAcceptMatchModal(null);
+          reload?.();
+        }}
+      />
     </div>
   );
 }
@@ -696,15 +706,6 @@ export default function Dashboard() {
       ) : (
         <>
           <UserHomeView data={data} user={user} myTeam={myTeam} t={t} isViewer={isViewer} reload={reload} />
-      <AcceptMatchXiModal
-        open={Boolean(acceptMatchModal)}
-        match={acceptMatchModal}
-        onClose={() => setAcceptMatchModal(null)}
-        onAccepted={() => {
-          setAcceptMatchModal(null);
-          reload?.();
-        }}
-      />
           <SubscriptionPlanCard features={features} user={user} compact />
         </>
       )}
