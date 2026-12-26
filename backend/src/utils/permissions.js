@@ -57,6 +57,33 @@ export function canManageMatch(user, match, homeTeamDoc = null, awayTeamDoc = nu
   return false;
 }
 
+/** Delete permissions controlled by Super Admin feature flags (Super Admin & Admin can always delete). */
+export function canDeleteTeam(user, team, features = {}) {
+  if (!user || !team) return false;
+  if (user.role === 'superadmin' || user.role === 'admin') return true;
+  if (user.role === 'viewer' || user.role === 'scorer') return false;
+  if (!canManageTeam(user, team)) return false;
+  return Boolean(features?.allowUserDeleteTeams);
+}
+
+export function canDeleteMatch(user, match, homeTeamDoc = null, awayTeamDoc = null, tournamentDoc = null, features = {}) {
+  if (!user || !match) return false;
+  if (user.role === 'superadmin') return true;
+  if (user.role === 'admin') return match.status !== 'completed';
+  if (user.role === 'viewer') return false;
+  if (!canManageMatch(user, match, homeTeamDoc, awayTeamDoc, tournamentDoc)) return false;
+  return Boolean(features?.allowUserDeleteMatches);
+}
+
+export function canDeleteTournament(user, tournament, features = {}) {
+  if (!user || !tournament) return false;
+  if (user.role === 'superadmin' || user.role === 'admin') return true;
+  if (user.role === 'viewer' || user.role === 'scorer') return false;
+  const orgId = tournament?.organizer?._id ?? tournament?.organizer;
+  if (!orgId || String(orgId) !== String(user._id)) return false;
+  return Boolean(features?.allowUserDeleteTournaments);
+}
+
 /** Scope filter for GET /api/matches list visibility:
  *  - Super Admin / Admin: null (unrestricted)
  *  - Viewer: only matches played by viewTeam (excluding pending/declined)

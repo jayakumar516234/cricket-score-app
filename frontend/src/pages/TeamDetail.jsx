@@ -25,7 +25,7 @@ import { useMenuConfig } from '../context/MenuConfigContext.jsx';
 import { useFetch, invalidateCache } from '../useFetch.js';
 import { ConfirmDialog, DropdownSelect, ErrorBox, Field, Modal, Spinner, SkeletonTeamDetail, SkeletonList, TeamLogo } from '../components/ui.jsx';
 import { PlayerCardModal } from '../components/PlayerCardModal.jsx';
-import { getOfflineTeams, saveOfflineTeam } from '../utils/offlineStorage.js';
+import { getOfflineTeams, saveOfflineTeam, deleteOfflineTeam } from '../utils/offlineStorage.js';
 
 const slug = (name) => name.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 20);
 
@@ -132,7 +132,11 @@ export default function TeamDetail() {
     setDelBusy(true);
     setDelError('');
     try {
-      await api(`/teams/${id}`, { method: 'DELETE' });
+      if (isLocal) {
+        deleteOfflineTeam(id);
+      } else {
+        await api(`/teams/${id}`, { method: 'DELETE' });
+      }
       nav('/teams', { replace: true });
     } catch (err) {
       setDelError(err.message || 'Failed to delete team');
@@ -158,16 +162,6 @@ export default function TeamDetail() {
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-1.5 flex-wrap">
               <h1 className="text-base sm:text-lg font-extrabold text-slate-900 leading-tight truncate">{team.name}</h1>
-              {isLocal && showOfflineFeature && (
-                <span className="badge bg-purple-100 text-purple-800 border border-purple-200 text-[9.5px] font-bold py-0.2 px-1.5 rounded">
-                  📱 Local
-                </span>
-              )}
-              {team.allowOnlineScoring && (
-                <span className="badge bg-emerald-100 text-emerald-800 border border-emerald-200 text-[9.5px] font-bold py-0.2 px-1.5 rounded">
-                  🌐 Online
-                </span>
-              )}
               {(team.isGuest || team.isOpponent) && !isLocal && (
                 <span className="badge bg-amber-500/15 text-amber-800 border border-amber-300 text-[9.5px] font-bold py-0.2 px-1.5 rounded">
                   Guest
@@ -184,7 +178,7 @@ export default function TeamDetail() {
             <Link to={`/teams/${team.id}/edit`} className="btn btn-outline text-xs !py-1.5 !px-2.5">
               <Pencil className="h-3.5 w-3.5 mr-1" /> Edit
             </Link>
-            {(user?.role === 'superadmin' || user?.role === 'admin' || (!team.isOwn && team.canManage)) && (
+            {(team.canDelete ?? (isAdmin || (features?.allowUserDeleteTeams && (isLocal || team.canManage)))) && (
               <button
                 type="button"
                 onClick={() => setDelOpen(true)}
@@ -453,7 +447,7 @@ function PlayerStats({ teamId, teamName, teamLogo }) {
           ))}
         </div>
         <div className="text-[11px] text-slate-500 font-medium hidden sm:flex items-center gap-1">
-          <span>💡 All {stats.length} squad players listed · Tap any player for full career card</span>
+          <span>All {stats.length} players · Tap for career card</span>
         </div>
       </div>
 

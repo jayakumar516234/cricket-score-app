@@ -80,6 +80,9 @@ export default function SuperAdminConfig() {
     liveChatEnabled: true,
     tournamentsEnabled: true,
     tournamentFormats: { knockout: true, league: true, flexible: true },
+    allowUserDeleteTeams: false,
+    allowUserDeleteMatches: false,
+    allowUserDeleteTournaments: false,
     languageSelectionEnabled: false,
     allowUserPlayingXiSetting: false,
     defaultPlayingXiMode: 'any',
@@ -597,6 +600,57 @@ export default function SuperAdminConfig() {
                       }}
                       className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 focus:outline-none disabled:opacity-60 disabled:cursor-not-allowed ${
                         isOn ? 'bg-amber-500' : 'bg-slate-700'
+                      }`}
+                    >
+                      <span
+                        className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-sm transition duration-200 ${
+                          isOn ? 'translate-x-5' : 'translate-x-0'
+                        }`}
+                      />
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Module Delete Permissions (Super Admin Control for Team Users) */}
+          <div className="rounded-xl bg-white/5 border border-white/10 p-3 flex flex-col gap-3 sm:col-span-3">
+            <div>
+              <div className="flex items-center gap-2">
+                <Trash2 className="h-4 w-4 text-rose-400" />
+                <span className="text-xs sm:text-sm font-bold text-white">Delete Permissions (All Modules)</span>
+              </div>
+              <p className="text-[10px] text-slate-300 mt-0.5">
+                Super Admin & Admin can always delete. Control whether regular Team Users can delete items in each module.
+              </p>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              {[
+                { key: 'allowUserDeleteTeams', title: 'Delete Teams', desc: 'Own & guest teams' },
+                { key: 'allowUserDeleteMatches', title: 'Delete Matches', desc: 'Created / team matches' },
+                { key: 'allowUserDeleteTournaments', title: 'Delete Tournaments', desc: 'Organized tournaments' },
+              ].map((perm) => {
+                const isOn = Boolean(features[perm.key]);
+                return (
+                  <div
+                    key={perm.key}
+                    className={`rounded-xl border p-2.5 flex items-center justify-between gap-2 transition ${
+                      isOn ? 'bg-rose-500/15 border-rose-400/40' : 'bg-white/5 border-white/10 opacity-80'
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <span className="text-xs font-bold text-white block">{perm.title}</span>
+                      <span className="text-[10px] text-slate-300 block truncate">{perm.desc}</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setFeatures((prev) => ({ ...prev, [perm.key]: !prev[perm.key] }));
+                        setSaved(false);
+                      }}
+                      className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 focus:outline-none ${
+                        isOn ? 'bg-rose-500' : 'bg-slate-700'
                       }`}
                     >
                       <span

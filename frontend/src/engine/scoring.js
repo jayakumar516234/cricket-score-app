@@ -401,7 +401,13 @@ export function applyLocalFlowToView(serverView, flow) {
       bowler: b.bowler,
       runs: b.runs,
       extra: b.extra,
-      wicket: b.wicket ? { type: b.wicket.type, dismissed: b.wicket.dismissed, fielder: b.wicket.fielder } : null,
+      wicket: b.wicket
+        ? {
+            type: b.wicket.type,
+            dismissed: b.wicket.dismissed === 'nonStriker' || b.wicket.dismissed === b.nonStriker ? 'nonStriker' : 'striker',
+            fielder: b.wicket.fielder,
+          }
+        : null,
     }));
 
   const dedupePending = (serverBalls = [], queued = []) => {
@@ -508,12 +514,19 @@ export function applyUndoToView(serverView) {
   };
 
   const remainingDeliveries = inn.state.balls.slice(0, -1).map((b) => ({
+    clientId: b.clientId || null,
     striker: b.striker,
     nonStriker: b.nonStriker,
     bowler: b.bowler,
     runs: b.runs,
     extra: b.extra,
-    wicket: b.wicket ? { type: b.wicket.type, dismissed: b.wicket.dismissed, fielder: b.wicket.fielder } : null,
+    wicket: b.wicket
+      ? {
+          type: b.wicket.type,
+          dismissed: b.wicket.dismissed === 'nonStriker' || b.wicket.dismissed === b.nonStriker ? 'nonStriker' : 'striker',
+          fielder: b.wicket.fielder,
+        }
+      : null,
   }));
 
   const newState = computeDecoratedInnings(remainingDeliveries, cfg, names);

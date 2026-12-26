@@ -14,12 +14,12 @@ import {
   MapPin,
   Clock,
   Sparkles,
-  WifiOff,
   X,
 } from 'lucide-react';
 import { api, qs } from '../api.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useFetch } from '../useFetch.js';
+import { flushAllLocalMatchFlows } from '../useBallQueue.js';
 import { getOfflineMatches, deleteOfflineMatch } from '../utils/offlineStorage.js';
 import { useMenuConfig } from '../context/MenuConfigContext.jsx';
 import { SubscriptionPlanCard } from '../components/SubscriptionPlanCard.jsx';
@@ -170,15 +170,28 @@ export default function Matches() {
   }, [search]);
 
   const { data, error, loading, reload } = useFetch(
-    `/matches${qs({ search: q, status: status === 'offline' ? '' : status, page, limit: 8 })}`,
+    `/matches${qs({
+      search: q,
+      status: status === 'offline' || status === 'tournament' ? '' : status,
+      type: status === 'tournament' ? 'tournament' : '',
+      page,
+      limit: 8,
+    })}`,
     { poll: 20000 }
   );
+
+  useEffect(() => {
+    flushAllLocalMatchFlows().then(() => {
+      reload?.();
+    });
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const hasSavedOfflineMatches = offlineMatches.length > 0;
   const showOfflineMatchesList = showOfflineFeature || hasSavedOfflineMatches;
 
   const combinedItems = useMemo(() => {
     const serverItems = (data?.items || []).map(enrichWithLocalFlow);
+    if (status === 'tournament') return serverItems;
     if (!showOfflineMatchesList) return serverItems;
     let off = offlineMatches;
     if (q) {
@@ -256,9 +269,10 @@ export default function Matches() {
   if (loading && !data) return <SkeletonMatchesPage />;
 
   const statusChips = [
-    { value: '', label: 'All Matches' },
+    { value: '', label: 'All' },
     { value: 'live', label: 'Live', isLive: true },
-    ...(showOfflineMatchesList ? [{ value: 'offline', label: `Offline (${offlineMatches.length})`, isOfflineChip: true }] : []),
+    ...(showOfflineMatchesList ? [{ value: 'offline', label: `Offline (${offlineMatches.length})` }] : []),
+    { value: 'tournament', label: 'Tournament', isTournament: true },
     { value: 'scheduled', label: 'Scheduled' },
     { value: 'completed', label: 'Completed' },
   ];
@@ -274,11 +288,8 @@ export default function Matches() {
         <div>
           <h1 className="text-base sm:text-lg font-black text-slate-900 leading-tight tracking-tight flex items-center gap-1.5">
             <Trophy className="h-4.5 w-4.5 text-emerald-600" />
-            <span>Matches & Fixtures</span>
+            <span>Matches</span>
           </h1>
-          <p className="text-[10px] sm:text-[11px] text-slate-500">
-            Live ball-by-ball scoring, scheduled matches and completed scorecards
-          </p>
           {matchLimitInfo?.enabled && (
             <div className="mt-1 inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 text-[10.5px] font-bold text-slate-700">
               <span>
@@ -378,6 +389,7 @@ export default function Matches() {
             options={[
               { value: '', label: 'All statuses' },
               { value: 'live', label: 'Live' },
+              { value: 'tournament', label: 'Tournament Matches' },
               { value: 'scheduled', label: 'Upcoming / Scheduled' },
               { value: 'completed', label: 'Completed' },
               { value: 'declined', label: 'Opponent Declined' },
@@ -489,7 +501,10 @@ export default function Matches() {
               const isScheduled = m.status === 'scheduled';
               const isAbandoned = m.status === 'abandoned';
 
-              const borderAccent = isLive
+              const isTournament = Boolean(m.tournament);
+              const borderAccent = isTournament
+                ? 'border-2 border-indigo-300 bg-gradient-to-br from-indigo-50/40 via-white to-amber-50/15 hover:border-indigo-400 shadow-xs'
+                : isLive
                 ? 'border-2 border-amber-400/90 bg-gradient-to-r from-amber-50/50 via-white to-white shadow-xs'
                 : isPending
                 ? 'border-2 border-amber-300/80 bg-amber-50/30 hover:border-amber-400 shadow-2xs'
@@ -501,10 +516,27 @@ export default function Matches() {
                 ? 'border border-slate-300 bg-slate-50/50 shadow-2xs'
                 : 'border border-slate-200/90 bg-white hover:border-blue-300 shadow-2xs';
 
+              const canDeleteThisMatch = m.isOffline
+                ? Boolean(isSuper || user?.role === 'admin' || features?.allowUserDeleteMatches)
+                : Boolean(m.canDelete);
+
               return (
                 <li key={m.id} className={`card p-3 sm:p-3.5 rounded-xl transition ${borderAccent}`}>
                   <div className="flex items-start justify-between gap-2">
                     <div className="flex-1 min-w-0">
+                      {isTournament && (
+                        <div className="mb-1.5 flex items-center gap-1.5 flex-wrap">
+                          <span className="inline-flex items-center gap-1 rounded-md bg-indigo-600 text-white px-2 py-0.5 text-[10px] font-black uppercase tracking-wide">
+                            🏆 Tournament
+                          </span>
+                          {m.tournamentName && (
+                            <span className="text-[11px] font-bold text-indigo-900 truncate max-w-[180px]">{m.tournamentName}</span>
+                          )}
+                          {m.tournamentRound && (
+                            <span className="rounded bg-indigo-100 text-indigo-800 px-1.5 py-0.2 text-[10px] font-bold">{m.tournamentRound}</span>
+                          )}
+                        </div>
+                      )}
                       {/* Top Header: Title, Format & Status */}
                       <div className="flex items-center justify-between gap-2 flex-wrap mb-1">
                         <Link to={`/matches/${m.id}`} className="flex items-center gap-1.5 min-w-0 flex-1 hover:text-emerald-700 transition">
@@ -517,11 +549,6 @@ export default function Matches() {
                         </Link>
 
                         <div className="flex items-center gap-1.5 shrink-0">
-                          {m.isOffline && (
-                            <span className="badge bg-amber-100 text-amber-950 border border-amber-300 text-[9px] font-black py-0.2 px-1.5 rounded shrink-0 flex items-center gap-1">
-                              <WifiOff className="h-3 w-3 text-amber-600" /> Offline
-                            </span>
-                          )}
                           <StatusBadge status={m.status} />
                         </div>
                       </div>
@@ -637,7 +664,7 @@ export default function Matches() {
                             <Share2 className="h-4 w-4" />
                           </button>
 
-                          {m.canManage && (
+                          {canDeleteThisMatch && (
                             <button
                               className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl text-slate-400 hover:bg-red-50 hover:text-red-600 transition border border-slate-200/60 hover:border-red-200"
                               onClick={() => setDel(m)}

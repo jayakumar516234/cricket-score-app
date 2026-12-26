@@ -26,8 +26,6 @@ import {
   Radio,
   Zap,
   Coins,
-  Wifi,
-  WifiOff,
   Users,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.jsx';
@@ -430,9 +428,9 @@ export default function Settings() {
                   <span className="text-[10px] text-slate-400">
                     {liveUpdatesEnabled
                       ? syncInterval === 1
-                        ? 'Live ball-by-ball updates'
-                        : `Live updates every ${syncInterval} balls`
-                      : 'Scores save automatically after the match'}
+                        ? 'Live'
+                        : `Live · every ${syncInterval} balls`
+                      : 'Offline'}
                   </span>
                 </div>
               </div>
@@ -561,14 +559,13 @@ export default function Settings() {
           {/* Offline Scoring Mode Toggle (only shown when Super Admin enables offline) */}
           {showOfflineFeature && (
             <div className="pt-2.5 flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2">
-                <WifiOff className={`h-4 w-4 ${offlineScoringMode ? 'text-amber-500' : 'text-slate-400'}`} />
-                <div>
-                  <span className="text-xs sm:text-sm font-bold text-slate-800 block leading-tight">
-                    Offline Scoring Mode
-                  </span>
-                  <span className="text-[10px] text-slate-400">Score matches locally without internet</span>
-                </div>
+              <div>
+                <span className="text-xs sm:text-sm font-bold text-slate-800 block leading-tight">
+                  Offline Mode
+                </span>
+                <span className="text-[10px] text-slate-400">
+                  {offlineScoringMode ? 'Offline' : 'Live'}
+                </span>
               </div>
               <button
                 type="button"

@@ -3,6 +3,7 @@ import { Team } from '../models/Team.js';
 import { Player } from '../models/Player.js';
 import { Match } from '../models/Match.js';
 import { Innings } from '../models/Innings.js';
+import { Tournament } from '../models/Tournament.js';
 import { AuditLog } from '../models/AuditLog.js';
 import { TeamConnection } from '../models/TeamConnection.js';
 import { requireAuth, requireRole } from '../middleware/auth.js';
@@ -44,11 +45,13 @@ router.get('/stats', requireAuth, wrap(async (req, res) => {
 
     // Fetch team details and innings for the 5 matches in parallel
     const teamIds = [...new Set(recentMatchDocs.flatMap((m) => [m.homeTeam, m.awayTeam]).map(sid))];
+    const trnIds = [...new Set(recentMatchDocs.map((m) => m.tournament).filter(Boolean).map(sid))];
     const matchIds = recentMatchDocs.map((m) => m._id);
 
-    const [teamDocs, inningsDocs, recentCounts] = await Promise.all([
+    const [teamDocs, inningsDocs, trnDocs, recentCounts] = await Promise.all([
       teamIds.length ? Team.find({ _id: { $in: teamIds } }).select('name logo').lean() : [],
       matchIds.length ? Innings.find({ match: { $in: matchIds } }).sort({ number: 1 }).lean() : [],
+      trnIds.length ? Tournament.find({ _id: { $in: trnIds } }).select('name code').lean() : [],
       recentTeamDocs.length
         ? Player.aggregate([
             { $match: { team: { $in: recentTeamDocs.map((t) => t._id) } } },
@@ -58,6 +61,7 @@ router.get('/stats', requireAuth, wrap(async (req, res) => {
     ]);
 
     const tm = Object.fromEntries(teamDocs.map((t) => [sid(t._id), { id: sid(t._id), name: t.name, logo: t.logo }]));
+    const trnMap = Object.fromEntries(trnDocs.map((t) => [sid(t._id), t]));
     const cm = Object.fromEntries(recentCounts.map((c) => [sid(c._id), c.n]));
 
     const recentMatches = recentMatchDocs.map((m) => ({
@@ -65,11 +69,16 @@ router.get('/stats', requireAuth, wrap(async (req, res) => {
       name: m.name,
       status: m.status,
       format: m.format,
+      overs: m.overs,
+      tournament: m.tournament ? sid(m.tournament) : null,
+      tournamentName: m.tournament && trnMap[sid(m.tournament)] ? trnMap[sid(m.tournament)].name : null,
+      tournamentCode: m.tournament && trnMap[sid(m.tournament)] ? trnMap[sid(m.tournament)].code : null,
+      tournamentRound: m.tournamentRound || null,
       homeTeam: tm[sid(m.homeTeam)] || { name: 'Deleted team' },
       awayTeam: tm[sid(m.awayTeam)] || { name: 'Deleted team' },
       scores: inningsDocs
         .filter((i) => sid(i.match) === sid(m._id))
-        .map((i) => ({ team: sid(i.battingTeam), runs: i.summary.runs, wickets: i.summary.wickets })),
+        .map((i) => ({ team: sid(i.battingTeam), runs: i.summary.runs, wickets: i.summary.wickets, overs: `${Math.floor(i.summary.legalBalls / 6)}.${i.summary.legalBalls % 6}` })),
       resultSummary: m.status === 'completed' ? m.result?.summary : null,
     }));
 
@@ -193,25 +202,33 @@ router.get('/stats', requireAuth, wrap(async (req, res) => {
   }
 
   const allTeamIds = [...new Set([...matchSet, ...pendingMatchDocs].flatMap((m) => [m.homeTeam, m.awayTeam]).map(sid))];
+  const trnIds = [...new Set(matchSet.map((m) => m.tournament).filter(Boolean).map(sid))];
   const allMatchIds = matchSet.map((m) => m._id);
 
-  const [teamDocs, inningsDocs] = await Promise.all([
+  const [teamDocs, inningsDocs, trnDocs] = await Promise.all([
     allTeamIds.length ? Team.find({ _id: { $in: allTeamIds } }).select('name logo').lean() : [],
     allMatchIds.length ? Innings.find({ match: { $in: allMatchIds } }).sort({ number: 1 }).lean() : [],
+    trnIds.length ? Tournament.find({ _id: { $in: trnIds } }).select('name code').lean() : [],
   ]);
 
   const tm = Object.fromEntries(teamDocs.map((t) => [sid(t._id), { id: sid(t._id), name: t.name, logo: t.logo }]));
+  const trnMap = Object.fromEntries(trnDocs.map((t) => [sid(t._id), t]));
 
   const formatMatch = (m) => ({
     id: sid(m._id),
     name: m.name,
     status: m.status,
     format: m.format,
+    overs: m.overs,
+    tournament: m.tournament ? sid(m.tournament) : null,
+    tournamentName: m.tournament && trnMap[sid(m.tournament)] ? trnMap[sid(m.tournament)].name : null,
+    tournamentCode: m.tournament && trnMap[sid(m.tournament)] ? trnMap[sid(m.tournament)].code : null,
+    tournamentRound: m.tournamentRound || null,
     homeTeam: tm[sid(m.homeTeam)] || { name: 'Deleted team' },
     awayTeam: tm[sid(m.awayTeam)] || { name: 'Deleted team' },
     scores: inningsDocs
       .filter((i) => sid(i.match) === sid(m._id))
-      .map((i) => ({ team: sid(i.battingTeam), runs: i.summary.runs, wickets: i.summary.wickets })),
+      .map((i) => ({ team: sid(i.battingTeam), runs: i.summary.runs, wickets: i.summary.wickets, overs: `${Math.floor(i.summary.legalBalls / 6)}.${i.summary.legalBalls % 6}` })),
     resultSummary: m.status === 'completed' ? m.result?.summary : null,
   });
 

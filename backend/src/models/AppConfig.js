@@ -191,6 +191,9 @@ export const DEFAULT_FEATURE_FLAGS = {
   liveChatEnabled: true,        // Master switch for live match fan chat & reactions
   tournamentsEnabled: true,     // Master switch for Tournaments module
   tournamentFormats: { ...DEFAULT_TOURNAMENT_FORMATS }, // Super Admin controls which tournament formats are enabled globally
+  allowUserDeleteTeams: false,  // Super Admin permission: allow team owners to delete teams
+  allowUserDeleteMatches: false, // Super Admin permission: allow match managers to delete matches
+  allowUserDeleteTournaments: false, // Super Admin permission: allow organizers to delete tournaments
   allowAllUsersOnline: true,    // When offline mode is disabled, allow all users to score online
   offlineModeEnabled: false,    // Master switch: when false, offline mode is completely hidden from users
   languageSelectionEnabled: false, // Master switch: when false, language selection is hidden and defaults to English

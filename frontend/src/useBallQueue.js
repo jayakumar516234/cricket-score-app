@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { api } from './api.js';
-import { invalidateCache } from './useFetch.js';
+import { api, getToken } from './api.js';
+import { invalidateCache, seedCache } from './useFetch.js';
 import { applyLocalFlowToView, applyUndoToView, validateBall } from './engine/scoring.js';
 
 function getInningsCfg(v) {
@@ -24,10 +24,12 @@ function getInningsCfg(v) {
 }
 
 const EMPTY_FLOW = { inn1Balls: [], inn2Started: false, inn2Balls: [] };
+const FLOW_PREFIX = 'cricket_local_flow_';
+const inFlightFlushes = new Map();
 
-function readStoredFlow(matchId) {
+export function readStoredFlow(matchId) {
   try {
-    const rawFlow = localStorage.getItem(`cricket_local_flow_${matchId}`);
+    const rawFlow = localStorage.getItem(`${FLOW_PREFIX}${matchId}`);
     if (rawFlow) {
       const parsed = JSON.parse(rawFlow);
       return {
@@ -47,13 +49,116 @@ function readStoredFlow(matchId) {
   return { ...EMPTY_FLOW };
 }
 
-function hasPendingFlow(flow) {
+function writeStoredFlow(matchId, f) {
+  try {
+    localStorage.removeItem(`cricket_ball_queue_${matchId}`);
+    if (!hasPendingFlow(f)) {
+      localStorage.removeItem(`${FLOW_PREFIX}${matchId}`);
+    } else {
+      localStorage.setItem(`${FLOW_PREFIX}${matchId}`, JSON.stringify(f));
+    }
+  } catch (e) {
+    console.warn('Could not persist local match flow to localStorage:', e);
+  }
+}
+
+export function hasPendingFlow(flow) {
   return Boolean(
     flow &&
       ((flow.inn1Balls && flow.inn1Balls.length > 0) ||
         flow.inn2Started ||
         (flow.inn2Balls && flow.inn2Balls.length > 0))
   );
+}
+
+/**
+ * Flushes one match's pending local flow to the backend DB safely & idempotently.
+ * Safe to call on navigation Back, Dashboard/Matches load, or before Logout.
+ */
+export async function flushStoredFlow(matchId) {
+  if (!matchId || matchId.startsWith('offline_')) return { ok: true };
+  if (inFlightFlushes.has(matchId)) {
+    return inFlightFlushes.get(matchId);
+  }
+  const snap = readStoredFlow(matchId);
+  if (!hasPendingFlow(snap)) return { ok: true };
+  const token = getToken();
+  if (!token || token === 'offline_token') return { ok: false, unauthenticated: true };
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return { ok: false, offline: true };
+
+  const p = (async () => {
+    try {
+      const res = await api(`/matches/${matchId}/complete-local`, {
+        method: 'POST',
+        body: {
+          inn1Balls: (snap.inn1Balls || []).map((b) => b.candidate || b),
+          startSecondInnings: Boolean(snap.inn2Started),
+          inn2Balls: (snap.inn2Balls || []).map((b) => b.candidate || b),
+          finish: false,
+        },
+      });
+      const latest = readStoredFlow(matchId);
+      const serverInn = res?.match?.currentInnings || 1;
+      const nextFlow = {
+        inn1Balls: serverInn === 1 ? (latest.inn1Balls || []).slice((snap.inn1Balls || []).length) : [],
+        inn2Started: serverInn >= 2 ? false : Boolean(latest.inn2Started && !snap.inn2Started),
+        inn2Balls: (latest.inn2Balls || []).slice((snap.inn2Balls || []).length),
+      };
+      writeStoredFlow(matchId, nextFlow);
+      if (res?.match?.id) {
+        seedCache(`/matches/${matchId}`, res);
+      }
+      invalidateCache(['/matches', '/stats', '/tournaments']);
+      return { ok: true, res };
+    } catch (err) {
+      if (err?.status === 409 || err?.status === 404) {
+        // Match already ended or removed on server — check status before discarding
+        try {
+          const check = await api(`/matches/${matchId}`);
+          if (check?.match?.status && check.match.status !== 'live') {
+            writeStoredFlow(matchId, { ...EMPTY_FLOW });
+            seedCache(`/matches/${matchId}`, check);
+            invalidateCache(['/matches', '/stats', '/tournaments']);
+            return { ok: true, res: check };
+          }
+        } catch {}
+      }
+      return { ok: false, error: err?.message || 'Sync deferred' };
+    }
+  })().finally(() => {
+    inFlightFlushes.delete(matchId);
+  });
+
+  inFlightFlushes.set(matchId, p);
+  return p;
+}
+
+/**
+ * Flushes ALL pending local match flows in localStorage (e.g. before Logout or on Dashboard/Matches open).
+ */
+export async function flushAllLocalMatchFlows({ timeoutMs = 4000 } = {}) {
+  if (typeof window === 'undefined') return { ok: true };
+  const token = getToken();
+  if (!token || token === 'offline_token') return { ok: false };
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return { ok: false };
+  let keys = [];
+  try {
+    keys = Object.keys(localStorage).filter((k) => k.startsWith(FLOW_PREFIX));
+  } catch {
+    return { ok: true };
+  }
+  if (keys.length === 0) return { ok: true };
+  const ids = keys.map((k) => k.slice(FLOW_PREFIX.length)).filter(Boolean);
+  const work = Promise.allSettled(ids.map((id) => flushStoredFlow(id)));
+  if (timeoutMs > 0) {
+    await Promise.race([
+      work,
+      new Promise((resolve) => setTimeout(resolve, timeoutMs)),
+    ]);
+  } else {
+    await work;
+  }
+  return { ok: true };
 }
 
 function activeBallsOf(flow, serverCurrentInnings = 1) {
@@ -102,19 +207,30 @@ export function useBallQueue({
   };
 
   const persistNow = (f) => {
-    try {
-      localStorage.removeItem(`cricket_ball_queue_${matchId}`);
-      if (!hasPendingFlow(f)) {
-        localStorage.removeItem(`cricket_local_flow_${matchId}`);
-      } else {
-        localStorage.setItem(`cricket_local_flow_${matchId}`, JSON.stringify(f));
-      }
-    } catch (e) {
-      console.warn('Could not persist local match flow to localStorage:', e);
-    }
+    writeStoredFlow(matchId, f);
   };
 
   useEffect(() => {
+    // Reload stored flow if matchId changed cleanly
+    const stored = readStoredFlow(matchId);
+    flowRef.current = stored;
+    setFlow(stored);
+
+    // Wait for any unmount-triggered flush from previous screen before syncing fresh view
+    if (inFlightFlushes.has(matchId)) {
+      inFlightFlushes.get(matchId).then((r) => {
+        const after = readStoredFlow(matchId);
+        flowRef.current = after;
+        setFlow(after);
+        if (r?.res?.match) {
+          serverViewRef.current = r.res;
+          const merged = hasPendingFlow(after) ? applyLocalFlowToView(r.res, after) : r.res;
+          optimisticViewRef.current = merged;
+          setData(merged);
+        }
+      });
+    }
+
     const flushOnLeave = () => {
       if (persistTimerRef.current) {
         clearTimeout(persistTimerRef.current);
@@ -130,11 +246,16 @@ export function useBallQueue({
       if (retryTimerRef.current) clearTimeout(retryTimerRef.current);
       if (persistTimerRef.current) {
         clearTimeout(persistTimerRef.current);
-        persistNow(flowRef.current);
+        persistTimerRef.current = null;
+      }
+      persistNow(flowRef.current);
+      if (hasPendingFlow(flowRef.current)) {
+        // Push local score updates into live DB when user leaves/backs out of scoring page
+        flushStoredFlow(matchId);
       }
       resolveWaiters({ ok: false, error: 'Cancelled' });
     };
-  }, [matchId]);
+  }, [matchId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const saveFlow = (nextFlow) => {
     flowRef.current = nextFlow;
@@ -274,7 +395,7 @@ export function useBallQueue({
           continue;
         }
 
-        if (err.status >= 400 && err.status < 500) {
+        if (err.status >= 400 && err.status < 500 && err.status !== 409) {
           if (setActError) setActError(`Scoring error: ${err.message}`);
           setSyncStatus('error');
           if (!snap.inn2Started && batch.length > 0) {
@@ -351,15 +472,19 @@ export function useBallQueue({
       persistTimerRef.current = null;
       persistNow(flowRef.current);
     }
-    const snap = flowRef.current;
+    if (inFlightFlushes.has(matchId)) {
+      await inFlightFlushes.get(matchId);
+    }
+    const snap = readStoredFlow(matchId);
+    flowRef.current = snap;
     setSyncStatus('syncing');
     try {
       const res = await api(`/matches/${matchId}/complete-local`, {
         method: 'POST',
         body: {
-          inn1Balls: (snap.inn1Balls || []).map((b) => b.candidate),
+          inn1Balls: (snap.inn1Balls || []).map((b) => b.candidate || b),
           startSecondInnings: Boolean(snap.inn2Started),
-          inn2Balls: (snap.inn2Balls || []).map((b) => b.candidate),
+          inn2Balls: (snap.inn2Balls || []).map((b) => b.candidate || b),
           finish: true,
           force: force || undefined,
           tieBreakWinner,
@@ -368,7 +493,10 @@ export function useBallQueue({
       serverViewRef.current = res;
       optimisticViewRef.current = res;
       saveFlow({ ...EMPTY_FLOW });
-      invalidateCache(['/matches', '/dashboard']);
+      if (res?.match?.id) {
+        seedCache(`/matches/${matchId}`, res);
+      }
+      invalidateCache(['/matches', '/stats', '/tournaments', '/teams']);
       setData(res);
       setSyncStatus('synced');
       if (setActError) setActError('');

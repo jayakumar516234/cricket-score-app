@@ -16,7 +16,8 @@ import { requireAuth } from '../middleware/auth.js';
 import { HttpError, parse, wrap, escapeRegex, pageParams } from '../utils/http.js';
 import { audit } from '../utils/audit.js';
 import { config } from '../config.js';
-import { canManageTeam, canCreateTeams, isViewer, viewerMayViewTeam } from '../utils/permissions.js';
+import { canManageTeam, canDeleteTeam, canCreateTeams, isViewer, viewerMayViewTeam } from '../utils/permissions.js';
+import { getFeatureFlags } from '../models/AppConfig.js';
 import { signupFields, assertUnique } from './auth.js';
 import { provisionMissingDefaultTeamsForAllUsers } from '../utils/defaultTeam.js';
 
@@ -215,9 +216,10 @@ router.get('/', wrap(async (req, res) => {
     filter = { $and: [filter, { ballType: req.query.ballType }] };
   }
 
-  const [teams, total] = await Promise.all([
+  const [teams, total, features] = await Promise.all([
     Team.find(filter).collation({ locale: 'en', strength: 2 }).sort({ name: 1 }).skip(skip).limit(limit),
     Team.countDocuments(filter),
+    getFeatureFlags(),
   ]);
   const counts = await Player.aggregate([{ $match: { team: { $in: teams.map((t) => t._id) } } }, { $group: { _id: '$team', n: { $sum: 1 } } }]);
   const countMap = Object.fromEntries(counts.map((c) => [String(c._id), c.n]));
@@ -287,11 +289,7 @@ router.get('/', wrap(async (req, res) => {
       isOpponent: Boolean(t.isOpponent),
       isConnectedOpponent: connectedTeamIds.has(String(t._id)) || (Boolean(t.isOpponent) && String(t.createdBy) === String(req.user._id)),
       isPendingOpponent: pendingOutgoingTeamIds.has(String(t._id)),
-      canDelete: Boolean(
-        req.user.role === 'superadmin' ||
-        req.user.role === 'admin' ||
-        ((t.isGuest || t.isOpponent) && canManageTeam(req.user, t))
-      ),
+      canDelete: canDeleteTeam(req.user, t, features),
     }, req.user)),
     total,
     page,
@@ -360,13 +358,19 @@ router.get('/:id', wrap(async (req, res) => {
   }
 
   await ensureTeamCode(team);
-  const players = await Player.find({ team: team._id }).sort({ createdAt: 1, _id: 1 });
-  const done = await Match.find({ status: 'completed', $or: [{ homeTeam: team._id }, { awayTeam: team._id }] }).select('result');
+  const [players, done, features] = await Promise.all([
+    Player.find({ team: team._id }).sort({ createdAt: 1, _id: 1 }),
+    Match.find({ status: 'completed', $or: [{ homeTeam: team._id }, { awayTeam: team._id }] }).select('result'),
+    getFeatureFlags(),
+  ]);
   const won = done.filter((m) => m.result?.winner && String(m.result.winner) === String(team._id)).length;
   const tied = done.filter((m) => !m.result?.winner).length;
   const record = { played: done.length, won, lost: done.length - won - tied, tied };
   res.json({
-    team: teamOut(team, { canManage: canManageTeam(req.user, team) }, req.user),
+    team: teamOut(team, {
+      canManage: canManageTeam(req.user, team),
+      canDelete: canDeleteTeam(req.user, team, features),
+    }, req.user),
     players: players.map(playerOut),
     record,
   });
@@ -1052,15 +1056,17 @@ router.get('/:id/player-stats', wrap(async (req, res) => {
 
 router.delete('/:id', wrap(async (req, res) => {
   if (!mongoose.Types.ObjectId.isValid(req.params.id)) throw new HttpError(404, 'Team not found');
-  const team = await Team.findById(req.params.id);
+  const [team, features] = await Promise.all([
+    Team.findById(req.params.id),
+    getFeatureFlags(),
+  ]);
   if (!team) throw new HttpError(404, 'Team not found');
   if (!canManageTeam(req.user, team)) throw new HttpError(403, 'You can only delete your own teams');
-
-  // Protect primary (non-guest) team from deletion for regular team users
-  const isGuestTeam = Boolean(team.isGuest || team.isOpponent);
-  if (!isGuestTeam && req.user.role !== 'superadmin' && req.user.role !== 'admin') {
-    throw new HttpError(400, 'Your primary team cannot be deleted. You can only edit team details or manage players.');
+  if (!canDeleteTeam(req.user, team, features)) {
+    throw new HttpError(403, 'Team delete permission is disabled by administrator');
   }
+
+  const isGuestTeam = Boolean(team.isGuest || team.isOpponent);
 
   // When a guest team is deleted, past matches are preserved ("Guest team delete panna, match lam delete agakudathu").
   // When a user deletes their primary team, matches played by that primary team are cascade deleted.

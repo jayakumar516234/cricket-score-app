@@ -15,12 +15,12 @@ import {
   Medal,
   MessageSquare,
   Bell,
-  WifiOff,
   Eye,
   Crown,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useFetch } from '../useFetch.js';
+import { flushAllLocalMatchFlows } from '../useBallQueue.js';
 import { useMenuConfig } from '../context/MenuConfigContext.jsx';
 import { CricketBallIcon } from './ui.jsx';
 import { AdBanner } from './AdBanner.jsx';
@@ -103,12 +103,15 @@ export default function Layout() {
     return isVisible(key);
   });
 
-  const doLogout = () => {
+  const doLogout = async () => {
     if (isImpersonating && exitImpersonation()) {
       setOpen(false);
       navigate('/users');
       return;
     }
+    try {
+      await flushAllLocalMatchFlows({ timeoutMs: 3500 });
+    } catch {}
     logout();
     navigate('/login');
   };
@@ -345,9 +348,8 @@ export default function Layout() {
         )}
 
         {!isOnline && offlineModeEnabled && (
-          <div className="bg-amber-500 text-navy-950 font-bold text-xs px-3 py-1.5 flex items-center justify-center gap-2 shadow-inner border-b border-amber-600/30">
-            <WifiOff className="h-3.5 w-3.5 text-navy-950 shrink-0" />
-            <span>Offline Mode Active — Cached data & local match scoring enabled</span>
+          <div className="bg-amber-500 text-navy-950 font-bold text-xs px-3 py-1 flex items-center justify-center shadow-inner border-b border-amber-600/30">
+            <span>Offline</span>
           </div>
         )}
 

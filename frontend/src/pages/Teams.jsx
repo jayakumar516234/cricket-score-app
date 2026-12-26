@@ -3,7 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Pencil, Plus, Search, Shield, Trash2, Handshake, Copy, Check, Clock,
   Trophy, X, Loader2, Share2, Users, ExternalLink, ArrowRight, UserCheck,
-  Smartphone, WifiOff, Globe, Radio
+  Smartphone, Radio
 } from 'lucide-react';
 import { api, qs } from '../api.js';
 import { useAuth } from '../context/AuthContext.jsx';
@@ -328,14 +328,9 @@ export default function Teams() {
     <div className="space-y-3.5">
       {/* ─── Header bar ─── */}
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h1 className="text-base sm:text-lg font-black text-slate-900 leading-tight tracking-tight flex items-center gap-1.5">
-            <span>Teams & Opponents</span>
-          </h1>
-          <p className="text-[10px] sm:text-[11px] text-slate-500">
-            Manage your squad, connect with rival teams and schedule matches
-          </p>
-        </div>
+        <h1 className="text-base sm:text-lg font-black text-slate-900 leading-tight tracking-tight">
+          Teams
+        </h1>
         <div className="flex flex-wrap items-center gap-1.5">
           {data?.myTeam && (
             <>
@@ -411,29 +406,24 @@ export default function Teams() {
 
       {/* ─── Local / Offline Teams Section (Only visible when Super Admin turns ON Offline Mode) ─── */}
       {showOfflineFeature && (
-        <div className="rounded-2xl border border-purple-200/90 bg-gradient-to-br from-purple-50/70 via-slate-50 to-white p-3.5 shadow-xs space-y-2.5">
+        <div className="rounded-2xl border border-purple-200/90 bg-gradient-to-br from-purple-50/70 via-slate-50 to-white p-3 shadow-xs space-y-2">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-purple-100 text-purple-700">
-                <Smartphone className="h-4 w-4" />
+              <div className="flex h-6 w-6 items-center justify-center rounded-lg bg-purple-100 text-purple-700">
+                <Smartphone className="h-3.5 w-3.5" />
               </div>
-              <div>
-                <h2 className="text-xs sm:text-sm font-black text-slate-900 leading-tight flex items-center gap-1.5">
-                  <span>Local / Offline Teams</span>
-                  <span className="badge bg-purple-200/80 text-purple-900 text-[9px] font-bold py-0.5 px-1.5 rounded-full">
-                    {localTeams.length}
-                  </span>
-                </h2>
-                <p className="text-[10px] text-slate-500">
-                  Teams saved locally on this device
-                </p>
-              </div>
+              <h2 className="text-xs sm:text-sm font-black text-slate-900 leading-tight flex items-center gap-1.5">
+                <span>Saved Squads</span>
+                <span className="badge bg-purple-200/80 text-purple-900 text-[9px] font-bold py-0.5 px-1.5 rounded-full">
+                  {localTeams.length}
+                </span>
+              </h2>
             </div>
             <Link
               to="/teams/new"
               className="btn btn-primary bg-purple-600 hover:bg-purple-700 text-white text-[11px] !py-1 !px-2.5 shadow-xs font-bold flex items-center gap-1"
             >
-              <Plus className="h-3 w-3" /> New Local Squad
+              <Plus className="h-3 w-3" /> New Squad
             </Link>
           </div>
 
@@ -486,14 +476,16 @@ export default function Teams() {
                     >
                       <Pencil className="h-3 w-3" />
                     </Link>
-                    <button
-                      type="button"
-                      onClick={(e) => handleDeleteLocalTeam(e, lt)}
-                      className="btn btn-ghost !p-1 text-red-500 hover:bg-red-50 rounded-lg"
-                      title="Delete"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
+                    {(isAdmin || features?.allowUserDeleteTeams) && (
+                      <button
+                        type="button"
+                        onClick={(e) => handleDeleteLocalTeam(e, lt)}
+                        className="btn btn-ghost !p-1 text-red-500 hover:bg-red-50 rounded-lg"
+                        title="Delete"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    )}
                   </div>
                 </div>
               ))}
@@ -503,24 +495,7 @@ export default function Teams() {
       )}
 
       {/* ─── Teams List Section ─── */}
-      <div className={`space-y-2.5 ${showOfflineFeature ? 'pt-2 border-t border-slate-200' : ''}`}>
-        {showOfflineFeature && (
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-sky-100 text-sky-700">
-                <Globe className="h-4 w-4" />
-              </div>
-              <div>
-                <h2 className="text-xs sm:text-sm font-black text-slate-900 leading-tight">
-                  Registered Teams
-                </h2>
-                <p className="text-[10px] text-slate-500">
-                  Clubs and registered squads
-                </p>
-              </div>
-            </div>
-          </div>
-        )}
+      <div className={`space-y-2 ${showOfflineFeature ? 'pt-1' : ''}`}>
 
         {/* ─── Search Bar (Directly below Add Opponent / Edit Squad) ─── */}
         <div className="relative">
@@ -536,16 +511,12 @@ export default function Teams() {
 
         {/* ─── Teams List (Logged-in User's Team First in Green, Opponents below) ─── */}
         {error || (!navigator.onLine && (!data || (data?.items || []).length === 0)) ? (
-          <div className="rounded-2xl border border-dashed border-slate-300 bg-slate-50/90 p-5 text-center">
-            <WifiOff className="h-6 w-6 text-slate-400 mx-auto mb-1.5" />
+          <div className="rounded-2xl border border-dashed border-slate-300 bg-slate-50/90 p-4 text-center">
             <div className="font-bold text-slate-700 text-xs sm:text-sm">
-              Connect to Network to View Online Cloud Teams
+              Offline · Unable to load teams
             </div>
-            <p className="text-[10px] sm:text-xs text-slate-500 mt-1 max-w-sm mx-auto">
-              சர்வர் டீம்களைக் காணவும் ஆன்லைனில் விளையாடவும் இணைய இணைப்பு தேவை. உங்கள் லோக்கல் டீம்களுடன் ஆஃப்லைனிலேயே எப்போது வேண்டுமானாலும் மேட்ச் விளையாடலாம்!
-            </p>
-            <button type="button" onClick={reload} className="btn btn-outline text-xs !py-1 !px-3 mt-3">
-              Try Reconnecting
+            <button type="button" onClick={reload} className="btn btn-outline text-xs !py-1 !px-3 mt-2.5">
+              Retry
             </button>
           </div>
         ) : loading && !data ? (
@@ -577,10 +548,10 @@ export default function Teams() {
               return (
                 <li
                   key={t.id}
-                  className={`card p-3 space-y-2 sm:space-y-0 sm:flex sm:items-center sm:justify-between sm:gap-3 transition ${cardStyle}`}
+                  className={`card p-2.5 space-y-2 sm:space-y-0 sm:flex sm:items-center sm:justify-between sm:gap-2.5 transition ${cardStyle}`}
                 >
                   <Link to={`/teams/${t.id}`} className="flex flex-1 items-center gap-2.5 min-w-0">
-                    <TeamLogo team={t} size={40} />
+                    <TeamLogo team={t} size={36} />
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center gap-1.5 flex-wrap">
                         <span className={`text-sm truncate ${t.isOwn ? 'font-black text-emerald-950' : t.isConnectedOpponent ? 'font-extrabold text-blue-950' : 'font-bold text-slate-900'}`}>
@@ -595,25 +566,13 @@ export default function Teams() {
 
                         {(t.isGuest || t.isOpponent) && !t.isOwn && (
                           <span className="badge bg-amber-500/15 text-amber-800 border border-amber-300 text-[9px] font-bold uppercase tracking-wider py-0.2 px-1.5 rounded shadow-2xs flex items-center gap-1">
-                            <Users className="h-2.5 w-2.5 text-amber-600" /> Guest Team
+                            <Users className="h-2.5 w-2.5 text-amber-600" /> Guest
                           </span>
                         )}
 
                         {t.isConnectedOpponent && (
                           <span className="badge bg-blue-600 text-white text-[9px] font-bold uppercase tracking-wider py-0.2 px-1.5 rounded shadow-2xs flex items-center gap-0.5">
                             <Handshake className="h-2.5 w-2.5" /> Opponent
-                          </span>
-                        )}
-
-                        {!t.isOwn && !t.isConnectedOpponent && !t.isGuest && !t.isOpponent && (
-                          <span className="badge bg-slate-100 text-slate-600 text-[9px] font-medium border border-slate-200">
-                            Club
-                          </span>
-                        )}
-
-                        {t.allowOnlineScoring && (
-                          <span className="badge bg-emerald-50 text-emerald-700 border border-emerald-300 text-[9px] font-bold py-0.2 px-1.5 rounded flex items-center gap-0.5">
-                            <Globe className="h-2.5 w-2.5" /> Online Live
                           </span>
                         )}
                       </div>
@@ -702,8 +661,7 @@ export default function Teams() {
                           >
                             <Pencil className="h-3 w-3 mr-1" /> Edit
                           </button>
-                          {/* Super Admin or Admin can delete any team. Regular users can only delete guest/opponent teams (canManage=true but isOwn=false). */}
-                          {(isSuper || isAdmin || (t.canManage && !t.isOwn)) && (
+                          {(t.canDelete ?? (isSuper || isAdmin || (features?.allowUserDeleteTeams && (t.isOwn || t.canManage)))) && (
                             <button
                               className="btn btn-ghost !p-1.5 text-red-600 hover:bg-red-50 rounded-lg transition"
                               onClick={() => setDel(t)}

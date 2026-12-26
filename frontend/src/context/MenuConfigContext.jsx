@@ -26,6 +26,9 @@ export function MenuConfigProvider({ children }) {
       liveBallSyncInterval: 1,
       tournamentsEnabled: true,
       tournamentFormats: { knockout: true, league: true, flexible: true },
+      allowUserDeleteTeams: false,
+      allowUserDeleteMatches: false,
+      allowUserDeleteTournaments: false,
     };
     try {
       const raw = localStorage.getItem('cricket_c_/config/features/public');

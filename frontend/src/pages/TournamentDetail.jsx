@@ -175,6 +175,8 @@ export default function TournamentDetail() {
   const [actionLoading, setActionLoading] = useState(false);
   const [actionError, setActionError] = useState('');
   const [actionSuccess, setActionSuccess] = useState('');
+  const [delOpen, setDelOpen] = useState(false);
+  const [delBusy, setDelBusy] = useState(false);
 
   const { data, loading, error, reload } = useFetch(`/tournaments/${id}`);
 
@@ -204,6 +206,24 @@ export default function TournamentDetail() {
     isAdmin ||
     (user && tournament.organizer?.id && String(user.id) === String(tournament.organizer.id))
   );
+  const canDeleteThis = Boolean(
+    data?.canDelete ||
+    isSuper ||
+    isAdmin ||
+    (isOrganizer && features?.allowUserDeleteTournaments)
+  );
+  const handleDeleteTournament = async () => {
+    setDelBusy(true);
+    setActionError('');
+    try {
+      await api.delete(`/tournaments/${id}`);
+      nav('/tournaments', { replace: true });
+    } catch (err) {
+      setActionError(err.message || 'Failed to delete tournament');
+      setDelBusy(false);
+      setDelOpen(false);
+    }
+  };
   const teams = tournament.teams || [];
   const byes = tournament.byes || [];
   const grounds = tournament.grounds || ['Ground 1'];
@@ -841,6 +861,17 @@ export default function TournamentDetail() {
                   <Pencil className="h-3.5 w-3.5" />
                   <span>Edit Tournament</span>
                 </button>
+                {canDeleteThis && (
+                  <button
+                    type="button"
+                    onClick={() => setDelOpen(true)}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-red-600/80 hover:bg-red-600 border border-white/30 px-2.5 py-1.5 text-xs font-black text-white shadow-sm transition"
+                    title="Delete tournament"
+                    aria-label="Delete tournament"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                )}
               </div>
             )}
           </div>
@@ -2650,6 +2681,17 @@ export default function TournamentDetail() {
           </div>
         </form>
       </Modal>
+
+      <ConfirmDialog
+        open={delOpen}
+        onClose={() => !delBusy && setDelOpen(false)}
+        onConfirm={handleDeleteTournament}
+        busy={delBusy}
+        danger
+        title={`Delete ${tournament.name}?`}
+        message="This permanently removes the tournament and its tournament matches. Registered club teams stay intact."
+        confirmText="Delete Tournament"
+      />
     </div>
   );
 }

@@ -200,3 +200,60 @@ test('liveBallSyncInterval defaults to 1 and clamps cleanly between 1 and 6', ()
   assert.equal(normalizeBallSyncInterval(3.4), 3);
   assert.equal(normalizeBallSyncInterval(10), 6);
 });
+
+test('delete permission helpers gate team user deletes while superadmin/admin stay allowed', async () => {
+  const {
+    canDeleteTeam,
+    canDeleteMatch,
+    canDeleteTournament,
+  } = await import('../src/utils/permissions.js');
+
+  const flagsOff = {
+    allowUserDeleteTeams: false,
+    allowUserDeleteMatches: false,
+    allowUserDeleteTournaments: false,
+  };
+  const flagsOn = {
+    allowUserDeleteTeams: true,
+    allowUserDeleteMatches: true,
+    allowUserDeleteTournaments: true,
+  };
+
+  const superUser = { _id: 'sa1', role: 'superadmin' };
+  const adminUser = { _id: 'ad1', role: 'admin' };
+  const teamOwner = { _id: 'u1', role: 'user' };
+  const otherUser = { _id: 'u2', role: 'user' };
+  const viewerUser = { _id: 'v1', role: 'viewer' };
+
+  const team = { _id: 't1', createdBy: 'u1', isGuest: false };
+  const match = { _id: 'm1', createdBy: 'u1', status: 'scheduled' };
+  const homeTeam = { _id: 't1', createdBy: 'u1' };
+  const awayTeam = { _id: 't2', createdBy: 'u2' };
+  const tournament = { _id: 'tr1', organizer: 'u1' };
+
+  // Defaults OFF: superadmin/admin can delete, team user & viewer cannot
+  assert.equal(canDeleteTeam(superUser, team, flagsOff), true);
+  assert.equal(canDeleteTeam(adminUser, team, flagsOff), true);
+  assert.equal(canDeleteTeam(teamOwner, team, flagsOff), false);
+  assert.equal(canDeleteTeam(viewerUser, team, flagsOff), false);
+
+  assert.equal(canDeleteMatch(superUser, match, homeTeam, awayTeam, null, flagsOff), true);
+  assert.equal(canDeleteMatch(adminUser, match, homeTeam, awayTeam, null, flagsOff), true);
+  assert.equal(canDeleteMatch(teamOwner, match, homeTeam, awayTeam, null, flagsOff), false);
+
+  assert.equal(canDeleteTournament(superUser, tournament, flagsOff), true);
+  assert.equal(canDeleteTournament(adminUser, tournament, flagsOff), true);
+  assert.equal(canDeleteTournament(teamOwner, tournament, flagsOff), false);
+
+  // Flags ON: managers can delete their own items, unrelated users & viewers still blocked
+  assert.equal(canDeleteTeam(teamOwner, team, flagsOn), true);
+  assert.equal(canDeleteTeam(otherUser, team, flagsOn), false);
+  assert.equal(canDeleteTeam(viewerUser, team, flagsOn), false);
+
+  assert.equal(canDeleteMatch(teamOwner, match, homeTeam, awayTeam, null, flagsOn), true);
+  assert.equal(canDeleteMatch(viewerUser, match, homeTeam, awayTeam, null, flagsOn), false);
+
+  assert.equal(canDeleteTournament(teamOwner, tournament, flagsOn), true);
+  assert.equal(canDeleteTournament(otherUser, tournament, flagsOn), false);
+  assert.equal(canDeleteTournament(viewerUser, tournament, flagsOn), false);
+});

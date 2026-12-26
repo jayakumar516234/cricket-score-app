@@ -8,11 +8,13 @@ import { Match } from '../models/Match.js';
 import { Team, generateTeamCode } from '../models/Team.js';
 import { User } from '../models/User.js';
 import { Innings } from '../models/Innings.js';
+import { Delivery } from '../models/Delivery.js';
+import { Scorecard } from '../models/Scorecard.js';
 import { Player, PLAYER_ROLES } from '../models/Player.js';
 import { requireAuth, optionalAuth, publicUser, signToken, resolveUserSubscription } from '../middleware/auth.js';
 import { getFeatureFlags, resolveUserTournamentFormats } from '../models/AppConfig.js';
 import { HttpError, wrap, parse, sid, escapeRegex } from '../utils/http.js';
-import { canManageMatch } from '../utils/permissions.js';
+import { canManageMatch, canDeleteTournament } from '../utils/permissions.js';
 import { computePointsTable } from '../utils/standings.js';
 import { syncActiveMatchesPlayerNames } from './teams.js';
 import { getMonthlyUsage } from './subscriptions.js';
@@ -260,6 +262,7 @@ router.get('/', optionalAuth, wrap(async (req, res) => {
       winningTeamName: t.winningTeamName || t.teams.find((tm) => tm.status === 'winner')?.name || '',
       organizerName: t.organizer?.name || 'Tournament Admin',
       isOrganizer: Boolean(req.user && String(t.organizer?._id || t.organizer) === String(req.user._id)),
+      canDelete: req.user ? canDeleteTournament(req.user, t, features) : false,
       createdAt: t.createdAt,
     })),
     myInvitations,
@@ -709,6 +712,7 @@ router.get('/:id', optionalAuth, wrap(async (req, res) => {
     upcomingMatches,
     completedMatches,
     isOrganizer,
+    canDelete: req.user ? canDeleteTournament(req.user, tournament, features) : false,
     allowedTournamentFormats,
     myTeamsInTournament,
     myOwnTeams, // Organizer's own teams not yet in tournament (for quick-add)
@@ -1414,6 +1418,48 @@ router.put('/:id/points-adjustment', requireAuth, wrap(async (req, res) => {
   };
   await tournament.save();
   res.json({ message: 'Points adjustment saved', pointsConfig: tournament.pointsConfig });
+}));
+
+// ========================
+// 14. Delete Tournament
+// ========================
+router.delete('/:id', requireAuth, wrap(async (req, res) => {
+  assertValidOid(req.params.id, 'Tournament not found');
+  const [tournament, features] = await Promise.all([
+    Tournament.findById(req.params.id),
+    getFeatureFlags(),
+  ]);
+  if (!tournament) throw new HttpError(404, 'Tournament not found');
+  if (!canManageTournament(req.user, tournament)) throw new HttpError(403, 'Only organizer can delete tournament');
+  if (!canDeleteTournament(req.user, tournament, features)) {
+    throw new HttpError(403, 'Tournament delete permission is disabled by administrator');
+  }
+
+  const trnMatches = await Match.find({ tournament: tournament._id }).select('_id').lean();
+  const matchIds = trnMatches.map((m) => m._id);
+  const guestTeams = await Team.find({ tournamentId: tournament._id, isGuest: true }).select('_id').lean();
+  const guestTeamIds = guestTeams.map((t) => t._id);
+
+  await Promise.all([
+    matchIds.length
+      ? Promise.all([
+          Delivery.deleteMany({ match: { $in: matchIds } }),
+          Innings.deleteMany({ match: { $in: matchIds } }),
+          Scorecard.deleteMany({ match: { $in: matchIds } }),
+          Match.deleteMany({ _id: { $in: matchIds } }),
+        ])
+      : Promise.resolve(),
+    guestTeamIds.length
+      ? Promise.all([
+          Player.deleteMany({ team: { $in: guestTeamIds } }),
+          Team.deleteMany({ _id: { $in: guestTeamIds } }),
+        ])
+      : Promise.resolve(),
+    User.deleteMany({ tournamentId: tournament._id, role: 'scorer' }),
+    tournament.deleteOne(),
+  ]);
+
+  res.json({ ok: true, message: 'Tournament deleted successfully' });
 }));
 
 export default router;

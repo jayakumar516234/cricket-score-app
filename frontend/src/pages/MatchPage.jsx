@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, Crosshair, Loader2, Play, Trophy, Undo2, Crown, UserPlus, X, Volume2, VolumeX, Download, Image as ImageIcon, QrCode, Sparkles, FileText, Share2, Check, Copy, Clock } from 'lucide-react';
 import { api } from '../api.js';
-import { useFetch } from '../useFetch.js';
+import { useFetch, invalidateCache, seedCache } from '../useFetch.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useMenuConfig } from '../context/MenuConfigContext.jsx';
 import { ConfirmDialog, ErrorBox, Modal, Spinner, SkeletonScorecard, SkeletonList, StatusBadge, TeamLogo, DropdownSelect, fmtDate } from '../components/ui.jsx';
@@ -21,13 +21,13 @@ import {
   getOfflineMatchView,
   recordOfflineBall,
   undoOfflineBall,
+  startOfflineSecondInnings,
   finishOfflineMatch,
   deleteOfflineMatch,
   saveOfflineMatch,
   updateOfflineMatchPlayer,
   addOfflineMatchPlayer,
 } from '../utils/offlineStorage.js';
-import { WifiOff } from 'lucide-react';
 
 const WICKET_LABELS = { bowled: 'Bowled', caught: 'Caught', lbw: 'LBW', runout: 'Run out', stumped: 'Stumped', hitwicket: 'Hit wicket', retiredout: 'Retired out' };
 const ALLOWED = {
@@ -63,7 +63,7 @@ function MatchLiveShareBar({ view, id, onOpenQr }) {
         </svg>
       </button>
 
-      {!view?.isOffline ? (
+      {!view?.isOffline && (
         <button
           type="button"
           onClick={onOpenQr}
@@ -73,11 +73,6 @@ function MatchLiveShareBar({ view, id, onOpenQr }) {
         >
           <QrCode className="h-5 w-5" aria-hidden="true" />
         </button>
-      ) : (
-        <span className="inline-flex h-11 items-center gap-1.5 rounded-xl bg-amber-500/10 border border-amber-500/25 px-3 text-xs text-amber-900 font-bold">
-          <WifiOff className="h-4 w-4 text-amber-600 shrink-0" />
-          <span>Offline Local</span>
-        </span>
       )}
     </section>
   );
@@ -107,6 +102,11 @@ export default function MatchPage() {
 
   const isOffline = Boolean(id?.startsWith('offline_'));
   const [offlineView, setOfflineView] = useState(() => (isOffline ? getOfflineMatchView(id) : null));
+  useEffect(() => {
+    if (isOffline) {
+      setOfflineView(getOfflineMatchView(id));
+    }
+  }, [isOffline, id]);
   const [poll, setPoll] = useState(0);
   const { data: rawServerView, error, loading, reload } = useFetch(
     isOffline ? null : `/matches/${id}`,
@@ -635,19 +635,9 @@ function TargetView({ view, act, busy, id, queueProps }) {
   const [continuing, setContinuing] = useState(false);
   const [syncWaitMsg, setSyncWaitMsg] = useState('');
 
-  const queue = queueProps?.queue || [];
-  const syncStatus = queueProps?.syncStatus || 'synced';
-  const isSyncing = !view.isOffline && (syncStatus === 'syncing' || continuing);
-
   const handleStartSecondInnings = async () => {
     if (view.isOffline) {
-      await act(() => {
-        const m = getOfflineMatch(id);
-        if (!m) throw new Error('Offline match not found');
-        m.currentInnings = 2;
-        saveOfflineMatch(m);
-        return getOfflineMatchView(id);
-      });
+      await act(() => startOfflineSecondInnings(id));
       return;
     }
 
@@ -662,7 +652,7 @@ function TargetView({ view, act, busy, id, queueProps }) {
       if (queueProps?.flushQueue) {
         const synced = await queueProps.flushQueue();
         if (!synced?.ok) {
-          setSyncWaitMsg(synced?.error || 'Updating scores… Please wait a moment and try again.');
+          setSyncWaitMsg(synced?.error || 'Could not start 2nd innings. Please try again.');
           return;
         }
       }
@@ -685,14 +675,7 @@ function TargetView({ view, act, busy, id, queueProps }) {
         <p className="text-lg font-semibold text-slate-700">Runs</p>
         <p className="mt-3 text-slate-600"><span className="font-semibold">{chasing.name}</span> need {target} runs in {match.overs} overs</p>
 
-        {isSyncing && (
-          <div className="mt-3 flex items-center justify-center gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-900">
-            <span className="h-2 w-2 rounded-full bg-amber-600 animate-pulse shrink-0" />
-            <span>Updating scores… Please wait</span>
-          </div>
-        )}
-
-        {syncWaitMsg && !isSyncing && (
+        {syncWaitMsg && (
           <p className="mt-2 text-xs font-semibold text-amber-700">{syncWaitMsg}</p>
         )}
 
@@ -895,7 +878,7 @@ function LiveView({ view, act, busy, id, queueProps }) {
     const winnerToSend = isTied && tieDecision === 'super_over' ? tieWinner : undefined;
     const r = await act(async () => {
       if (view.isOffline) {
-        return finishOfflineMatch(id);
+        return finishOfflineMatch(id, { tieBreakWinner: winnerToSend });
       }
       if (queueProps && (queueProps.liveSyncEnabled === false || queueProps.hasLocalFlow) && queueProps.completeMatchLocally) {
         return queueProps.completeMatchLocally({ force: endForce || undefined, tieBreakWinner: winnerToSend });
@@ -903,12 +886,19 @@ function LiveView({ view, act, busy, id, queueProps }) {
       if (queueProps?.flushQueue) {
         const synced = await queueProps.flushQueue();
         if (!synced?.ok) {
-          throw new Error(synced?.error || 'Updating scores… Please wait a moment and try again.');
+          throw new Error(synced?.error || 'Could not finish match. Please try again.');
         }
       }
       return api(`/matches/${id}/finish`, { method: 'POST', body: { force: endForce || undefined, tieBreakWinner: winnerToSend } });
     });
-    if (r.ok) setEndOpen(false);
+    setEndOpen(false);
+    if (r.ok && !view.isOffline && r.res?.match?.id) {
+      seedCache(`/matches/${id}`, r.res);
+      invalidateCache(['/matches', '/stats', '/tournaments', '/teams']);
+    }
+    if (!r.ok && typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
   };
 
   const openPlayerEditor = (p, kind) => {
@@ -946,39 +936,14 @@ function LiveView({ view, act, busy, id, queueProps }) {
         <div className="flex items-center justify-between bg-navy-950 px-3 py-1.5 text-xs sm:text-sm">
           <span className="text-slate-300 font-medium truncate">Innings {inn.number} · {bowling.name} bowling</span>
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-            {syncStatus === 'syncing' && (
-              <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/20 px-2 py-0.5 text-[11px] text-amber-300">
-                <span className="h-1.5 w-1.5 rounded-full bg-amber-300 animate-pulse" /> Updating…
-              </span>
-            )}
-            {syncStatus === 'offline' && (
-              <span className="inline-flex items-center gap-1 rounded-full bg-rose-500/20 px-2 py-0.5 text-[11px] text-rose-300">
-                Offline ({queue.length})
-              </span>
-            )}
-            {syncStatus === 'error' && queue.length > 0 && (
+            {!view.isOffline && queueProps?.liveSyncEnabled && syncStatus === 'error' && queue.length > 0 && (
               <button
                 type="button"
                 onClick={() => queueProps?.flushQueue?.()}
                 className="inline-flex items-center gap-1 rounded-full bg-rose-500/25 hover:bg-rose-500/40 px-2 py-0.5 text-[11px] text-rose-200 cursor-pointer"
               >
-                Retry update
+                Retry
               </button>
-            )}
-            {syncStatus !== 'syncing' && syncStatus !== 'offline' && syncStatus !== 'error' && queue.length > 0 && !queueProps?.liveSyncEnabled && (
-              <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/20 px-2 py-0.5 text-[11px] text-amber-200">
-                Updates after match
-              </span>
-            )}
-            {syncStatus !== 'syncing' && syncStatus !== 'offline' && syncStatus !== 'error' && queue.length > 0 && queueProps?.liveSyncEnabled && (
-              <span className="inline-flex items-center gap-1 rounded-full bg-sky-500/20 px-2 py-0.5 text-[11px] text-sky-200">
-                Updating ({queue.length}/{queueProps?.syncInterval || 1})
-              </span>
-            )}
-            {syncStatus === 'synced' && queue.length === 0 && (
-              <span className="inline-flex items-center gap-1 text-[11px] text-emerald-400">
-                {view.isOffline || !queueProps?.liveSyncEnabled ? 'Updates after match' : '✓ Updated'}
-              </span>
             )}
             <button
               type="button"
@@ -990,8 +955,8 @@ function LiveView({ view, act, busy, id, queueProps }) {
               {soundOn ? <Volume2 className="h-3.5 w-3.5 sm:h-4 sm:w-4" /> : <VolumeX className="h-3.5 w-3.5 sm:h-4 sm:w-4" />}
             </button>
             {view.isOffline || !queueProps?.liveSyncEnabled ? (
-              <span className="badge bg-amber-500/25 text-amber-200 border border-amber-400/30 text-[10px] sm:text-xs py-0.5 px-2">
-                LOCAL
+              <span className="rounded-full bg-white/10 text-slate-200 border border-white/15 text-[10px] sm:text-xs font-semibold py-0.5 px-2">
+                Offline
               </span>
             ) : (
               <span className="badge bg-red-600 text-white text-[10px] sm:text-xs py-0.5 px-2">
@@ -1845,14 +1810,19 @@ function ResultView({ view }) {
 // ---------------------------------------------------------------- admin tools
 function ManagerTools({ view, act, busy, id, nav }) {
   const { match } = view;
+  const { isSuper, isAdmin } = useAuth();
+  const { features } = useMenuConfig() || {};
   const [dialog, setDialog] = useState(null);
   const [editOpen, setEditOpen] = useState(false);
   const [reason, setReason] = useState('');
+  const canDeleteThis = view.isOffline
+    ? Boolean(isSuper || isAdmin || features?.allowUserDeleteMatches)
+    : Boolean(view.canDelete);
   const items = [];
   if (match.status === 'scheduled' || match.status === 'pending') items.push(['edit', 'Edit match details']);
   if (match.status === 'scheduled' || match.status === 'live') items.push(['abandon', 'Abandon match']);
   if (match.status === 'completed') items.push(['reopen', 'Reopen to correct the score']);
-  items.push(['delete', 'Delete match']);
+  if (canDeleteThis) items.push(['delete', 'Delete match']);
 
   const handleAction = (k) => {
     if (k === 'edit') setEditOpen(true);
@@ -1893,6 +1863,8 @@ function ManagerTools({ view, act, busy, id, nav }) {
       if (r.ok) nav('/matches');
     }
   };
+
+  if (items.length === 0) return null;
 
   return (
     <section className="rounded-xl border border-slate-200 bg-white p-3">

@@ -15,7 +15,7 @@ import { requireAuth, requireRole, resolveUserSubscription } from '../middleware
 import { getMonthlyUsage } from './subscriptions.js';
 import { HttpError, parse, wrap, escapeRegex, pageParams } from '../utils/http.js';
 import { audit } from '../utils/audit.js';
-import { canManageTeam, canManageMatch, canCreateMatches, isViewer, viewerMayViewMatch, buildMatchListScope } from '../utils/permissions.js';
+import { canManageTeam, canManageMatch, canCreateMatches, canDeleteMatch, isViewer, viewerMayViewMatch, buildMatchListScope } from '../utils/permissions.js';
 import { computeInnings, computeResult, pickPlayerOfMatch, validateBall, EXTRAS, WICKET_TYPES } from '../engine/scoring.js';
 import { buildView, loadState, decorate, playerNames, resolveMatchXI } from '../services/matchService.js';
 import { MIN_SQUAD, MAX_SQUAD, XI_SIZE } from './teams.js';
@@ -257,7 +257,9 @@ router.get('/', wrap(async (req, res) => {
   const andConditions = [];
   const isAdmin = req.user.role === 'superadmin' || req.user.role === 'admin';
 
-  if (req.query.status === 'scheduled') {
+  if (req.query.status === 'tournament' || req.query.type === 'tournament') {
+    andConditions.push({ tournament: { $ne: null } });
+  } else if (req.query.status === 'scheduled') {
     andConditions.push({ status: { $in: ['scheduled', 'pending'] } });
   } else if (['pending', 'live', 'completed', 'abandoned', 'declined'].includes(req.query.status)) {
     andConditions.push({ status: req.query.status });
@@ -296,10 +298,11 @@ router.get('/', wrap(async (req, res) => {
   ]);
   const teamIds = [...new Set(matches.flatMap((m) => [sid(m.homeTeam), sid(m.awayTeam)]))];
   const trnIds = [...new Set(matches.map((m) => m.tournament).filter(Boolean).map(sid))];
-  const [teams, innings, trnDocs] = await Promise.all([
+  const [teams, innings, trnDocs, features] = await Promise.all([
     Team.find({ _id: { $in: teamIds } }).select('name logo createdBy'),
     Innings.find({ match: { $in: matches.map((m) => m._id) } }).sort({ number: 1 }),
     trnIds.length > 0 ? Tournament.find({ _id: { $in: trnIds } }).select('name code format organizer') : [],
+    getFeatureFlags(),
   ]);
   const tmDoc = Object.fromEntries(teams.map((t) => [sid(t._id), t]));
   const tm = Object.fromEntries(teams.map((t) => [sid(t._id), { id: sid(t._id), name: t.name, logo: t.logo }]));
@@ -337,6 +340,14 @@ router.get('/', wrap(async (req, res) => {
         tmDoc[sid(m.awayTeam)],
         m.tournament ? trnMap[sid(m.tournament)] : null
       ),
+      canDelete: canDeleteMatch(
+        req.user,
+        m,
+        tmDoc[sid(m.homeTeam)],
+        tmDoc[sid(m.awayTeam)],
+        m.tournament ? trnMap[sid(m.tournament)] : null,
+        features
+      ),
       canRespondApproval: Boolean(
         m.status === 'pending' &&
         req.user.role !== 'viewer' &&
@@ -352,7 +363,6 @@ router.get('/', wrap(async (req, res) => {
     pages: Math.ceil(total / limit) || 1,
     canCreate: canCreateMatches(req.user),
     matchLimitInfo: await (async () => {
-      const features = await getFeatureFlags();
       if (!features.subscriptionEnabled || isAdmin || isViewer(req.user)) {
         return { enabled: false, unlimited: true, used: 0, limit: null, reached: false };
       }
@@ -730,9 +740,19 @@ router.put('/:id', wrap(async (req, res) => {
 
 router.delete('/:id', wrap(async (req, res) => {
   const match = await getMatch(req.params.id);
-  await requireManage(req.user, match);
-  if (match.status === 'completed' && req.user.role !== 'superadmin') {
-    throw new HttpError(403, 'Completed matches cannot be deleted');
+  const [homeDoc, awayDoc, trnDoc, features] = await Promise.all([
+    Team.findById(match.homeTeam).select('createdBy').lean(),
+    Team.findById(match.awayTeam).select('createdBy').lean(),
+    match.tournament ? Tournament.findById(match.tournament).select('organizer').lean() : Promise.resolve(null),
+    getFeatureFlags(),
+  ]);
+  if (!canDeleteMatch(req.user, match, homeDoc, awayDoc, trnDoc, features)) {
+    throw new HttpError(
+      403,
+      match.status === 'completed' && req.user.role !== 'superadmin'
+        ? 'Completed matches can only be deleted by Super Admin'
+        : 'Match delete permission is disabled by administrator'
+    );
   }
   await Promise.all([
     Delivery.deleteMany({ match: match._id }),
@@ -1093,6 +1113,7 @@ router.post('/:id/finish', wrap(async (req, res) => {
   const match = await getMatch(req.params.id);
   await requireManage(req.user, match);
   const body = parse(finishSchema, req.body || {});
+  if (match.status === 'completed') return res.json(await buildView(match, req.user));
   if (match.status !== 'live' || match.currentInnings !== 2) throw new HttpError(409, 'The match can only be ended during the second innings');
   res.json(await finalizeMatch(match, req.user, body));
 }));

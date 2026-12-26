@@ -25,6 +25,7 @@ import { api } from '../api.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useMenuConfig } from '../context/MenuConfigContext.jsx';
 import { useFetch } from '../useFetch.js';
+import { flushAllLocalMatchFlows } from '../useBallQueue.js';
 import { Empty, ErrorBox, StatusBadge, TeamLogo } from '../components/ui.jsx';
 import { SubscriptionPlanCard } from '../components/SubscriptionPlanCard.jsx';
 import { MatchScoreLine } from './Matches.jsx';
@@ -148,6 +149,20 @@ function UserHomeView({ data, user, myTeam, t, isViewer, reload }) {
   const liveMatch = data.activeLiveMatch;
   const pendingMatchRequests = data.pendingMatchRequests || [];
   const liveOfflineMatch = getOfflineMatches().find((m) => m.status === 'live');
+  const activeOfflineAsMatch = liveOfflineMatch ? {
+    id: liveOfflineMatch.id,
+    name: liveOfflineMatch.name,
+    format: liveOfflineMatch.format,
+    overs: liveOfflineMatch.overs,
+    homeTeam: liveOfflineMatch.homeTeam,
+    awayTeam: liveOfflineMatch.awayTeam,
+    scores: (liveOfflineMatch.innings || []).map((inn) => ({
+      team: inn.battingTeam,
+      runs: inn.state?.runs ?? 0,
+      wickets: inn.state?.wickets ?? 0,
+      overs: inn.state?.overs ?? '0.0',
+    })),
+  } : null;
 
   const respondMatchRequest = async (matchId, status) => {
     setReqBusyId(matchId);
@@ -180,28 +195,23 @@ function UserHomeView({ data, user, myTeam, t, isViewer, reload }) {
 
   return (
     <div className="space-y-3.5 sm:space-y-4">
-      {/* 📱 Saved Local Offline Match Resume Banner (survives logout/login) */}
-      {liveOfflineMatch && (
-        <section className="rounded-2xl border-2 border-amber-400 bg-amber-50 p-3 shadow-xs flex items-center justify-between gap-3">
-          <div className="min-w-0">
-            <div className="flex items-center gap-1.5">
-              <span className="badge bg-amber-500 text-white text-[9.5px] font-black uppercase px-1.5 py-0.5">Saved Local Match</span>
-              <span className="text-xs font-black text-slate-900 truncate">{liveOfflineMatch.name}</span>
+      {/* 🏏 Clean Active In-Progress Match Resume Card */}
+      {activeOfflineAsMatch && (
+        <Link
+          to={`/matches/${activeOfflineAsMatch.id}`}
+          className="block rounded-2xl border border-slate-200/90 bg-white hover:border-emerald-400 p-3 shadow-xs transition"
+        >
+          <div className="flex items-center justify-between gap-2 mb-1">
+            <div className="min-w-0">
+              <span className="text-xs sm:text-sm font-black text-slate-900 truncate block">{activeOfflineAsMatch.name}</span>
+              <span className="text-[10px] text-slate-500">{activeOfflineAsMatch.format} · {activeOfflineAsMatch.overs} overs</span>
             </div>
-            <p className="text-[11px] text-amber-900 mt-0.5 truncate">
-              {(() => {
-                const inn = liveOfflineMatch.innings?.[(liveOfflineMatch.currentInnings || 1) - 1]?.state;
-                return inn ? `${inn.runs}/${inn.wickets} (${inn.overs}/${liveOfflineMatch.overs} ov)` : `${liveOfflineMatch.overs} overs match`;
-              })()}
-            </p>
+            <span className="btn btn-green text-xs !py-1.5 !px-3 font-bold shrink-0 rounded-xl">
+              Resume
+            </span>
           </div>
-          <Link
-            to={`/matches/${liveOfflineMatch.id}`}
-            className="btn btn-green bg-amber-500 hover:bg-amber-600 text-white font-black text-xs !py-2 !px-3.5 shrink-0 rounded-xl shadow-xs"
-          >
-            Resume Match
-          </Link>
-        </section>
+          <MatchScoreLine match={activeOfflineAsMatch} />
+        </Link>
       )}
 
       {/* 🔔 Incoming Match Requests Banner */}
@@ -399,33 +409,30 @@ function UserHomeView({ data, user, myTeam, t, isViewer, reload }) {
         <section className="grid grid-cols-2 gap-2 sm:gap-2.5 md:grid-cols-4" aria-label="Team stats">
           <Stat
             icon={Users}
-            label="Squad Strength"
+            label="Players"
             value={`${record.playerCount || 11}`}
-            sub="Active squad"
             tone="bg-purple-100 text-purple-700"
             borderTone="border-purple-200/60"
           />
           <Stat
             icon={Trophy}
-            label="Matches Played"
+            label="Played"
             value={record.played || 0}
-            sub="Total outings"
             tone="bg-blue-100 text-blue-700"
             borderTone="border-blue-200/60"
           />
           <Stat
             icon={CheckCircle2}
-            label="Victories"
+            label="Won"
             value={record.won || 0}
-            sub={`${record.lost || 0} Lost · ${record.tied || 0} Tied`}
+            sub={`${record.lost || 0}L · ${record.tied || 0}T`}
             tone="bg-emerald-100 text-emerald-700"
             borderTone="border-emerald-200/60"
           />
           <Stat
             icon={Flame}
-            label="Win Ratio"
+            label="Win %"
             value={`${record.winRate || 0}%`}
-            sub={record.played > 0 ? `${record.won}/${record.played} games` : 'No games yet'}
             tone="bg-amber-100 text-amber-700"
             borderTone="border-amber-200/60"
           />
@@ -468,7 +475,10 @@ function UserHomeView({ data, user, myTeam, t, isViewer, reload }) {
             {data.recentMatches.map((m) => {
               const isLive = m.status === 'live';
               const isCompleted = m.status === 'completed';
-              const borderAccent = isLive
+              const isTournament = Boolean(m.tournament);
+              const borderAccent = isTournament
+                ? 'border-2 border-indigo-300 bg-gradient-to-br from-indigo-50/40 via-white to-amber-50/20 hover:border-indigo-400 shadow-xs'
+                : isLive
                 ? 'border-2 border-amber-400/90 bg-gradient-to-r from-amber-50/50 via-white to-white shadow-xs'
                 : isCompleted
                 ? 'border border-slate-200/90 bg-white hover:border-emerald-300'
@@ -477,6 +487,19 @@ function UserHomeView({ data, user, myTeam, t, isViewer, reload }) {
               return (
                 <li key={m.id}>
                   <Link to={`/matches/${m.id}`} className={`card block p-3 transition shadow-2xs hover:shadow-xs rounded-xl ${borderAccent}`}>
+                    {isTournament && (
+                      <div className="mb-1.5 flex items-center gap-1.5 flex-wrap">
+                        <span className="inline-flex items-center gap-1 rounded-md bg-indigo-600 text-white px-2 py-0.5 text-[10px] font-black uppercase tracking-wide">
+                          🏆 Tournament
+                        </span>
+                        {m.tournamentName && (
+                          <span className="text-[11px] font-bold text-indigo-900 truncate max-w-[160px]">{m.tournamentName}</span>
+                        )}
+                        {m.tournamentRound && (
+                          <span className="rounded bg-indigo-100 text-indigo-800 px-1.5 py-0.2 text-[10px] font-bold">{m.tournamentRound}</span>
+                        )}
+                      </div>
+                    )}
                     <div className="flex items-center justify-between gap-2 mb-1">
                       <span className="text-xs sm:text-sm font-bold text-slate-900 truncate">{m.name}</span>
                       <StatusBadge status={m.status} />
@@ -577,15 +600,26 @@ function AdminDashboardView({ data, user, t, myTeam }) {
           ) : (
             <ul className="space-y-2">
               {data.recentMatches.map((m) => {
-                const borderAccent =
-                  m.status === 'live'
-                    ? 'border-2 border-amber-400 bg-gradient-to-r from-amber-50/40 to-white'
-                    : m.status === 'completed'
-                    ? 'border border-slate-200/90 bg-white hover:border-emerald-300'
-                    : 'border border-slate-200/90 bg-white hover:border-blue-300';
+                const isTournament = Boolean(m.tournament);
+                const borderAccent = isTournament
+                  ? 'border-2 border-indigo-300 bg-gradient-to-br from-indigo-50/40 via-white to-amber-50/20 hover:border-indigo-400'
+                  : m.status === 'live'
+                  ? 'border-2 border-amber-400 bg-gradient-to-r from-amber-50/40 to-white'
+                  : m.status === 'completed'
+                  ? 'border border-slate-200/90 bg-white hover:border-emerald-300'
+                  : 'border border-slate-200/90 bg-white hover:border-blue-300';
                 return (
                   <li key={m.id}>
                     <Link to={`/matches/${m.id}`} className={`card block p-3 transition shadow-2xs hover:shadow-xs rounded-xl ${borderAccent}`}>
+                      {isTournament && (
+                        <div className="mb-1 flex items-center gap-1.5 flex-wrap">
+                          <span className="inline-flex items-center gap-1 rounded-md bg-indigo-600 text-white px-2 py-0.5 text-[10px] font-black uppercase">
+                            🏆 Tournament
+                          </span>
+                          {m.tournamentName && <span className="text-[11px] font-bold text-indigo-900 truncate max-w-[160px]">{m.tournamentName}</span>}
+                          {m.tournamentRound && <span className="rounded bg-indigo-100 text-indigo-800 px-1.5 py-0.2 text-[10px] font-bold">{m.tournamentRound}</span>}
+                        </div>
+                      )}
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-xs sm:text-sm font-bold text-slate-900 truncate">{m.name}</span>
                         <StatusBadge status={m.status} />
@@ -655,6 +689,12 @@ export default function Dashboard() {
   const { features } = useMenuConfig() ?? {};
   const { t } = useTranslation();
   const { data, error, loading, reload } = useFetch('/stats', { poll: 15000 });
+
+  useEffect(() => {
+    flushAllLocalMatchFlows().then((r) => {
+      if (r?.ok) reload?.();
+    });
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const isAdmin = user?.role === 'superadmin' || user?.role === 'admin';
   const isViewer = user?.role === 'viewer';

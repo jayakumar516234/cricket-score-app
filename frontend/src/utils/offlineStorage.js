@@ -86,19 +86,28 @@ export function deleteOfflineMatch(matchId) {
   localStorage.setItem(MATCHES_KEY, JSON.stringify(list));
 }
 
-function computeResultLocal({ first, second, firstTeam, secondTeam, names = {} }) {
+function computeResultLocal({ first, second, firstTeam, secondTeam, names = {}, tieBreakWinner = null }) {
   const r1 = first.runs;
   const r2 = second.runs;
   const nm = (id) => names[id] || 'Team';
   if (r2 > r1) {
     const value = Math.max(1, second.maxWickets - second.wickets);
-    return { winner: secondTeam, tie: false, margin: { type: 'wickets', value }, summary: `${nm(secondTeam)} won by ${value} wicket${value === 1 ? '' : 's'}` };
+    return { winner: secondTeam, tie: false, byTieBreak: false, margin: { type: 'wickets', value }, summary: `${nm(secondTeam)} won by ${value} wicket${value === 1 ? '' : 's'}` };
   }
   if (r2 < r1) {
     const value = r1 - r2;
-    return { winner: firstTeam, tie: false, margin: { type: 'runs', value }, summary: `${nm(firstTeam)} won by ${value} run${value === 1 ? '' : 's'}` };
+    return { winner: firstTeam, tie: false, byTieBreak: false, margin: { type: 'runs', value }, summary: `${nm(firstTeam)} won by ${value} run${value === 1 ? '' : 's'}` };
   }
-  return { winner: null, tie: true, margin: { type: 'tie', value: 0 }, summary: 'Match tied / Drawn' };
+  if (tieBreakWinner && (tieBreakWinner === firstTeam || tieBreakWinner === secondTeam)) {
+    return {
+      winner: tieBreakWinner,
+      tie: true,
+      byTieBreak: true,
+      margin: { type: 'tiebreak', value: 0 },
+      summary: `Match tied · ${nm(tieBreakWinner)} won via Super Over`,
+    };
+  }
+  return { winner: null, tie: true, byTieBreak: false, margin: { type: 'tie', value: 0 }, summary: 'Match tied / Drawn' };
 }
 
 /**
@@ -232,12 +241,10 @@ export function recordOfflineBall(matchId, ballInput) {
   currentInn.deliveries = deliveries;
   currentInn.state = newState;
 
-  // Check 1st innings complete => start 2nd innings
+  // When 1st innings finishes, pause at TargetView (currentInnings = 1) just like online mode.
+  // When user clicks "Start 2nd Innings", 2nd innings opens cleanly.
   if (match.currentInnings === 1 && newState.completed) {
     const target = newState.runs + 1;
-    const inn2BattingXI = bowlingXI;
-    const inn2BowlingXI = battingXI;
-
     const inn2 = {
       number: 2,
       battingTeam: currentInn.bowlingTeam,
@@ -246,26 +253,35 @@ export function recordOfflineBall(matchId, ballInput) {
       target,
       state: computeDecoratedInnings([], {
         maxOvers: match.overs,
-        battingXI: inn2BattingXI,
-        bowlingXI: inn2BowlingXI,
+        battingXI: bowlingXI,
+        bowlingXI: battingXI,
         target,
       }, names),
     };
-    match.innings.push(inn2);
-    match.currentInnings = 2;
+    if (match.innings.length < 2) {
+      match.innings.push(inn2);
+    } else {
+      match.innings[1] = inn2;
+    }
   } else if (match.currentInnings === 2 && newState.completed) {
-    match.status = 'completed';
-    const teamNames = {
-      [match.homeTeam.id]: match.homeTeam.name,
-      [match.awayTeam.id]: match.awayTeam.name,
-    };
-    match.result = computeResultLocal({
-      first: match.innings[0].state,
-      second: match.innings[1].state,
-      firstTeam: match.innings[0].battingTeam,
-      secondTeam: match.innings[1].battingTeam,
-      names: teamNames,
-    });
+    const s1 = match.innings[0]?.state;
+    const isTiedScore = s1 && s1.runs === newState.runs;
+    // If tied, let the user pick Draw vs Super Over before completing the match.
+    if (!isTiedScore) {
+      match.status = 'completed';
+      match.completedAt = new Date().toISOString();
+      const teamNames = {
+        [match.homeTeam.id]: match.homeTeam.name,
+        [match.awayTeam.id]: match.awayTeam.name,
+      };
+      match.result = computeResultLocal({
+        first: s1,
+        second: match.innings[1].state,
+        firstTeam: match.innings[0].battingTeam,
+        secondTeam: match.innings[1].battingTeam,
+        names: teamNames,
+      });
+    }
   }
 
   saveOfflineMatch(match);
@@ -321,12 +337,49 @@ export function undoOfflineBall(matchId) {
 }
 
 /**
+ * Starts the 2nd innings of an offline match cleanly (safe even after undo).
+ */
+export function startOfflineSecondInnings(matchId) {
+  const match = getOfflineMatch(matchId);
+  if (!match) throw new Error('Offline match not found');
+  const inn1 = match.innings?.[0];
+  if (!inn1?.state?.completed) {
+    throw new Error('The first innings is not finished yet');
+  }
+  const names = {};
+  [...(match.xi?.home || []), ...(match.xi?.away || [])].forEach((p) => { names[p.id] = p.name; });
+  const isHomeBatting = inn1.bowlingTeam === match.homeTeam.id;
+  const battingXI = ((isHomeBatting ? match.xi?.home : match.xi?.away) || []).map((p) => p.id);
+  const bowlingXI = ((isHomeBatting ? match.xi?.away : match.xi?.home) || []).map((p) => p.id);
+  const target = inn1.state.runs + 1;
+  if (!match.innings[1]) {
+    match.innings.push({
+      number: 2,
+      battingTeam: inn1.bowlingTeam,
+      bowlingTeam: inn1.battingTeam,
+      deliveries: [],
+      target,
+      state: computeDecoratedInnings([], {
+        maxOvers: match.overs,
+        battingXI,
+        bowlingXI,
+        target,
+      }, names),
+    });
+  }
+  match.currentInnings = 2;
+  saveOfflineMatch(match);
+  return getOfflineMatchView(matchId);
+}
+
+/**
  * Finishes an offline match manually.
  */
-export function finishOfflineMatch(matchId) {
+export function finishOfflineMatch(matchId, { tieBreakWinner = null } = {}) {
   const match = getOfflineMatch(matchId);
-  if (!match) return;
+  if (!match) return null;
   match.status = 'completed';
+  match.completedAt = new Date().toISOString();
   if (match.innings.length >= 2) {
     const teamNames = {
       [match.homeTeam.id]: match.homeTeam.name,
@@ -338,6 +391,7 @@ export function finishOfflineMatch(matchId) {
       firstTeam: match.innings[0].battingTeam,
       secondTeam: match.innings[1].battingTeam,
       names: teamNames,
+      tieBreakWinner,
     });
   }
   saveOfflineMatch(match);

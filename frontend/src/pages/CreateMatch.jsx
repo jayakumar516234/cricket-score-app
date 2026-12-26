@@ -16,8 +16,6 @@ import {
   Calendar,
   RotateCw,
   Sparkles,
-  Wifi,
-  WifiOff,
   Radio,
 } from 'lucide-react';
 import { api } from '../api.js';
@@ -666,8 +664,7 @@ export default function CreateMatch() {
                     : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
                 }`}
               >
-                <Wifi className="h-3.5 w-3.5" />
-                <span>Online Live</span>
+                <span>Live</span>
               </button>
               <button
                 type="button"
@@ -681,8 +678,7 @@ export default function CreateMatch() {
                     : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
                 }`}
               >
-                <WifiOff className="h-3.5 w-3.5" />
-                <span>Offline Local Match</span>
+                <span>Offline</span>
               </button>
             </div>
           )}
@@ -1008,8 +1004,6 @@ export default function CreateMatch() {
             >
               {busy ? (
                 <Loader2 className="h-4.5 w-4.5 animate-spin" />
-              ) : f.mode === 'offline' ? (
-                <WifiOff className="h-4.5 w-4.5 text-white" />
               ) : (
                 <Zap className="h-4.5 w-4.5 text-yellow-300 drop-shadow animate-pulse" />
               )}
@@ -1017,7 +1011,7 @@ export default function CreateMatch() {
                 {busy
                   ? (requiresOpponentApproval ? 'Sending request…' : 'Launching match…')
                   : f.mode === 'offline'
-                  ? '⚡ START OFFLINE MATCH (SAVED LOCALLY)'
+                  ? '⚡ START OFFLINE MATCH'
                   : requiresOpponentApproval
                   ? '📩 SEND MATCH REQUEST'
                   : '⚡ START LIVE SCORING'}
