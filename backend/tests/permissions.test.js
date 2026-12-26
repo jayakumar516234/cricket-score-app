@@ -257,3 +257,22 @@ test('delete permission helpers gate team user deletes while superadmin/admin st
   assert.equal(canDeleteTournament(otherUser, tournament, flagsOn), false);
   assert.equal(canDeleteTournament(viewerUser, tournament, flagsOn), false);
 });
+
+test('Playing 11 defaults ON for Super Admin and Team Users and toggles cleanly', async () => {
+  const { resolveEffectiveFixedXI } = await import('../src/models/AppConfig.js');
+  assert.equal(DEFAULT_FEATURE_FLAGS.defaultPlayingXiMode, 'fixed');
+  assert.equal(DEFAULT_FEATURE_FLAGS.allowUserPlayingXiSetting, true);
+
+  const defaultTeamUser = { role: 'user', fixedXI: null, fixedXICustom: false };
+  const optedOutUser = { role: 'user', fixedXI: false, fixedXICustom: true, fixedXISetByAdmin: false };
+  const optedInUser = { role: 'user', fixedXI: true, fixedXICustom: true, fixedXISetByAdmin: false };
+
+  // App default ON (fixed): team user plays with Playing 11 selected unless they turn it OFF
+  assert.equal(resolveEffectiveFixedXI(defaultTeamUser, DEFAULT_FEATURE_FLAGS), true);
+  assert.equal(resolveEffectiveFixedXI(optedOutUser, DEFAULT_FEATURE_FLAGS), false);
+  assert.equal(resolveEffectiveFixedXI(optedInUser, DEFAULT_FEATURE_FLAGS), true);
+
+  // When Super Admin disables user Playing 11 toggle, everyone follows Super Admin global default
+  const lockedFeatures = { allowUserPlayingXiSetting: false, defaultPlayingXiMode: 'fixed' };
+  assert.equal(resolveEffectiveFixedXI(optedOutUser, lockedFeatures), true);
+});

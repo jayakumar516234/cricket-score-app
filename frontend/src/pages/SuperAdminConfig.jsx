@@ -84,8 +84,8 @@ export default function SuperAdminConfig() {
     allowUserDeleteMatches: false,
     allowUserDeleteTournaments: false,
     languageSelectionEnabled: false,
-    allowUserPlayingXiSetting: false,
-    defaultPlayingXiMode: 'any',
+    allowUserPlayingXiSetting: true,
+    defaultPlayingXiMode: 'fixed',
     subscriptionEnabled: false,
     subscriptionTitle: 'Pro & Tournament Plan',
     subscriptionPrice: '₹99 / month',
@@ -113,8 +113,8 @@ export default function SuperAdminConfig() {
           liveChatEnabled: true,
           tournamentsEnabled: true,
           languageSelectionEnabled: false,
-          allowUserPlayingXiSetting: false,
-          defaultPlayingXiMode: 'any',
+          allowUserPlayingXiSetting: true,
+          defaultPlayingXiMode: 'fixed',
         },
       })),
     ])
@@ -509,28 +509,14 @@ export default function SuperAdminConfig() {
 
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-2.5 border-t border-white/10">
               <div>
-                <span className="text-xs font-bold text-white block">Default Playing XI Mode (All Teams)</span>
+                <span className="text-xs font-bold text-white block">Default Playing 11 Mode (All Teams)</span>
                 <p className="text-[10px] text-slate-300">
-                  {(features.defaultPlayingXiMode || 'any') === 'any'
-                    ? 'Default: Any Players (all squad members up to 25 can bat & bowl)'
-                    : 'Default: Fixed 11 Players (must select 11 before match)'}
+                  {(features.defaultPlayingXiMode || 'fixed') === 'fixed'
+                    ? 'ON (Default): Teams select Playing 11 before match; only chosen 11 count in stats'
+                    : 'OFF: Any squad player can play; all squad players count in stats'}
                 </p>
               </div>
               <div className="flex items-center gap-1 rounded-xl bg-white/10 p-1 shrink-0 self-start sm:self-auto">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setFeatures((prev) => ({ ...prev, defaultPlayingXiMode: 'any' }));
-                    setSaved(false);
-                  }}
-                  className={`px-3 py-1 rounded-lg text-xs font-bold transition ${
-                    (features.defaultPlayingXiMode || 'any') === 'any'
-                      ? 'bg-emerald-500 text-white shadow-xs'
-                      : 'text-slate-300 hover:text-white'
-                  }`}
-                >
-                  Any Players
-                </button>
                 <button
                   type="button"
                   onClick={() => {
@@ -538,12 +524,26 @@ export default function SuperAdminConfig() {
                     setSaved(false);
                   }}
                   className={`px-3 py-1 rounded-lg text-xs font-bold transition ${
-                    features.defaultPlayingXiMode === 'fixed'
+                    (features.defaultPlayingXiMode || 'fixed') === 'fixed'
+                      ? 'bg-emerald-500 text-white shadow-xs'
+                      : 'text-slate-300 hover:text-white'
+                  }`}
+                >
+                  Playing 11 (ON)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFeatures((prev) => ({ ...prev, defaultPlayingXiMode: 'any' }));
+                    setSaved(false);
+                  }}
+                  className={`px-3 py-1 rounded-lg text-xs font-bold transition ${
+                    features.defaultPlayingXiMode === 'any'
                       ? 'bg-white text-slate-900 shadow-xs'
                       : 'text-slate-300 hover:text-white'
                   }`}
                 >
-                  Fixed 11
+                  Any Players (OFF)
                 </button>
               </div>
             </div>

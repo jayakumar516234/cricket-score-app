@@ -28,6 +28,7 @@ import { useFetch } from '../useFetch.js';
 import { flushAllLocalMatchFlows } from '../useBallQueue.js';
 import { Empty, ErrorBox, StatusBadge, TeamLogo } from '../components/ui.jsx';
 import { SubscriptionPlanCard } from '../components/SubscriptionPlanCard.jsx';
+import { AcceptMatchXiModal } from '../components/AcceptMatchXiModal.jsx';
 import { MatchScoreLine } from './Matches.jsx';
 
 function ShimmerBar({ className = '' }) {
@@ -144,6 +145,7 @@ function UserHomeView({ data, user, myTeam, t, isViewer, reload }) {
   const [copied, setCopied] = useState(false);
   const [reqBusyId, setReqBusyId] = useState(null);
   const [reqErr, setReqErr] = useState('');
+  const [acceptMatchModal, setAcceptMatchModal] = useState(null);
   const record = data.myTeamRecord || { played: 0, won: 0, lost: 0, tied: 0, winRate: 0, playerCount: 0 };
   const liveMatch = data.activeLiveMatch;
   const pendingMatchRequests = data.pendingMatchRequests || [];
@@ -210,7 +212,7 @@ function UserHomeView({ data, user, myTeam, t, isViewer, reload }) {
                   <button
                     type="button"
                     disabled={reqBusyId === m.id}
-                    onClick={() => respondMatchRequest(m.id, 'accepted')}
+                    onClick={() => setAcceptMatchModal(m)}
                     className="btn btn-green flex-1 sm:flex-none text-xs !py-1.5 !px-3 font-bold"
                   >
                     <Check className="h-3.5 w-3.5" /> Accept
@@ -694,6 +696,15 @@ export default function Dashboard() {
       ) : (
         <>
           <UserHomeView data={data} user={user} myTeam={myTeam} t={t} isViewer={isViewer} reload={reload} />
+      <AcceptMatchXiModal
+        open={Boolean(acceptMatchModal)}
+        match={acceptMatchModal}
+        onClose={() => setAcceptMatchModal(null)}
+        onAccepted={() => {
+          setAcceptMatchModal(null);
+          reload?.();
+        }}
+      />
           <SubscriptionPlanCard features={features} user={user} compact />
         </>
       )}

@@ -209,7 +209,9 @@ export async function buildView(match, user) {
     getFeatureFlags(),
   ]);
   let effectiveFixedXI;
-  if (match.status === 'scheduled' || match.status === 'pending') {
+  if (match.approvalStatus === 'pending' || match.approvalStatus === 'accepted') {
+    effectiveFixedXI = true;
+  } else if (match.status === 'scheduled' || match.status === 'pending') {
     if (user && String(match.createdBy) === String(user._id)) {
       effectiveFixedXI = resolveEffectiveFixedXI(user, features);
     } else if (match.createdBy) {

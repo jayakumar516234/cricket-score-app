@@ -938,12 +938,25 @@ router.get('/:id/player-stats', wrap(async (req, res) => {
     };
   }
 
-  // Count matches per player from XI snapshots
+  // Count matches per player:
+  // - When fixedXI is OFF (Any Players), all squad players count as playing the match
+  // - When fixedXI is ON (Playing 11), only the chosen XI players count
   for (const m of matches) {
     const side = String(m.homeTeam) === teamId ? 'home' : 'away';
-    for (const x of (m.xi?.[side] || [])) {
-      const pid = String(x.player);
-      if (stats[pid]) stats[pid].matches++;
+    if (m.fixedXI === false) {
+      for (const p of players) {
+        const pid = String(p._id);
+        if (stats[pid]) stats[pid].matches++;
+      }
+    } else {
+      const seenInMatch = new Set();
+      for (const x of (m.xi?.[side] || [])) {
+        const pid = String(x.player);
+        if (stats[pid] && !seenInMatch.has(pid)) {
+          seenInMatch.add(pid);
+          stats[pid].matches++;
+        }
+      }
     }
   }
 

@@ -29,6 +29,8 @@ export function MenuConfigProvider({ children }) {
       allowUserDeleteTeams: false,
       allowUserDeleteMatches: false,
       allowUserDeleteTournaments: false,
+      allowUserPlayingXiSetting: true,
+      defaultPlayingXiMode: 'fixed',
     };
     try {
       const raw = localStorage.getItem('cricket_c_/config/features/public');

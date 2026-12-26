@@ -198,8 +198,8 @@ export const DEFAULT_FEATURE_FLAGS = {
   offlineModeEnabled: false,    // Master switch: when false, offline mode is completely hidden from users
   languageSelectionEnabled: false, // Master switch: when false, language selection is hidden and defaults to English
   openSquadEnabled: true,       // Legacy flag kept for backwards compatibility
-  allowUserPlayingXiSetting: false, // Master switch: when true, regular users see & change Playing XI Mode in Settings
-  defaultPlayingXiMode: process.env.NODE_ENV === 'test' ? 'fixed' : 'any', // 'any' = Any Players (Open Squad) | 'fixed' = Fixed 11 Players
+  allowUserPlayingXiSetting: true, // Master switch: when true, regular users see & change Playing XI Mode in Settings
+  defaultPlayingXiMode: 'fixed', // 'fixed' = Fixed 11 Players (choose 11) | 'any' = Any Players (Open Squad)
   subscriptionEnabled: false,   // Master switch: when false, ALL features are free for everyone
   subscriptionFreeTournamentLimit: 1, // When subscriptionEnabled is true: 0 = requires Tournament Pro, 1 = 1 free tournament allowed
   subscriptionMode: 'test',     // 'test' (in-app test activation) | 'admin_only' (Super Admin assigns)

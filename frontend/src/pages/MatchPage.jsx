@@ -253,6 +253,37 @@ const Banner = ({ tone = 'blue', children }) => (
 function PendingApprovalView({ view, act, busy, id }) {
   const { match } = view;
   const tossTeam = match.toss.winner === match.homeTeam.id ? match.homeTeam : match.awayTeam;
+  const { data: awayData, loading: awayLoading, error: awayErr, reload: reloadAway } = useFetch(
+    view.canRespondApproval && match?.awayTeam?.id ? `/teams/${match.awayTeam.id}` : null,
+    { useCache: false }
+  );
+  const [awayIds, setAwayIds] = useState([]);
+  const [xiErr, setXiErr] = useState('');
+  const awayPlayers = awayData?.players || [];
+
+  useEffect(() => {
+    if (awayPlayers.length > 0 && awayIds.length === 0) {
+      setAwayIds(awayPlayers.slice(0, XI).map((p) => p.id));
+    }
+  }, [awayPlayers.length]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const toggleAwayPlayer = (pid) => {
+    setXiErr('');
+    setAwayIds((prev) => {
+      if (prev.includes(pid)) return prev.filter((x) => x !== pid);
+      if (prev.length >= XI) return prev;
+      return [...prev, pid];
+    });
+  };
+
+  const handleConfirmAccept = () => {
+    if (awayIds.length !== XI) {
+      setXiErr(`Select ${XI} players for ${match.awayTeam.name} (${awayIds.length}/${XI} selected)`);
+      return;
+    }
+    act(() => api(`/matches/${id}/respond`, { method: 'POST', body: { status: 'accepted', awayPlayerIds: awayIds } }));
+  };
+
   return (
     <div className="space-y-4">
       <div className="card p-4">
@@ -272,6 +303,22 @@ function PendingApprovalView({ view, act, busy, id }) {
         </p>
       </div>
 
+      {Array.isArray(match.xi?.home) && match.xi.home.length > 0 && (
+        <section className="card p-3.5 space-y-2 border border-slate-200/80">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-black text-slate-800">{match.homeTeam.name} · Playing 11</span>
+            <span className="badge bg-emerald-100 text-emerald-800 text-[10px] font-bold">{match.xi.home.length} Players</span>
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {match.xi.home.map((p) => (
+              <span key={p.id} className="rounded-lg bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-700">
+                {p.name}
+              </span>
+            ))}
+          </div>
+        </section>
+      )}
+
       {view.canRespondApproval ? (
         <section className="card border-2 border-amber-300 bg-amber-50/70 p-4 sm:p-5 space-y-3 shadow-xs">
           <div className="flex items-start gap-2.5">
@@ -281,19 +328,56 @@ function PendingApprovalView({ view, act, busy, id }) {
                 Match Request from {match.homeTeam.name}
               </h2>
               <p className="text-xs text-slate-600 mt-0.5">
-                <strong>{match.homeTeam.name}</strong> has invited <strong>{match.awayTeam.name}</strong> to play a {match.format} ({match.overs} overs) match. Accept to confirm the fixture or decline if unavailable.
+                <strong>{match.homeTeam.name}</strong> has invited <strong>{match.awayTeam.name}</strong> ({match.format} · {match.overs} overs). Choose your <strong>{XI} players</strong> below to accept.
               </p>
             </div>
           </div>
+
+          <ErrorBox message={xiErr || awayErr} onRetry={awayErr ? reloadAway : undefined} />
+
+          <div className="rounded-xl border border-amber-200 bg-white p-3 space-y-2">
+            <div className="flex items-center justify-between text-xs font-bold">
+              <span className="text-slate-800">{match.awayTeam.name} · Playing 11</span>
+              <span className={`badge ${awayIds.length === XI ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}`}>
+                {awayIds.length}/{XI} selected
+              </span>
+            </div>
+            {awayLoading && awayPlayers.length === 0 ? (
+              <SkeletonList count={4} />
+            ) : (
+              <ul className="max-h-64 divide-y divide-slate-100 overflow-y-auto">
+                {awayPlayers.map((p) => {
+                  const checked = awayIds.includes(p.id);
+                  const disabled = !checked && awayIds.length >= XI;
+                  return (
+                    <li key={p.id}>
+                      <label className={`flex items-center gap-2.5 py-2 text-xs sm:text-sm ${disabled ? 'opacity-50' : 'cursor-pointer'}`}>
+                        <input
+                          type="checkbox"
+                          className="h-4 w-4 accent-pitch-600"
+                          checked={checked}
+                          disabled={disabled || busy}
+                          onChange={() => toggleAwayPlayer(p.id)}
+                        />
+                        <span className="flex-1 font-medium text-slate-900">{p.name}</span>
+                        <span className="text-xs text-slate-500">{p.role}</span>
+                      </label>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
+
           <div className="flex flex-col sm:flex-row gap-2 pt-1">
             <button
               type="button"
-              disabled={busy}
-              onClick={() => act(() => api(`/matches/${id}/respond`, { method: 'POST', body: { status: 'accepted' } }))}
+              disabled={busy || awayIds.length !== XI}
+              onClick={handleConfirmAccept}
               className="btn btn-green flex-1 font-bold text-sm"
             >
               {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}
-              Accept Match Request
+              Confirm 11 &amp; Accept
             </button>
             <button
               type="button"
@@ -312,7 +396,7 @@ function PendingApprovalView({ view, act, busy, id }) {
             <div>
               <p className="font-bold text-amber-950">Upcoming · Waiting for Opponent Approval</p>
               <p className="text-xs text-amber-800 mt-0.5">
-                A match request has been sent to <strong>{match.awayTeam.name}</strong>. Once they accept, you can choose the Playing XI and start live scoring.
+                A match request with your Playing 11 has been sent to <strong>{match.awayTeam.name}</strong>. Once they pick their 11 and accept, scoring starts.
               </p>
             </div>
           </div>
@@ -447,8 +531,22 @@ function SetupView({ view, act, busy, id }) {
           )}
           {(fixedXI || showSquadEditor) && (
             <div className="grid gap-3 lg:grid-cols-2">
-              <XISide team={match.homeTeam} editable={view.canEditTeams.home} fixedXI={fixedXI} value={home} onChange={setHome} />
-              <XISide team={match.awayTeam} editable={view.canEditTeams.away} fixedXI={fixedXI} value={away} onChange={setAway} />
+              <XISide
+                team={match.homeTeam}
+                editable={view.canEditTeams.home}
+                fixedXI={fixedXI}
+                presetIds={(match.xi?.home || []).filter((p) => !p.guest && p.id).map((p) => p.id)}
+                value={home}
+                onChange={setHome}
+              />
+              <XISide
+                team={match.awayTeam}
+                editable={view.canEditTeams.away}
+                fixedXI={fixedXI}
+                presetIds={(match.xi?.away || []).filter((p) => !p.guest && p.id).map((p) => p.id)}
+                value={away}
+                onChange={setAway}
+              />
             </div>
           )}
           <div className="flex items-center gap-2">
@@ -487,7 +585,7 @@ function SetupView({ view, act, busy, id }) {
   );
 }
 
-function XISide({ team, editable, fixedXI = true, value, onChange }) {
+function XISide({ team, editable, fixedXI = true, presetIds = [], value, onChange }) {
   const { data, error, loading, reload } = useFetch(`/teams/${team.id}`);
   const [addOpen, setAddOpen] = useState(false);
   const inited = useRef(false);
@@ -498,7 +596,12 @@ function XISide({ team, editable, fixedXI = true, value, onChange }) {
     if (data && !inited.current) {
       inited.current = true;
       if (data.players.length > 0) {
-        const list = fixedXI ? data.players.slice(0, XI) : data.players;
+        const validPreset = (presetIds || []).filter((pid) => data.players.some((p) => p.id === pid));
+        const list = validPreset.length > 0
+          ? data.players.filter((p) => validPreset.includes(p.id))
+          : fixedXI
+          ? data.players.slice(0, XI)
+          : data.players;
         onChange({ ...value, ids: list.map((p) => p.id) });
       }
     }

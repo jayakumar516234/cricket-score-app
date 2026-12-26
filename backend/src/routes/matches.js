@@ -99,6 +99,7 @@ const createSchema = z.object({
   tossWinner: z.union([oid, z.literal('guest'), z.literal('home'), z.literal('away')]),
   tossDecision: z.enum(['bat', 'bowl'], { errorMap: () => ({ message: 'Select bat or bowl' }) }),
   tieBreaker: z.enum(['tie', 'manual']).optional().default('tie'),
+  homePlayerIds: z.array(oid).optional(),
 });
 
 const updateSchema = z.object({
@@ -615,8 +616,6 @@ router.post('/', wrap(async (req, res) => {
   }
 
   const features = await getFeatureFlags();
-  const effectiveFixedXI = resolveEffectiveFixedXI(req.user, features);
-
   // Registered opponent owned by another user must accept the match request first;
   // Guest teams and same-owner / admin matches skip approval and start immediately.
   const requiresApproval = Boolean(
@@ -629,6 +628,17 @@ router.post('/', wrap(async (req, res) => {
     req.user.role !== 'admin' &&
     (process.env.NODE_ENV !== 'test' || process.env.STRICT_MATCH_APPROVAL === 'true')
   );
+  const effectiveFixedXI = requiresApproval ? true : resolveEffectiveFixedXI(req.user, features);
+
+  let homeXI = [];
+  if (requiresApproval) {
+    if (!Array.isArray(d.homePlayerIds) || d.homePlayerIds.length === 0) {
+      throw new HttpError(400, `${home.name}: select 11 players before sending the match request`);
+    }
+    homeXI = await buildXI(home, { playerIds: d.homePlayerIds, guests: [] }, true);
+  } else if (Array.isArray(d.homePlayerIds) && d.homePlayerIds.length > 0) {
+    homeXI = await buildXI(home, { playerIds: d.homePlayerIds, guests: [] }, effectiveFixedXI);
+  }
 
   const match = await Match.create({
     name: d.name || `${home.name} vs ${away.name}`,
@@ -643,7 +653,7 @@ router.post('/', wrap(async (req, res) => {
     approvalStatus: requiresApproval ? 'pending' : 'none',
     fixedXI: effectiveFixedXI,
     xi: {
-      home: [],
+      home: homeXI,
       away: isGuest
         ? createdAwayPlayers.map((p) => ({
             player: p._id,
@@ -664,7 +674,10 @@ router.post('/', wrap(async (req, res) => {
 // Opponent team owner accepts or declines a pending match request
 router.post('/:id/respond', wrap(async (req, res) => {
   const match = await getMatch(req.params.id);
-  const { status } = parse(z.object({ status: z.enum(['accepted', 'declined']) }), req.body);
+  const { status, awayPlayerIds } = parse(z.object({
+    status: z.enum(['accepted', 'declined']),
+    awayPlayerIds: z.array(oid).optional(),
+  }), req.body);
 
   if (match.status !== 'pending') {
     throw new HttpError(409, 'This match request has already been responded to');
@@ -677,6 +690,17 @@ router.post('/:id/respond', wrap(async (req, res) => {
 
   if (!isAdmin && (!isAwayOwner || isCreator)) {
     throw new HttpError(403, 'Only the opponent team manager can accept or decline this match request');
+  }
+
+  if (status === 'accepted') {
+    if (!away) throw new HttpError(404, 'Opponent team not found');
+    if (!Array.isArray(awayPlayerIds) || awayPlayerIds.length === 0) {
+      throw new HttpError(400, `${away.name}: select 11 players to accept this match request`);
+    }
+    const builtAway = await buildXI(away, { playerIds: awayPlayerIds, guests: [] }, true);
+    match.xi.away = builtAway;
+    match.fixedXI = true;
+    match.markModified('xi');
   }
 
   match.status = status === 'accepted' ? 'scheduled' : 'declined';
@@ -821,21 +845,32 @@ router.post('/:id/start', wrap(async (req, res) => {
   ]);
   if (!home || !away) throw new HttpError(404, 'One of the teams no longer exists');
 
+  const isMainTeamRequestMatch = match.approvalStatus === 'pending' || match.approvalStatus === 'accepted';
   const userCanPickXiMode = Boolean(features.allowUserPlayingXiSetting) || req.user.role === 'superadmin';
-  const effectiveFixedXI = userCanPickXiMode && typeof body.fixedXI === 'boolean'
-    ? body.fixedXI
-    : resolveEffectiveFixedXI(req.user, features);
+  const effectiveFixedXI = isMainTeamRequestMatch
+    ? true
+    : (userCanPickXiMode && typeof body.fixedXI === 'boolean'
+        ? body.fixedXI
+        : resolveEffectiveFixedXI(req.user, features));
 
   if (body.home.playerIds.length === 0 && body.home.guests.length === 0) {
-    const homePlayers = await Player.find({ team: home._id }).sort({ createdAt: 1, _id: 1 });
-    if ((!effectiveFixedXI && homePlayers.length >= 2) || homePlayers.length === XI_SIZE) {
-      body.home.playerIds = homePlayers.map((p) => String(p._id));
+    if (isMainTeamRequestMatch && Array.isArray(match.xi?.home) && match.xi.home.length > 0) {
+      body.home.playerIds = match.xi.home.filter((p) => !p.guest && p.player).map((p) => String(p.player));
+    } else {
+      const homePlayers = await Player.find({ team: home._id }).sort({ createdAt: 1, _id: 1 });
+      if ((!effectiveFixedXI && homePlayers.length >= 2) || homePlayers.length === XI_SIZE) {
+        body.home.playerIds = homePlayers.map((p) => String(p._id));
+      }
     }
   }
   if (body.away.playerIds.length === 0 && body.away.guests.length === 0) {
-    const awayPlayers = await Player.find({ team: away._id }).sort({ createdAt: 1, _id: 1 });
-    if ((!effectiveFixedXI && awayPlayers.length >= 2) || awayPlayers.length === XI_SIZE) {
-      body.away.playerIds = awayPlayers.map((p) => String(p._id));
+    if (isMainTeamRequestMatch && Array.isArray(match.xi?.away) && match.xi.away.length > 0) {
+      body.away.playerIds = match.xi.away.filter((p) => !p.guest && p.player).map((p) => String(p.player));
+    } else {
+      const awayPlayers = await Player.find({ team: away._id }).sort({ createdAt: 1, _id: 1 });
+      if ((!effectiveFixedXI && awayPlayers.length >= 2) || awayPlayers.length === XI_SIZE) {
+        body.away.playerIds = awayPlayers.map((p) => String(p._id));
+      }
     }
   }
   match.fixedXI = effectiveFixedXI;

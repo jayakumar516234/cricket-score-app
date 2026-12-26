@@ -249,6 +249,29 @@ export default function CreateMatch() {
       }
     : awayDoc;
 
+  const [homePlayerIds, setHomePlayerIds] = useState([]);
+  const [homePlayers, setHomePlayers] = useState([]);
+
+  const { data: homeTeamDetail, loading: homeTeamLoading } = useFetch(
+    requiresOpponentApproval && f.homeTeam ? `/teams/${f.homeTeam}` : null,
+    { useCache: false }
+  );
+
+  useEffect(() => {
+    const list = homeTeamDetail?.players || [];
+    setHomePlayers(list);
+    setHomePlayerIds(list.slice(0, 11).map((p) => p.id));
+  }, [homeTeamDetail, f.homeTeam]);
+
+  const toggleHomeXiPlayer = (pid) => {
+    setErrors((prev) => ({ ...prev, homePlayerIds: '' }));
+    setHomePlayerIds((prev) => {
+      if (prev.includes(pid)) return prev.filter((x) => x !== pid);
+      if (prev.length >= 11) return prev;
+      return [...prev, pid];
+    });
+  };
+
   // When an existing guest team is selected, fetch its fresh squad so saved player names load accurately
   const { data: awayTeamData } = useFetch(
     f.awayTeam && f.awayTeam !== 'guest' && awayDoc?.isGuest ? `/teams/${f.awayTeam}` : null,
@@ -364,8 +387,12 @@ export default function CreateMatch() {
       }
     }
 
+    if (requiresOpponentApproval && homePlayerIds.length !== 11) {
+      er.homePlayerIds = `Select 11 players for ${home?.name || 'your team'} before sending the match request (${homePlayerIds.length}/11 selected)`;
+    }
+
     setErrors(er);
-    setFormError(er.guestTeam || '');
+    setFormError(er.guestTeam || er.homePlayerIds || '');
     if (Object.keys(er).length) return;
     setBusy(true);
 
@@ -416,6 +443,7 @@ export default function CreateMatch() {
         tossWinner: f.tossWinner === 'guest' ? 'guest' : f.tossWinner,
         tossDecision: f.tossDecision,
         tieBreaker: f.tieBreaker,
+        ...(requiresOpponentApproval ? { homePlayerIds } : {}),
       };
 
       if (f.mode === 'offline') {
@@ -977,11 +1005,51 @@ export default function CreateMatch() {
 
           {/* 5. BIG BOLD LAUNCH CTA */}
           {requiresOpponentApproval && !liveMatchBlocked && (
-            <div className="rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-[11px] font-semibold text-amber-900 flex items-center gap-2">
-              <Users className="h-4 w-4 text-amber-600 shrink-0" />
-              <span>
-                A match request will be sent to <strong>{awayDoc?.name}</strong>. Once they accept, you can select the Playing XI and start scoring.
-              </span>
+            <div className="space-y-2.5">
+              <div className="rounded-2xl border border-amber-300 bg-white p-3 space-y-2 shadow-2xs">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-black text-slate-900 flex items-center gap-1.5">
+                    <Users className="h-3.5 w-3.5 text-emerald-600" />
+                    <span>Select Your Playing 11 ({home?.name || 'Home'}) *</span>
+                  </span>
+                  <span className={`badge text-[10px] font-bold ${homePlayerIds.length === 11 ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}`}>
+                    {homePlayerIds.length}/11 selected
+                  </span>
+                </div>
+                {homeTeamLoading && homePlayers.length === 0 ? (
+                  <p className="text-[11px] text-slate-500 py-2">Loading squad...</p>
+                ) : (
+                  <div className="max-h-44 overflow-y-auto divide-y divide-slate-100 rounded-xl border border-slate-200 px-2.5">
+                    {homePlayers.map((p) => {
+                      const checked = homePlayerIds.includes(p.id);
+                      const disabled = !checked && homePlayerIds.length >= 11;
+                      return (
+                        <label
+                          key={p.id}
+                          className={`flex items-center gap-2 py-1.5 text-xs ${disabled ? 'opacity-50' : 'cursor-pointer'}`}
+                        >
+                          <input
+                            type="checkbox"
+                            className="h-3.5 w-3.5 accent-pitch-600"
+                            checked={checked}
+                            disabled={disabled}
+                            onChange={() => toggleHomeXiPlayer(p.id)}
+                          />
+                          <span className="flex-1 font-medium text-slate-900 truncate">{p.name}</span>
+                          <span className="text-[10px] text-slate-500 shrink-0">{p.role}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              <div className="rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-[11px] font-semibold text-amber-900 flex items-center gap-2">
+                <Users className="h-4 w-4 text-amber-600 shrink-0" />
+                <span>
+                  A match request with your Playing 11 will be sent to <strong>{awayDoc?.name}</strong>. They will select their Playing 11 to accept.
+                </span>
+              </div>
             </div>
           )}
 

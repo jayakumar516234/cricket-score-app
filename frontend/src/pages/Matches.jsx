@@ -23,6 +23,7 @@ import { flushAllLocalMatchFlows } from '../useBallQueue.js';
 import { getOfflineMatches, deleteOfflineMatch } from '../utils/offlineStorage.js';
 import { useMenuConfig } from '../context/MenuConfigContext.jsx';
 import { SubscriptionPlanCard } from '../components/SubscriptionPlanCard.jsx';
+import { AcceptMatchXiModal } from '../components/AcceptMatchXiModal.jsx';
 import {
   ConfirmDialog,
   Empty,
@@ -98,6 +99,7 @@ export default function Matches() {
   const [copiedId, setCopiedId] = useState(null);
   const [offlineTick, setOfflineTick] = useState(0);
   const [upgradeOpen, setUpgradeOpen] = useState(false);
+  const [acceptMatchModal, setAcceptMatchModal] = useState(null);
 
   const currentUserId = user?.id || user?._id || null;
   const offlineMatches = useMemo(() => {
@@ -433,7 +435,7 @@ export default function Matches() {
                   <button
                     type="button"
                     disabled={respondBusyId === req.id}
-                    onClick={() => respondMatchRequest(req.id, 'accepted')}
+                    onClick={() => setAcceptMatchModal(req)}
                     className="btn btn-green flex-1 sm:flex-none text-xs !py-1.5 !px-3 font-bold"
                   >
                     <Check className="h-3.5 w-3.5" /> Accept
@@ -610,7 +612,7 @@ export default function Matches() {
                               <button
                                 type="button"
                                 disabled={respondBusyId === m.id}
-                                onClick={() => respondMatchRequest(m.id, 'accepted')}
+                                onClick={() => setAcceptMatchModal(m)}
                                 className="btn btn-green min-h-[38px] text-xs sm:text-sm !py-1.5 !px-3.5 font-bold rounded-xl"
                               >
                                 <Check className="h-3.5 w-3.5" /> Accept
@@ -708,6 +710,16 @@ export default function Matches() {
         onSubscribed={() => {
           reload();
           setUpgradeOpen(false);
+        }}
+      />
+
+      <AcceptMatchXiModal
+        open={Boolean(acceptMatchModal)}
+        match={acceptMatchModal}
+        onClose={() => setAcceptMatchModal(null)}
+        onAccepted={() => {
+          setAcceptMatchModal(null);
+          reload();
         }}
       />
     </div>
