@@ -99,8 +99,10 @@ export default function Matches() {
   const [offlineTick, setOfflineTick] = useState(0);
   const [upgradeOpen, setUpgradeOpen] = useState(false);
 
+  const currentUserId = user?.id || user?._id || null;
   const offlineMatches = useMemo(() => {
-    return getOfflineMatches().map((m) => {
+    if (!showOfflineFeature) return [];
+    return getOfflineMatches(currentUserId).map((m) => {
       const inn1 = m.innings?.[0]?.state;
       const inn2 = m.innings?.[1]?.state;
       const scores = [];
@@ -114,7 +116,7 @@ export default function Matches() {
         resultSummary: m.result?.summary,
       };
     });
-  }, [offlineTick]);
+  }, [offlineTick, showOfflineFeature, currentUserId]);
 
   const enrichWithLocalFlow = (m) => {
     if (!m?.id || m.status !== 'live') return m;
@@ -186,8 +188,7 @@ export default function Matches() {
     });
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const hasSavedOfflineMatches = offlineMatches.length > 0;
-  const showOfflineMatchesList = showOfflineFeature || hasSavedOfflineMatches;
+  const showOfflineMatchesList = showOfflineFeature;
 
   const combinedItems = useMemo(() => {
     const serverItems = (data?.items || []).map(enrichWithLocalFlow);
@@ -517,7 +518,7 @@ export default function Matches() {
                 : 'border border-slate-200/90 bg-white hover:border-blue-300 shadow-2xs';
 
               const canDeleteThisMatch = m.isOffline
-                ? Boolean(isSuper || user?.role === 'admin' || features?.allowUserDeleteMatches)
+                ? true
                 : Boolean(m.canDelete);
 
               return (

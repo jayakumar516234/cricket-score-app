@@ -1816,7 +1816,7 @@ function ManagerTools({ view, act, busy, id, nav }) {
   const [editOpen, setEditOpen] = useState(false);
   const [reason, setReason] = useState('');
   const canDeleteThis = view.isOffline
-    ? Boolean(isSuper || isAdmin || features?.allowUserDeleteMatches)
+    ? true
     : Boolean(view.canDelete);
   const items = [];
   if (match.status === 'scheduled' || match.status === 'pending') items.push(['edit', 'Edit match details']);

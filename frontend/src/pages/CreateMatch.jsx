@@ -443,6 +443,7 @@ export default function CreateMatch() {
           venue: f.venue,
           tossWinner: f.tossWinner === 'guest' ? awayDocFinal.id : f.tossWinner || homeDoc.id,
           tossDecision: f.tossDecision || 'bat',
+          ownerUserId: user?.id || user?._id || null,
         });
         nav(`/matches/${offlineMatch.id}`);
         return;

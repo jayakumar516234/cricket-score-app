@@ -29,7 +29,6 @@ import { flushAllLocalMatchFlows } from '../useBallQueue.js';
 import { Empty, ErrorBox, StatusBadge, TeamLogo } from '../components/ui.jsx';
 import { SubscriptionPlanCard } from '../components/SubscriptionPlanCard.jsx';
 import { MatchScoreLine } from './Matches.jsx';
-import { getOfflineMatches } from '../utils/offlineStorage.js';
 
 function ShimmerBar({ className = '' }) {
   return <div className={`animate-pulse rounded-md bg-slate-200/90 ${className}`} />;
@@ -148,21 +147,6 @@ function UserHomeView({ data, user, myTeam, t, isViewer, reload }) {
   const record = data.myTeamRecord || { played: 0, won: 0, lost: 0, tied: 0, winRate: 0, playerCount: 0 };
   const liveMatch = data.activeLiveMatch;
   const pendingMatchRequests = data.pendingMatchRequests || [];
-  const liveOfflineMatch = getOfflineMatches().find((m) => m.status === 'live');
-  const activeOfflineAsMatch = liveOfflineMatch ? {
-    id: liveOfflineMatch.id,
-    name: liveOfflineMatch.name,
-    format: liveOfflineMatch.format,
-    overs: liveOfflineMatch.overs,
-    homeTeam: liveOfflineMatch.homeTeam,
-    awayTeam: liveOfflineMatch.awayTeam,
-    scores: (liveOfflineMatch.innings || []).map((inn) => ({
-      team: inn.battingTeam,
-      runs: inn.state?.runs ?? 0,
-      wickets: inn.state?.wickets ?? 0,
-      overs: inn.state?.overs ?? '0.0',
-    })),
-  } : null;
 
   const respondMatchRequest = async (matchId, status) => {
     setReqBusyId(matchId);
@@ -195,25 +179,6 @@ function UserHomeView({ data, user, myTeam, t, isViewer, reload }) {
 
   return (
     <div className="space-y-3.5 sm:space-y-4">
-      {/* 🏏 Clean Active In-Progress Match Resume Card */}
-      {activeOfflineAsMatch && (
-        <Link
-          to={`/matches/${activeOfflineAsMatch.id}`}
-          className="block rounded-2xl border border-slate-200/90 bg-white hover:border-emerald-400 p-3 shadow-xs transition"
-        >
-          <div className="flex items-center justify-between gap-2 mb-1">
-            <div className="min-w-0">
-              <span className="text-xs sm:text-sm font-black text-slate-900 truncate block">{activeOfflineAsMatch.name}</span>
-              <span className="text-[10px] text-slate-500">{activeOfflineAsMatch.format} · {activeOfflineAsMatch.overs} overs</span>
-            </div>
-            <span className="btn btn-green text-xs !py-1.5 !px-3 font-bold shrink-0 rounded-xl">
-              Resume
-            </span>
-          </div>
-          <MatchScoreLine match={activeOfflineAsMatch} />
-        </Link>
-      )}
-
       {/* 🔔 Incoming Match Requests Banner */}
       {!isViewer && pendingMatchRequests.length > 0 && (
         <section className="rounded-2xl border-2 border-amber-300 bg-amber-50/90 p-3 sm:p-3.5 shadow-xs space-y-2">

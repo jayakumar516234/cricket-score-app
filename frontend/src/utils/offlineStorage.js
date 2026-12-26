@@ -55,11 +55,22 @@ export function deleteOfflineTeam(teamId) {
 }
 
 // ─── Offline Matches ───
-export function getOfflineMatches() {
+export function getOfflineMatches(ownerUserId = null) {
   if (typeof window === 'undefined') return [];
   try {
     const raw = localStorage.getItem(MATCHES_KEY);
-    return raw ? JSON.parse(raw) : [];
+    const parsed = raw ? JSON.parse(raw) : [];
+    if (!Array.isArray(parsed)) return [];
+    // Purge legacy unscoped local matches (e.g. old unowned test matches stuck across logins)
+    const scoped = parsed.filter((m) => m && m.id && m.ownerUserId);
+    if (scoped.length !== parsed.length) {
+      if (scoped.length === 0) localStorage.removeItem(MATCHES_KEY);
+      else localStorage.setItem(MATCHES_KEY, JSON.stringify(scoped));
+    }
+    if (ownerUserId) {
+      return scoped.filter((m) => String(m.ownerUserId) === String(ownerUserId));
+    }
+    return scoped;
   } catch {
     return [];
   }
@@ -122,6 +133,7 @@ export function createOfflineMatch({
   tossWinner,
   tossDecision = 'bat',
   venue = '',
+  ownerUserId = null,
 }) {
   const id = `offline_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
   
@@ -164,6 +176,7 @@ export function createOfflineMatch({
   const match = {
     id,
     isOffline: true,
+    ownerUserId: ownerUserId ? String(ownerUserId) : 'local_device',
     name: name || `${homeTeam.name} vs ${awayTeam.name}`,
     format,
     overs: Number(overs),
