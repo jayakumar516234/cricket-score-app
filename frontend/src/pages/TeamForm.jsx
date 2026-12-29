@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, Loader2, Plus, Trash2, Globe, WifiOff, X, Pencil } from 'lucide-react';
+import { ArrowLeft, Loader2, Plus, Trash2, Globe, X, Pencil } from 'lucide-react';
 import { api } from '../api.js';
 import { invalidateCache } from '../useFetch.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useMenuConfig } from '../context/MenuConfigContext.jsx';
 import { getOfflineTeams, saveOfflineTeam } from '../utils/offlineStorage.js';
-import { ErrorBox, Field, ImagePicker, Spinner, SkeletonForm, DropdownSelect } from '../components/ui.jsx';
+import { ErrorBox, Field, ImagePicker, SkeletonForm, DropdownSelect } from '../components/ui.jsx';
 
 const ROLES = ['Batsman', 'Bowler', 'All-rounder', 'Wicket Keeper'];
 const BATTING_STYLES = ['Right-hand bat', 'Left-hand bat'];

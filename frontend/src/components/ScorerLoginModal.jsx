@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { KeyRound, ShieldCheck, Loader2, Sparkles, X, AlertCircle } from 'lucide-react';
+import { KeyRound, ShieldCheck, Loader2, X, AlertCircle } from 'lucide-react';
 import { api } from '../api.js';
 import { useAuth } from '../context/AuthContext.jsx';
 

@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { ScrollText } from 'lucide-react';
 import { qs } from '../api.js';
 import { useFetch } from '../useFetch.js';
-import { Empty, ErrorBox, Pagination, Spinner, SkeletonList, SkeletonAuditPage, fmtDate, DropdownSelect } from '../components/ui.jsx';
+import { Empty, ErrorBox, Pagination, SkeletonAuditPage, fmtDate, DropdownSelect } from '../components/ui.jsx';
 
 const FILTERS = [['', 'All activity'], ['score', 'Score changes'], ['match', 'Matches'], ['team', 'Teams'], ['user', 'Users']];
 

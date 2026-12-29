@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
-import { MessageSquare, Send, Smile, Shield, Radio, Sparkles, AlertCircle, X, ChevronDown, ChevronUp } from 'lucide-react';
+import { MessageSquare, Send, Radio, Sparkles, ChevronDown, ChevronUp } from 'lucide-react';
 import { api } from '../api.js';
 import { useAuth } from '../context/AuthContext.jsx';
 

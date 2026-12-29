@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { X, Trophy, Share2, Check, Copy, Shield, Award, Sparkles } from 'lucide-react';
+import { X, Trophy, Share2, Check, Copy, Award } from 'lucide-react';
 
 export function generatePlayerWhatsAppText(player, teamName) {
   if (!player) return '';

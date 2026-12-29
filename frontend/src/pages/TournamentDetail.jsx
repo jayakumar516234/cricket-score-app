@@ -1,14 +1,12 @@
-import { useState, useMemo } from 'react';
+import { useState } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import {
   ArrowLeft,
   Medal,
   MapPin,
-  Calendar,
   Users,
   Trophy,
   Plus,
-  Play,
   Check,
   Copy,
   Share2,
@@ -19,9 +17,7 @@ import {
   Trash2,
   Clock,
   Sparkles,
-  Flame,
   Award,
-  ChevronRight,
   Bell,
   UserCheck,
   UserX,
@@ -32,7 +28,7 @@ import { useFetch } from '../useFetch.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useMenuConfig } from '../context/MenuConfigContext.jsx';
 import { api } from '../api.js';
-import { Spinner, ErrorBox, Modal, ConfirmDialog, SkeletonCard, SkeletonTournamentDetail, DropdownSelect } from '../components/ui.jsx';
+import { ErrorBox, Modal, ConfirmDialog, SkeletonTournamentDetail, DropdownSelect } from '../components/ui.jsx';
 import { ScorerLoginModal } from '../components/ScorerLoginModal.jsx';
 import { PointsTableCard } from '../components/PointsTableCard.jsx';
 import {
@@ -462,7 +458,7 @@ export default function TournamentDetail() {
       await api.delete(`/tournaments/${id}/teams/${teamId}`);
       reload();
     } catch (err) {
-      alert(err.message || 'Failed to remove team');
+      setActionError(err.message || 'Failed to remove team');
     }
   };
 
@@ -637,7 +633,7 @@ export default function TournamentDetail() {
       await api.delete(`/tournaments/${id}/byes/${teamId}`);
       reload();
     } catch (err) {
-      alert(err.message || 'Failed to remove Bye');
+      setActionError(err.message || 'Failed to remove Bye');
     }
   };
 
@@ -728,7 +724,7 @@ export default function TournamentDetail() {
       await api.delete(`/tournaments/${id}/scorers/${pin}`);
       reload();
     } catch (err) {
-      alert(err.message || 'Failed to remove scorer');
+      setActionError(err.message || 'Failed to remove scorer');
     }
   };
 

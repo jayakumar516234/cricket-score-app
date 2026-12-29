@@ -103,7 +103,7 @@ export default function PublicLiveMatch() {
         {/* Manual refresh button if user turned off live auto-updates */}
         {!userLivePref && match.status === 'live' && (
           <div className="flex items-center justify-between rounded-xl bg-slate-200/80 px-3 py-2 text-xs">
-            <span className="text-slate-600">Auto-refresh is off (User Settings)</span>
+            <span className="text-slate-600">Live updates are paused</span>
             <button
               type="button"
               onClick={() => reload()}

@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, Crosshair, Loader2, Play, Trophy, Undo2, Crown, UserPlus, X, Volume2, VolumeX, Download, Image as ImageIcon, QrCode, Sparkles, FileText, Share2, Check, Copy, Clock } from 'lucide-react';
+import { ArrowLeft, Crosshair, Loader2, Play, Trophy, Undo2, Crown, UserPlus, X, Volume2, VolumeX, Download, Image as ImageIcon, QrCode, FileText, Check, Clock } from 'lucide-react';
 import { api } from '../api.js';
 import { useFetch, invalidateCache, seedCache } from '../useFetch.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useMenuConfig } from '../context/MenuConfigContext.jsx';
-import { ConfirmDialog, ErrorBox, Modal, Spinner, SkeletonScorecard, SkeletonList, StatusBadge, TeamLogo, DropdownSelect, fmtDate } from '../components/ui.jsx';
-import { BatTable, BowlTable, ExtrasLine, OverByOver, CurrentOverStrip, PreviousOversList, ScorecardTabs, teamOf } from '../components/ScoreParts.jsx';
+import { ConfirmDialog, ErrorBox, Modal, SkeletonScorecard, SkeletonList, StatusBadge, TeamLogo, DropdownSelect, fmtDate } from '../components/ui.jsx';
+import { BatTable, BowlTable, ExtrasLine, CurrentOverStrip, PreviousOversList, ScorecardTabs, teamOf } from '../components/ScoreParts.jsx';
+import { isWithinLiveMatchDeleteWindow } from '../engine/scoring.js';
 import { useBallQueue } from '../useBallQueue.js';
 import { playBallSound, playUndoSound, isSoundEnabled, setSoundEnabled } from '../utils/audio.js';
 import { WhatsAppShareButton, generateWhatsAppMessage } from '../components/WhatsAppShare.jsx';
@@ -484,7 +485,7 @@ function SetupView({ view, act, busy, id }) {
             <div key={t.id} className="flex flex-1 flex-col items-center gap-1">
               <TeamLogo team={t} size={56} />
               <span className="font-semibold text-slate-900">{t.name}</span>
-              {i === 0 && <span className="badge bg-green-100 text-green-700">Your Own Team</span>}
+              {i === 0 && <span className="badge bg-green-100 text-green-700">Host Team</span>}
             </div>
           ))}
         </div>
@@ -1801,11 +1802,6 @@ function ResultView({ view }) {
         {!isAbandoned && r.byTieBreak && (
           <p className="mt-1 text-xs text-amber-200/90 font-medium">Scores were level after regular overs. Decided via Super Over.</p>
         )}
-        {!isAbandoned && r.winner && !r.byTieBreak && (
-          <p className="mt-1 text-xs text-slate-400">
-            {won ? `${home.name} is your own team` : `Your own team is ${home.name}`}
-          </p>
-        )}
 
         <div className="mt-5 grid grid-cols-2 gap-3">
           {[home, away].map((t) => {
@@ -1918,9 +1914,11 @@ function ManagerTools({ view, act, busy, id, nav }) {
   const [dialog, setDialog] = useState(null);
   const [editOpen, setEditOpen] = useState(false);
   const [reason, setReason] = useState('');
-  const canDeleteThis = view.isOffline
-    ? true
-    : Boolean(view.canDelete);
+  const totalLegalBalls = (view.innings || []).reduce((sum, inn) => sum + (inn?.state?.legalBalls || 0), 0);
+  const withinLiveWindow = isSuper || match.status !== 'live' || isWithinLiveMatchDeleteWindow(match, totalLegalBalls);
+  const canDeleteThis = withinLiveWindow && (
+    view.isOffline ? true : Boolean(view.canDelete)
+  );
   const items = [];
   if (match.status === 'scheduled' || match.status === 'pending') items.push(['edit', 'Edit match details']);
   if (match.status === 'scheduled' || match.status === 'live') items.push(['abandon', 'Abandon match']);

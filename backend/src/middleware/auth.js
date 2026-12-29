@@ -81,7 +81,43 @@ export const requireRole = (...roles) => (req, _res, next) => {
   next();
 };
 
+/** Compute subscription expiry date: monthly multiples (30, 60, 90...) map to the exact same calendar date next month (e.g., 4th -> next month 4th, clamping 31st -> 28th/30th). */
+export function computePlanExpiry(startDate = new Date(), periodDays = 30) {
+  const base = new Date(startDate);
+  const days = Math.max(1, Math.round(Number(periodDays) || 30));
+  if (days % 30 === 0) {
+    const months = Math.max(1, days / 30);
+    const targetMonthIndex = base.getMonth() + months;
+    const targetYear = base.getFullYear() + Math.floor(targetMonthIndex / 12);
+    const targetMonth = targetMonthIndex % 12;
+    const lastDayOfTargetMonth = new Date(targetYear, targetMonth + 1, 0).getDate();
+    const clampedDay = Math.min(base.getDate(), lastDayOfTargetMonth);
+    return new Date(
+      targetYear,
+      targetMonth,
+      clampedDay,
+      base.getHours(),
+      base.getMinutes(),
+      base.getSeconds(),
+      base.getMilliseconds()
+    );
+  }
+  return new Date(base.getTime() + days * 24 * 60 * 60 * 1000);
+}
+
 export function resolveUserSubscription(u, features = {}) {
+  const matchCredits = Math.max(0, Math.floor(Number(u?.matchCredits) || 0));
+  const tournamentCredits = Math.max(0, Math.floor(Number(u?.tournamentCredits) || 0));
+  const welcomeBonusClaimed = Boolean(u?.welcomeBonusClaimed);
+  const welcomeBonusAvailable = Boolean(
+    features?.subscriptionEnabled &&
+    features?.welcomeFreeMatchesEnabled !== false &&
+    Number(features?.welcomeFreeMatchesCount ?? 5) > 0 &&
+    !welcomeBonusClaimed &&
+    u?.role !== 'viewer' &&
+    u?.role !== 'scorer'
+  );
+  const perMatchPrice = Number.isFinite(Number(features?.perMatchPrice)) ? Number(features.perMatchPrice) : 5;
   const enabled = Boolean(features?.subscriptionEnabled);
   if (!enabled) {
     return {
@@ -98,6 +134,12 @@ export function resolveUserSubscription(u, features = {}) {
       monthlyMatchLimit: null,
       unlimitedTournaments: true,
       monthlyTournamentLimit: null,
+      matchCredits,
+      tournamentCredits,
+      welcomeBonusClaimed,
+      welcomeBonusAvailable: false,
+      welcomeFreeMatchesCount: Number(features?.welcomeFreeMatchesCount ?? 5),
+      perMatchPrice,
       startedAt: null,
       expiresAt: null,
       lastPaymentRef: '',
@@ -111,21 +153,30 @@ export function resolveUserSubscription(u, features = {}) {
   const plans = Array.isArray(features?.subscriptionPlans) ? features.subscriptionPlans : [];
   const defaultPlanCfg = plans.find((p) => p.isDefault) || plans.find((p) => p.key === 'free') || plans[0];
   const fallbackKey = defaultPlanCfg?.key || 'free';
-  const isPaidActive = raw.status === 'active' && raw.planKey && raw.planKey !== 'free' && notExpired;
+  const isPaidActive =
+    features?.monthlyPlansEnabled !== false &&
+    raw.status === 'active' &&
+    raw.planKey &&
+    raw.planKey !== 'free' &&
+    notExpired;
   const effectiveStatus = raw.status === 'active' && !notExpired ? 'expired' : (raw.status || 'free');
   const activeKey = isPaidActive ? raw.planKey : fallbackKey;
 
   const planCfg = plans.find((p) => p.key === activeKey) || defaultPlanCfg;
 
+  const monthlyFreeEnabled = features?.monthlyFreeMatchesEnabled !== false;
   const unlimitedMatches = planCfg ? Boolean(planCfg.unlimitedMatches) : activeKey === 'tournament_pro';
-  const monthlyMatchLimit = unlimitedMatches ? null : Number(planCfg?.monthlyMatchLimit ?? 15);
+  const rawMatchLimit = unlimitedMatches ? null : Number(planCfg?.monthlyMatchLimit ?? 5);
+  const monthlyMatchLimit = unlimitedMatches
+    ? null
+    : (!isPaidActive && !monthlyFreeEnabled ? 0 : rawMatchLimit);
   const allowTournaments = planCfg ? Boolean(planCfg.allowTournaments) : true;
   const unlimitedTournaments = allowTournaments && (planCfg ? Boolean(planCfg.unlimitedTournaments) : activeKey === 'tournament_pro');
   const monthlyTournamentLimit = !allowTournaments
     ? 0
     : unlimitedTournaments
     ? null
-    : Number(planCfg?.monthlyTournamentLimit ?? 1);
+    : Number(features?.subscriptionFreeTournamentLimit ?? planCfg?.monthlyTournamentLimit ?? 1);
 
   return {
     systemEnabled: true,
@@ -141,10 +192,168 @@ export function resolveUserSubscription(u, features = {}) {
     monthlyMatchLimit,
     unlimitedTournaments,
     monthlyTournamentLimit,
+    matchCredits,
+    tournamentCredits,
+    welcomeBonusClaimed,
+    welcomeBonusAvailable,
+    welcomeFreeMatchesCount: Number(features?.welcomeFreeMatchesCount ?? 5),
+    perMatchPrice,
     startedAt: raw.startedAt || null,
     expiresAt: raw.expiresAt || null,
     lastPaymentRef: raw.lastPaymentRef || '',
     source: raw.source || 'free',
+  };
+}
+
+/** Determine whether a user can create an online match using (1) unlimited plan, (2) monthly free quota (resets 1st of month, no carryover), or (3) non-expiring purchased/welcome match credits. */
+export function evaluateMatchQuota(sub, monthlyMatchesUsed = 0) {
+  const used = Math.max(0, Math.floor(Number(monthlyMatchesUsed) || 0));
+  const matchCredits = Math.max(0, Math.floor(Number(sub?.matchCredits) || 0));
+  if (!sub?.systemEnabled) {
+    return {
+      enabled: false,
+      allowed: true,
+      reached: false,
+      unlimited: true,
+      reason: 'system_off',
+      consumesCredit: false,
+      freeLimit: null,
+      freeUsed: used,
+      freeRemaining: null,
+      matchCredits,
+    };
+  }
+  if (sub.unlimitedMatches || sub.monthlyMatchLimit === null || sub.monthlyMatchLimit === undefined) {
+    return {
+      enabled: true,
+      allowed: true,
+      reached: false,
+      unlimited: true,
+      reason: 'unlimited_plan',
+      consumesCredit: false,
+      freeLimit: null,
+      freeUsed: used,
+      freeRemaining: null,
+      matchCredits,
+    };
+  }
+  const freeLimit = Math.max(0, Math.floor(Number(sub.monthlyMatchLimit) || 0));
+  const freeRemaining = Math.max(0, freeLimit - used);
+  if (freeRemaining > 0) {
+    return {
+      enabled: true,
+      allowed: true,
+      reached: false,
+      unlimited: false,
+      reason: 'monthly_free',
+      consumesCredit: false,
+      freeLimit,
+      freeUsed: used,
+      freeRemaining,
+      matchCredits,
+    };
+  }
+  if (matchCredits > 0) {
+    return {
+      enabled: true,
+      allowed: true,
+      reached: false,
+      unlimited: false,
+      reason: 'match_credit',
+      consumesCredit: true,
+      freeLimit,
+      freeUsed: used,
+      freeRemaining: 0,
+      matchCredits,
+    };
+  }
+  return {
+    enabled: true,
+    allowed: false,
+    reached: true,
+    unlimited: false,
+    reason: 'limit_reached',
+    consumesCredit: false,
+    freeLimit,
+    freeUsed: used,
+    freeRemaining: 0,
+    matchCredits: 0,
+  };
+}
+
+/** Determine whether a user can create a tournament using (1) unlimited plan, (2) optional 1-time free trial (if enabled by Super Admin), or (3) purchased tournament credits (₹50 / ₹500). Welcome free matches NEVER count for tournaments. */
+export function evaluateTournamentQuota(sub, totalTournamentsCreated = 0, features = {}) {
+  const totalCreated = Math.max(0, Math.floor(Number(totalTournamentsCreated) || 0));
+  const tournamentCredits = Math.max(0, Math.floor(Number(sub?.tournamentCredits) || 0));
+  const freeTrialLimit = Math.max(0, Math.floor(Number(features?.subscriptionFreeTournamentLimit ?? 0)));
+
+  if (!sub?.systemEnabled) {
+    return {
+      enabled: false,
+      allowed: true,
+      reached: false,
+      unlimited: true,
+      reason: 'system_off',
+      consumesCredit: false,
+      freeLimit: null,
+      totalCreated,
+      freeRemaining: null,
+      tournamentCredits,
+    };
+  }
+  if (sub.unlimitedTournaments) {
+    return {
+      enabled: true,
+      allowed: true,
+      reached: false,
+      unlimited: true,
+      reason: 'unlimited_plan',
+      consumesCredit: false,
+      freeLimit: null,
+      totalCreated,
+      freeRemaining: null,
+      tournamentCredits,
+    };
+  }
+  if (sub.allowTournaments && freeTrialLimit > totalCreated) {
+    return {
+      enabled: true,
+      allowed: true,
+      reached: false,
+      unlimited: false,
+      reason: 'free_trial',
+      consumesCredit: false,
+      freeLimit: freeTrialLimit,
+      totalCreated,
+      freeRemaining: freeTrialLimit - totalCreated,
+      tournamentCredits,
+    };
+  }
+  if (tournamentCredits > 0) {
+    return {
+      enabled: true,
+      allowed: true,
+      reached: false,
+      unlimited: false,
+      reason: 'tournament_credit',
+      consumesCredit: true,
+      freeLimit: freeTrialLimit,
+      totalCreated,
+      freeRemaining: 0,
+      tournamentCredits,
+    };
+  }
+  return {
+    enabled: true,
+    allowed: false,
+    reached: true,
+    unlimited: false,
+    reason: 'limit_reached',
+    consumesCredit: false,
+    freeLimit: freeTrialLimit,
+    totalCreated,
+    freeRemaining: 0,
+    tournamentCredits: 0,
   };
 }
 
@@ -173,6 +382,7 @@ export const publicUser = (u, features = {}) => {
     })(),
     viewTeam: u.viewTeam ? String(u.viewTeam) : null,
     tournamentId: u.tournamentId ? String(u.tournamentId) : null,
+    helpGuideEnabled: Boolean(u.helpGuideEnabled),
     subscription: resolveUserSubscription(u, features),
     lastActiveAt: u.lastActiveAt || null,
     lastLoginAt: u.lastLoginAt || null,

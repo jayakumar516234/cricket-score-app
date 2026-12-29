@@ -66,13 +66,30 @@ export function canDeleteTeam(user, team, features = {}) {
   return Boolean(features?.allowUserDeleteTeams);
 }
 
-export function canDeleteMatch(user, match, homeTeamDoc = null, awayTeamDoc = null, tournamentDoc = null, features = {}) {
+/** Live matches can only be deleted (by non-superadmin) during the 1st innings within 25% of the match, capped at 5 overs (30 legal balls). */
+export function isWithinLiveMatchDeleteWindow(match, legalBallsBowled = 0) {
+  if (!match || match.status !== 'live') return true;
+  if ((match.currentInnings || 1) > 1) return false;
+  const overs = Number(match.overs) || 0;
+  if (overs <= 0) return false;
+  // Total scheduled legal balls across both innings = overs * 2 * 6; 25% = overs * 3, max 5 overs (30 balls).
+  const maxAllowedBalls = Math.min(Math.floor(overs * 3), 5 * 6);
+  return (Number(legalBallsBowled) || 0) <= maxAllowedBalls;
+}
+
+export function canDeleteMatch(user, match, homeTeamDoc = null, awayTeamDoc = null, tournamentDoc = null, features = {}, legalBallsBowled = 0) {
   if (!user || !match) return false;
   if (user.role === 'superadmin') return true;
-  if (user.role === 'admin') return match.status !== 'completed';
+  if (user.role === 'admin') {
+    if (match.status === 'completed') return false;
+    if (match.status === 'live') return isWithinLiveMatchDeleteWindow(match, legalBallsBowled);
+    return true;
+  }
   if (user.role === 'viewer') return false;
   if (!canManageMatch(user, match, homeTeamDoc, awayTeamDoc, tournamentDoc)) return false;
-  return Boolean(features?.allowUserDeleteMatches);
+  if (!features?.allowUserDeleteMatches) return false;
+  if (match.status === 'live') return isWithinLiveMatchDeleteWindow(match, legalBallsBowled);
+  return true;
 }
 
 export function canDeleteTournament(user, tournament, features = {}) {

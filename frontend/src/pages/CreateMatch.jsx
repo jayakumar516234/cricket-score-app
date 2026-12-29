@@ -13,7 +13,6 @@ import {
   Check,
   Edit2,
   MapPin,
-  Calendar,
   RotateCw,
   Sparkles,
   Radio,
@@ -25,9 +24,7 @@ import { useMenuConfig } from '../context/MenuConfigContext.jsx';
 import { ErrorBox, SkeletonForm, TeamLogo, DropdownSelect, Modal } from '../components/ui.jsx';
 import { SubscriptionPlanCard } from '../components/SubscriptionPlanCard.jsx';
 import { playCoinFlipSound, playCoinWinSound } from '../utils/audio.js';
-import { createOfflineMatch, getOfflineTeams, saveOfflineTeam } from '../utils/offlineStorage.js';
-
-const QUICK_OVERS = [6, 8, 10, 12, 15, 20, 50];
+import { createOfflineMatch, getOfflineTeams } from '../utils/offlineStorage.js';
 
 export default function CreateMatch() {
   const nav = useNavigate();
@@ -45,14 +42,19 @@ export default function CreateMatch() {
   const liveMatchBlocked = Boolean(activeLiveMatch && !isSuper);
   const subInfo = subData?.subscription;
   const subUsage = subData?.usage;
+  const subQuota = subData?.quota;
   const monthlyMatchBlocked = Boolean(
     features?.subscriptionEnabled &&
     !isAdmin &&
-    subInfo &&
-    !subInfo.unlimitedMatches &&
-    subInfo.monthlyMatchLimit !== null &&
-    (subUsage?.monthlyMatchesUsed ?? 0) >= subInfo.monthlyMatchLimit
+    (subQuota
+      ? !subQuota.allowed
+      : (subInfo &&
+         !subInfo.unlimitedMatches &&
+         subInfo.monthlyMatchLimit !== null &&
+         (subUsage?.monthlyMatchesUsed ?? 0) >= subInfo.monthlyMatchLimit &&
+         (subInfo.matchCredits ?? 0) <= 0))
   );
+  const usingCreditNow = Boolean(features?.subscriptionEnabled && !isAdmin && subQuota?.consumesCredit);
   const [upgradeOpen, setUpgradeOpen] = useState(false);
 
   const [f, setF] = useState({
@@ -405,7 +407,7 @@ export default function CreateMatch() {
       }
       if (f.mode !== 'offline' && monthlyMatchBlocked) {
         setUpgradeOpen(true);
-        setFormError(`Monthly match limit reached (${subUsage?.monthlyMatchesUsed}/${subInfo?.monthlyMatchLimit} matches). Upgrade to All Access for unlimited matches.`);
+        setFormError(`5 monthly free matches finished. Buy 1 match for ₹${subInfo?.perMatchPrice ?? 5}, 22 matches for ₹100, or subscribe to Monthly Unlimited!`);
         setBusy(false);
         return;
       }
@@ -562,21 +564,37 @@ export default function CreateMatch() {
             </button>
           </div>
 
-          {/* ⚠️ MONTHLY MATCH QUOTA REACHED BANNER */}
+          {/* ⚠️ MONTHLY MATCH QUOTA REACHED OR CREDIT ACTIVE BANNER */}
           {monthlyMatchBlocked && f.mode !== 'offline' && (
             <div className="rounded-xl border border-amber-400/80 bg-amber-500/15 p-2.5 text-left flex items-center justify-between gap-2">
               <div className="min-w-0">
                 <span className="badge bg-amber-400 text-navy-950 text-[9px] font-black uppercase px-1.5 py-0.2">
-                  Limit Reached ({subUsage?.monthlyMatchesUsed}/{subInfo?.monthlyMatchLimit})
+                  Free Limit Used ({subInfo?.monthlyMatchLimit ?? 5}/{subInfo?.monthlyMatchLimit ?? 5})
                 </span>
-                <p className="text-[11px] text-slate-200 mt-0.5 truncate">Upgrade to All Access for unlimited matches.</p>
+                <p className="text-[11px] text-slate-200 mt-0.5 truncate">
+                  ₹{subInfo?.perMatchPrice ?? 5}/match · 22 matches ₹100 · Monthly Unlimited ₹59
+                </p>
               </div>
               <button
                 type="button"
                 onClick={() => setUpgradeOpen(true)}
                 className="btn bg-amber-400 hover:bg-amber-300 text-navy-950 font-black text-[11px] !py-1 !px-2.5 rounded-lg shrink-0"
               >
-                Upgrade
+                Buy / Upgrade
+              </button>
+            </div>
+          )}
+          {!monthlyMatchBlocked && usingCreditNow && f.mode !== 'offline' && (
+            <div className="rounded-xl border border-emerald-400/60 bg-emerald-500/15 p-2 text-left flex items-center justify-between gap-2">
+              <span className="text-[11px] font-bold text-emerald-200 truncate">
+                5/5 monthly free used · Using 1 Match Credit ({subQuota?.matchCredits} left)
+              </span>
+              <button
+                type="button"
+                onClick={() => setUpgradeOpen(true)}
+                className="text-[10.5px] font-black text-emerald-300 hover:underline shrink-0"
+              >
+                Top up
               </button>
             </div>
           )}

@@ -1,9 +1,9 @@
 import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft, Crown, Printer, Download, Image as ImageIcon, Loader2, QrCode, Sparkles, FileText, Trophy } from 'lucide-react';
+import { ArrowLeft, Crown, Printer, Download, Image as ImageIcon, Loader2, QrCode, FileText, Trophy } from 'lucide-react';
 import { useFetch } from '../useFetch.js';
-import { ErrorBox, Spinner, SkeletonScorecard, StatusBadge } from '../components/ui.jsx';
-import { ScorecardTabs, teamOf } from '../components/ScoreParts.jsx';
+import { ErrorBox, SkeletonScorecard, StatusBadge } from '../components/ui.jsx';
+import { ScorecardTabs } from '../components/ScoreParts.jsx';
 import { WhatsAppShareButton } from '../components/WhatsAppShare.jsx';
 import { OverBarChart } from '../components/OverBarChart.jsx';
 import { PrintScorecardSheet } from '../components/PrintScorecardSheet.jsx';

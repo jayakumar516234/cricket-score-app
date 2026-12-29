@@ -5,7 +5,7 @@ import { Player } from '../models/Player.js';
 import { User } from '../models/User.js';
 import { Tournament } from '../models/Tournament.js';
 import { Scorecard } from '../models/Scorecard.js';
-import { AppConfig, DEFAULT_FEATURE_FLAGS, getFeatureFlags, resolveEffectiveFixedXI } from '../models/AppConfig.js';
+import { DEFAULT_FEATURE_FLAGS, getFeatureFlags, resolveEffectiveFixedXI } from '../models/AppConfig.js';
 import { computeInnings } from '../engine/scoring.js';
 import { canManageMatch, canManageTeam, canDeleteMatch } from '../utils/permissions.js';
 
@@ -247,6 +247,7 @@ export async function buildView(match, user) {
       (awayTeamDoc?.createdBy && String(awayTeamDoc.createdBy) === String(user._id) && String(match.createdBy) !== String(user._id))
     )
   );
+  const legalBallsBowled = views.reduce((sum, v) => sum + (v.state?.legalBalls || 0), 0);
   return {
     match: {
       id: sid(match._id),
@@ -280,7 +281,7 @@ export async function buildView(match, user) {
     innings: views,
     scorecard: scorecard ? { innings: scorecard.innings, result: scorecard.result, playerOfMatch: scorecard.playerOfMatch } : null,
     canManage: canManageMatch(user, match, teamDoc(match.homeTeam), awayTeamDoc, tournamentDoc),
-    canDelete: canDeleteMatch(user, match, teamDoc(match.homeTeam), awayTeamDoc, tournamentDoc, features),
+    canDelete: canDeleteMatch(user, match, teamDoc(match.homeTeam), awayTeamDoc, tournamentDoc, features, legalBallsBowled),
     canRespondApproval,
     // true when the signed-in user owns that team, so new players can be saved into it
     canEditTeams: { home: !!teamDoc(match.homeTeam) && canManageTeam(user, teamDoc(match.homeTeam)), away: !!teamDoc(match.awayTeam) && canManageTeam(user, teamDoc(match.awayTeam)) },

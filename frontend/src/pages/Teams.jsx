@@ -2,7 +2,7 @@ import { useEffect, useState, useCallback } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Pencil, Plus, Search, Shield, Trash2, Handshake, Copy, Check, Clock,
-  Trophy, X, Loader2, Share2, Users, ExternalLink, ArrowRight, UserCheck,
+  X, Loader2, Share2, Users,
   Smartphone, Radio
 } from 'lucide-react';
 import { api, qs } from '../api.js';
@@ -11,7 +11,7 @@ import { useMenuConfig } from '../context/MenuConfigContext.jsx';
 import { useFetch } from '../useFetch.js';
 import { getOfflineTeams, deleteOfflineTeam } from '../utils/offlineStorage.js';
 import {
-  ConfirmDialog, Empty, ErrorBox, Pagination, Spinner, SkeletonList,
+  ConfirmDialog, Empty, ErrorBox, Pagination, SkeletonList,
   SkeletonTeamsPage, TeamLogo
 } from '../components/ui.jsx';
 
@@ -325,7 +325,7 @@ export default function Teams() {
   });
 
   return (
-    <div className="space-y-3.5">
+    <div className="space-y-2.5">
       {/* ─── Header bar ─── */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h1 className="text-base sm:text-lg font-black text-slate-900 leading-tight tracking-tight">
@@ -337,18 +337,18 @@ export default function Teams() {
               <button
                 type="button"
                 onClick={() => { setShowAddOpponent(true); setOppErr(''); setOppMsg(''); }}
-                className="btn btn-primary text-xs !py-1.5 !px-2.5 shadow-xs"
+                className="btn btn-primary text-[11px] !py-1 !px-2.5 shadow-xs rounded-lg"
               >
-                <Handshake className="h-3.5 w-3.5" /> Add Opponent
+                <Handshake className="h-3.5 w-3.5" /> Opponent
               </button>
-              <Link to={`/teams/${data.myTeam.id}/edit`} className="btn btn-outline text-xs !py-1.5 !px-2.5">
-                <Pencil className="h-3.5 w-3.5" /> Edit My Squad
+              <Link to={`/teams/${data.myTeam.id}/edit`} className="btn btn-outline text-[11px] !py-1 !px-2.5 rounded-lg">
+                <Pencil className="h-3 w-3" /> Edit Squad
               </Link>
             </>
           )}
           {data?.canCreate && (isAdmin || !data?.myTeam) && (
-            <Link to="/teams/new" className="btn btn-green bg-emerald-600 hover:bg-emerald-700 text-white font-bold shadow-md text-xs !py-1.5 !px-2.5">
-              <Plus className="h-3.5 w-3.5" /> Create Team
+            <Link to="/teams/new" className="btn btn-green bg-emerald-600 hover:bg-emerald-700 text-white font-bold shadow-xs text-[11px] !py-1 !px-2.5 rounded-lg">
+              <Plus className="h-3.5 w-3.5" /> Create
             </Link>
           )}
         </div>
@@ -497,12 +497,12 @@ export default function Teams() {
       {/* ─── Teams List Section ─── */}
       <div className={`space-y-2 ${showOfflineFeature ? 'pt-1' : ''}`}>
 
-        {/* ─── Search Bar (Directly below Add Opponent / Edit Squad) ─── */}
+        {/* ─── Search Bar ─── */}
         <div className="relative">
-          <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" aria-hidden />
+          <Search className="absolute left-3 top-2.5 h-3.5 w-3.5 text-slate-400" aria-hidden />
           <input
-            className="input !pl-9 text-xs sm:text-sm"
-            placeholder="Search teams by name or location..."
+            className="input !pl-8 !py-1.5 text-xs sm:text-sm"
+            placeholder="Search team or city..."
             aria-label="Search teams"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
@@ -530,57 +530,74 @@ export default function Teams() {
           />
         ) : (
           <>
-            <ul className="space-y-2">
+            <ul className="space-y-1.5">
               {sortedItems.map((t) => {
-                const canEditOrDelete = isAdmin || t.isOwn || t.canManage; // Admin or own team owner can edit
+                const canEditOrDelete = isAdmin || t.isOwn || t.canManage;
                 const showCode = canSeeCode && t.code && (t.isOwn || isSuper || t.canManage);
 
-              // Distinct Styling:
-              // 1. Own Team: Highlighted Green border & background gradient
-              // 2. Opponent Team: Blue border & gradient with Play button
-              // 3. Other Team: Neutral slate border
               const cardStyle = t.isOwn
-                ? 'border-2 border-emerald-500 bg-gradient-to-r from-emerald-50/90 via-pitch-50/40 to-white shadow-xs ring-1 ring-emerald-500/20'
+                ? 'border-2 border-emerald-500 bg-gradient-to-r from-emerald-50/90 via-pitch-50/40 to-white shadow-xs'
                 : t.isConnectedOpponent
-                ? 'border-2 border-blue-400/90 bg-gradient-to-r from-blue-50/70 via-indigo-50/30 to-white shadow-xs'
+                ? 'border border-blue-300 bg-gradient-to-r from-blue-50/60 via-white to-white shadow-2xs'
                 : 'border border-slate-200/90 bg-white hover:border-slate-300';
 
               return (
                 <li
                   key={t.id}
-                  className={`card p-2.5 space-y-2 sm:space-y-0 sm:flex sm:items-center sm:justify-between sm:gap-2.5 transition ${cardStyle}`}
+                  className={`card p-2 flex items-center justify-between gap-2 transition ${cardStyle}`}
                 >
-                  <Link to={`/teams/${t.id}`} className="flex flex-1 items-center gap-2.5 min-w-0">
-                    <TeamLogo team={t} size={36} />
+                  <Link to={`/teams/${t.id}`} className="flex flex-1 items-center gap-2 min-w-0">
+                    <TeamLogo team={t} size={32} />
                     <div className="flex-1 min-w-0">
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        <span className={`text-sm truncate ${t.isOwn ? 'font-black text-emerald-950' : t.isConnectedOpponent ? 'font-extrabold text-blue-950' : 'font-bold text-slate-900'}`}>
+                      <div className="flex items-center gap-1 flex-wrap">
+                        <span className={`text-xs sm:text-sm truncate ${t.isOwn ? 'font-black text-emerald-950' : t.isConnectedOpponent ? 'font-extrabold text-blue-950' : 'font-bold text-slate-900'}`}>
                           {t.name}
                         </span>
 
                         {t.isOwn && (
-                          <span className="badge bg-emerald-600 text-white text-[9px] font-black uppercase tracking-wider py-0.2 px-1.5 rounded shadow-2xs flex items-center gap-0.5">
-                            <Shield className="h-2.5 w-2.5" /> Your Team
+                          <span className="badge bg-emerald-600 text-white text-[8.5px] font-black uppercase py-0 px-1 rounded">
+                            You
                           </span>
                         )}
 
                         {(t.isGuest || t.isOpponent) && !t.isOwn && (
-                          <span className="badge bg-amber-500/15 text-amber-800 border border-amber-300 text-[9px] font-bold uppercase tracking-wider py-0.2 px-1.5 rounded shadow-2xs flex items-center gap-1">
-                            <Users className="h-2.5 w-2.5 text-amber-600" /> Guest
+                          <span className="badge bg-amber-500/15 text-amber-800 border border-amber-300 text-[8.5px] font-bold uppercase py-0 px-1 rounded">
+                            Guest
                           </span>
                         )}
 
                         {t.isConnectedOpponent && (
-                          <span className="badge bg-blue-600 text-white text-[9px] font-bold uppercase tracking-wider py-0.2 px-1.5 rounded shadow-2xs flex items-center gap-0.5">
-                            <Handshake className="h-2.5 w-2.5" /> Opponent
+                          <span className="badge bg-blue-600 text-white text-[8.5px] font-bold uppercase py-0 px-1 rounded">
+                            Opponent
                           </span>
                         )}
                       </div>
 
                       <div className="text-[10px] text-slate-500 mt-0.5 flex items-center gap-1.5 flex-wrap">
-                        <span>{t.playerCount} Players{t.location ? ` · ${t.location}` : ''}</span>
+                        <span>{t.playerCount}p{t.location ? ` · ${t.location}` : ''}</span>
+                        {showCode && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.preventDefault();
+                              e.stopPropagation();
+                              navigator.clipboard.writeText(t.code);
+                              setCopiedTeamCode(t.id);
+                              setTimeout(() => setCopiedTeamCode(null), 2000);
+                            }}
+                            className="inline-flex items-center gap-0.5 rounded bg-pitch-50 px-1.5 py-0.2 font-mono text-[9.5px] font-bold text-pitch-800 border border-pitch-200 hover:bg-pitch-100"
+                            title="Copy Team Code"
+                          >
+                            <span>{t.code}</span>
+                            {copiedTeamCode === t.id ? (
+                              <Check className="h-2.5 w-2.5 text-green-600" />
+                            ) : (
+                              <Copy className="h-2.5 w-2.5" />
+                            )}
+                          </button>
+                        )}
                         {isAdmin && t.owner && (
-                          <span className="inline-flex items-center gap-0.5 rounded bg-slate-100 px-1.5 py-0.2 text-[9px] font-semibold text-slate-600 border border-slate-200">
+                          <span className="rounded bg-slate-100 px-1 text-[9px] font-semibold text-slate-600">
                             @{t.owner.username || t.owner.name}
                           </span>
                         )}
@@ -588,92 +605,65 @@ export default function Teams() {
                     </div>
                   </Link>
 
-                  {/* Actions Bar */}
-                  <div className="flex items-center justify-between sm:justify-end gap-1.5 pt-1.5 sm:pt-0 border-t sm:border-t-0 border-slate-100 flex-wrap">
-                    {showCode && (
-                      <div className="flex items-center gap-1.5 rounded-lg border border-pitch-200 bg-pitch-50/80 px-2 py-0.5 text-xs shadow-2xs">
-                        <span className="text-[10px] font-bold text-pitch-700">Code:</span>
-                        <span className="font-mono text-xs font-bold tracking-widest text-pitch-900">{t.code}</span>
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.preventDefault();
-                            e.stopPropagation();
-                            navigator.clipboard.writeText(t.code);
-                            setCopiedTeamCode(t.id);
-                            setTimeout(() => setCopiedTeamCode(null), 2000);
-                          }}
-                          className="flex h-5 w-5 items-center justify-center rounded text-pitch-700 hover:bg-pitch-100 transition"
-                          title="Copy Team Code"
-                        >
-                          {copiedTeamCode === t.id ? (
-                            <Check className="h-3 w-3 text-green-600" />
-                          ) : (
-                            <Copy className="h-3 w-3" />
-                          )}
-                        </button>
-                        {t.isOwn && (
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.preventDefault();
-                              e.stopPropagation();
-                              shareTeamCodeWhatsApp(t);
-                            }}
-                            className="text-pitch-700 hover:text-pitch-900"
-                            title="Share on WhatsApp"
-                          >
-                            <Share2 className="h-3 w-3" />
-                          </button>
-                        )}
-                      </div>
+                  {/* Compact Inline Actions */}
+                  <div className="flex items-center gap-1 shrink-0">
+                    {showCode && t.isOwn && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          shareTeamCodeWhatsApp(t);
+                        }}
+                        className="h-7 w-7 flex items-center justify-center rounded-lg border border-emerald-200 text-emerald-700 hover:bg-emerald-50"
+                        title="Share on WhatsApp"
+                      >
+                        <Share2 className="h-3.5 w-3.5" />
+                      </button>
                     )}
 
-                    <div className="flex items-center gap-1.5 ml-auto sm:ml-0">
-                      {/* Play Match Button for Connected Opponents / Guest Teams */}
-                      {t.isConnectedOpponent && myTeamId && !t.isOwn && (
-                        activeLiveMatch && !isSuper ? (
-                          <Link
-                            to={`/matches/${activeLiveMatch.id}`}
-                            className="btn bg-gradient-to-r from-amber-500 to-orange-500 text-[11px] !py-1 !px-2.5 font-bold text-white shadow-2xs flex items-center gap-1 rounded-lg"
-                            title={`Live match in progress (${activeLiveMatch.name}). Click to update.`}
-                          >
-                            <Radio className="h-3 w-3 animate-pulse text-amber-100" /> Update
-                          </Link>
-                        ) : (
-                          <Link
-                            to={`/matches/new?home=${myTeamId}&away=${t.id}`}
-                            className="btn btn-green text-[11px] !py-1 !px-2.5 font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-2xs flex items-center gap-1 rounded-lg"
-                            title="Play Match with this Opponent"
-                          >
-                            <Trophy className="h-3 w-3" /> Play
-                          </Link>
-                        )
-                      )}
+                    {t.isConnectedOpponent && myTeamId && !t.isOwn && (
+                      activeLiveMatch && !isSuper ? (
+                        <Link
+                          to={`/matches/${activeLiveMatch.id}`}
+                          className="btn bg-gradient-to-r from-amber-500 to-orange-500 text-[11px] !py-1 !px-2 font-bold text-white rounded-lg"
+                          title={`Live match in progress (${activeLiveMatch.name})`}
+                        >
+                          Update
+                        </Link>
+                      ) : (
+                        <Link
+                          to={`/matches/new?home=${myTeamId}&away=${t.id}`}
+                          className="btn btn-green text-[11px] !py-1 !px-2 font-bold bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg"
+                          title="Play Match with this Opponent"
+                        >
+                          Play
+                        </Link>
+                      )
+                    )}
 
-                      {canEditOrDelete && (
-                        <div className="flex items-center gap-1">
+                    {canEditOrDelete && (
+                      <>
+                        <button
+                          className="h-7 w-7 flex items-center justify-center rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50"
+                          onClick={() => nav(`/teams/${t.id}/edit`)}
+                          aria-label={`Edit ${t.name}`}
+                          title="Edit Team"
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                        </button>
+                        {(t.canDelete ?? (isSuper || isAdmin || (features?.allowUserDeleteTeams && (t.isOwn || t.canManage)))) && (
                           <button
-                            className="btn btn-outline text-[11px] !py-1 !px-2 text-slate-700 font-medium rounded-lg"
-                            onClick={() => nav(`/teams/${t.id}/edit`)}
-                            aria-label={`Edit ${t.name}`}
-                            title="Edit Team"
+                            className="h-7 w-7 flex items-center justify-center rounded-lg text-red-600 hover:bg-red-50 border border-red-200/70"
+                            onClick={() => setDel(t)}
+                            aria-label={`Delete ${t.name}`}
+                            title={t.isGuest ? 'Delete Guest Team' : 'Delete Team'}
                           >
-                            <Pencil className="h-3 w-3 mr-1" /> Edit
+                            <Trash2 className="h-3.5 w-3.5" />
                           </button>
-                          {(t.canDelete ?? (isSuper || isAdmin || (features?.allowUserDeleteTeams && (t.isOwn || t.canManage)))) && (
-                            <button
-                              className="btn btn-ghost !p-1.5 text-red-600 hover:bg-red-50 rounded-lg transition"
-                              onClick={() => setDel(t)}
-                              aria-label={`Delete ${t.name}`}
-                              title={t.isGuest ? 'Delete Guest Team' : 'Delete Team'}
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </button>
-                          )}
-                        </div>
-                      )}
-                    </div>
+                        )}
+                      </>
+                    )}
                   </div>
                 </li>
               );

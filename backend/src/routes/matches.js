@@ -11,11 +11,11 @@ import { Delivery } from '../models/Delivery.js';
 import { Scorecard } from '../models/Scorecard.js';
 import { MatchMessage } from '../models/MatchMessage.js';
 import { AppConfig, DEFAULT_FEATURE_FLAGS, getFeatureFlags, resolveEffectiveFixedXI } from '../models/AppConfig.js';
-import { requireAuth, requireRole, resolveUserSubscription } from '../middleware/auth.js';
+import { requireAuth, requireRole, resolveUserSubscription, evaluateMatchQuota } from '../middleware/auth.js';
 import { getMonthlyUsage } from './subscriptions.js';
 import { HttpError, parse, wrap, escapeRegex, pageParams } from '../utils/http.js';
 import { audit } from '../utils/audit.js';
-import { canManageTeam, canManageMatch, canCreateMatches, canDeleteMatch, isViewer, viewerMayViewMatch, buildMatchListScope } from '../utils/permissions.js';
+import { canManageTeam, canManageMatch, canCreateMatches, canDeleteMatch, isWithinLiveMatchDeleteWindow, isViewer, viewerMayViewMatch, buildMatchListScope } from '../utils/permissions.js';
 import { computeInnings, computeResult, pickPlayerOfMatch, validateBall, EXTRAS, WICKET_TYPES } from '../engine/scoring.js';
 import { buildView, loadState, decorate, playerNames, resolveMatchXI } from '../services/matchService.js';
 import { MIN_SQUAD, MAX_SQUAD, XI_SIZE } from './teams.js';
@@ -308,12 +308,18 @@ router.get('/', wrap(async (req, res) => {
   const tmDoc = Object.fromEntries(teams.map((t) => [sid(t._id), t]));
   const tm = Object.fromEntries(teams.map((t) => [sid(t._id), { id: sid(t._id), name: t.name, logo: t.logo }]));
   const trnMap = Object.fromEntries(trnDocs.map((t) => [sid(t._id), t]));
+  const legalBallsByMatch = {};
+  for (const inn of innings) {
+    const mid = sid(inn.match);
+    legalBallsByMatch[mid] = (legalBallsByMatch[mid] || 0) + (inn.summary?.legalBalls || 0);
+  }
   res.json({
     items: matches.map((m) => ({
       id: sid(m._id),
       name: m.name,
       format: m.format,
       overs: m.overs,
+      currentInnings: m.currentInnings || 0,
       date: m.date,
       venue: m.venue,
       status: m.status,
@@ -347,7 +353,8 @@ router.get('/', wrap(async (req, res) => {
         tmDoc[sid(m.homeTeam)],
         tmDoc[sid(m.awayTeam)],
         m.tournament ? trnMap[sid(m.tournament)] : null,
-        features
+        features,
+        legalBallsByMatch[sid(m._id)] || 0
       ),
       canRespondApproval: Boolean(
         m.status === 'pending' &&
@@ -365,18 +372,21 @@ router.get('/', wrap(async (req, res) => {
     canCreate: canCreateMatches(req.user),
     matchLimitInfo: await (async () => {
       if (!features.subscriptionEnabled || isAdmin || isViewer(req.user)) {
-        return { enabled: false, unlimited: true, used: 0, limit: null, reached: false };
+        return { enabled: false, unlimited: true, used: 0, limit: null, freeRemaining: null, matchCredits: 0, consumesCredit: false, reached: false };
       }
       const sub = resolveUserSubscription(req.user, features);
       const usage = await getMonthlyUsage(req.user._id);
-      const limit = sub.unlimitedMatches ? null : sub.monthlyMatchLimit;
-      const reached = limit !== null && usage.monthlyMatchesUsed >= limit;
+      const quota = evaluateMatchQuota(sub, usage.monthlyMatchesUsed);
       return {
         enabled: true,
-        unlimited: sub.unlimitedMatches,
-        used: usage.monthlyMatchesUsed,
-        limit,
-        reached,
+        unlimited: quota.unlimited,
+        used: quota.freeUsed,
+        limit: quota.freeLimit,
+        freeRemaining: quota.freeRemaining,
+        matchCredits: quota.matchCredits,
+        consumesCredit: quota.consumesCredit,
+        perMatchPrice: sub.perMatchPrice,
+        reached: quota.reached,
         planName: sub.planName,
         planKey: sub.planKey,
       };
@@ -444,19 +454,21 @@ router.post('/', wrap(async (req, res) => {
   if (!canCreateMatches(req.user)) throw new HttpError(403, 'You do not have permission to create matches');
 
   // Prevent creating a new match while a live match is currently in progress for this user
+  let shouldConsumeMatchCredit = false;
   if (req.user.role !== 'superadmin') {
     const features = await getFeatureFlags();
     if (features.subscriptionEnabled && req.user.role !== 'admin') {
       const sub = resolveUserSubscription(req.user, features);
-      if (!sub.unlimitedMatches && sub.monthlyMatchLimit !== null) {
-        const usage = await getMonthlyUsage(req.user._id);
-        if (usage.monthlyMatchesUsed >= sub.monthlyMatchLimit) {
-          throw new HttpError(
-            403,
-            `Monthly match limit reached (${usage.monthlyMatchesUsed}/${sub.monthlyMatchLimit} matches on ${sub.planName}). Upgrade to All Access for unlimited matches.`
-          );
-        }
+      const usage = await getMonthlyUsage(req.user._id);
+      const quota = evaluateMatchQuota(sub, usage.monthlyMatchesUsed);
+      if (!quota.allowed) {
+        const perMatch = sub.perMatchPrice ?? 5;
+        throw new HttpError(
+          403,
+          `Monthly free matches finished (${quota.freeUsed}/${quota.freeLimit} used on ${sub.planName}). Pay ₹${perMatch}/match, grab 22 matches for ₹100, or subscribe to Monthly Unlimited!`
+        );
       }
+      shouldConsumeMatchCredit = quota.consumesCredit;
     }
 
     const userTeams = await Team.find({ createdBy: req.user._id }).select('_id');
@@ -640,34 +652,53 @@ router.post('/', wrap(async (req, res) => {
     homeXI = await buildXI(home, { playerIds: d.homePlayerIds, guests: [] }, effectiveFixedXI);
   }
 
-  const match = await Match.create({
-    name: d.name || `${home.name} vs ${away.name}`,
-    format: d.format,
-    overs,
-    date: d.date ? new Date(d.date) : undefined,
-    venue: d.venue,
-    homeTeam: home._id,
-    awayTeam: away._id,
-    toss: { winner: tossWinnerId, decision: d.tossDecision },
-    status: requiresApproval ? 'pending' : 'scheduled',
-    approvalStatus: requiresApproval ? 'pending' : 'none',
-    fixedXI: effectiveFixedXI,
-    xi: {
-      home: homeXI,
-      away: isGuest
-        ? createdAwayPlayers.map((p) => ({
-            player: p._id,
-            name: p.name,
-            role: p.role,
-            jerseyNumber: p.jerseyNumber,
-            guest: true,
-          }))
-        : [],
-    },
-    tieBreaker: d.tieBreaker,
-    createdBy: req.user._id,
-  });
-  await audit(req.user, 'match.create', 'Match', match._id, { name: match.name, format: match.format, overs, isGuest, requiresApproval });
+  if (shouldConsumeMatchCredit) {
+    const deducted = await User.findOneAndUpdate(
+      { _id: req.user._id, matchCredits: { $gte: 1 } },
+      { $inc: { matchCredits: -1 } },
+      { new: true }
+    );
+    if (!deducted) {
+      throw new HttpError(403, 'Monthly free matches finished and no match credits remain. Please purchase a match pass or monthly subscription.');
+    }
+  }
+
+  let match;
+  try {
+    match = await Match.create({
+      name: d.name || `${home.name} vs ${away.name}`,
+      format: d.format,
+      overs,
+      date: d.date ? new Date(d.date) : undefined,
+      venue: d.venue,
+      homeTeam: home._id,
+      awayTeam: away._id,
+      toss: { winner: tossWinnerId, decision: d.tossDecision },
+      status: requiresApproval ? 'pending' : 'scheduled',
+      approvalStatus: requiresApproval ? 'pending' : 'none',
+      fixedXI: effectiveFixedXI,
+      xi: {
+        home: homeXI,
+        away: isGuest
+          ? createdAwayPlayers.map((p) => ({
+              player: p._id,
+              name: p.name,
+              role: p.role,
+              jerseyNumber: p.jerseyNumber,
+              guest: true,
+            }))
+          : [],
+      },
+      tieBreaker: d.tieBreaker,
+      createdBy: req.user._id,
+    });
+  } catch (err) {
+    if (shouldConsumeMatchCredit) {
+      await User.findByIdAndUpdate(req.user._id, { $inc: { matchCredits: 1 } }).catch(() => {});
+    }
+    throw err;
+  }
+  await audit(req.user, 'match.create', 'Match', match._id, { name: match.name, format: match.format, overs, isGuest, requiresApproval, creditUsed: shouldConsumeMatchCredit });
   res.status(201).json(await buildView(match, req.user));
 }));
 
@@ -764,17 +795,21 @@ router.put('/:id', wrap(async (req, res) => {
 
 router.delete('/:id', wrap(async (req, res) => {
   const match = await getMatch(req.params.id);
-  const [homeDoc, awayDoc, trnDoc, features] = await Promise.all([
+  const [homeDoc, awayDoc, trnDoc, features, innSummaries] = await Promise.all([
     Team.findById(match.homeTeam).select('createdBy').lean(),
     Team.findById(match.awayTeam).select('createdBy').lean(),
     match.tournament ? Tournament.findById(match.tournament).select('organizer').lean() : Promise.resolve(null),
     getFeatureFlags(),
+    match.status === 'live' ? Innings.find({ match: match._id }).select('summary.legalBalls').lean() : Promise.resolve([]),
   ]);
-  if (!canDeleteMatch(req.user, match, homeDoc, awayDoc, trnDoc, features)) {
+  const legalBallsBowled = innSummaries.reduce((sum, inn) => sum + (inn.summary?.legalBalls || 0), 0);
+  if (!canDeleteMatch(req.user, match, homeDoc, awayDoc, trnDoc, features, legalBallsBowled)) {
     throw new HttpError(
       403,
       match.status === 'completed' && req.user.role !== 'superadmin'
         ? 'Completed matches can only be deleted by Super Admin'
+        : match.status === 'live' && !isWithinLiveMatchDeleteWindow(match, legalBallsBowled)
+        ? 'Live matches can only be deleted within the first 5 overs (25% of the match)'
         : 'Match delete permission is disabled by administrator'
     );
   }

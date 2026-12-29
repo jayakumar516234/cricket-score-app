@@ -53,15 +53,30 @@ export default function SuperAdminSubscriptions() {
   // Modals
   const [editPlansOpen, setEditPlansOpen] = useState(false);
   const [planDrafts, setPlanDrafts] = useState([]);
+  const [packDrafts, setPackDrafts] = useState([]);
+  const [trnPackDrafts, setTrnPackDrafts] = useState([]);
+  const [perMatchDraft, setPerMatchDraft] = useState(5);
   const [freeLimitDraft, setFreeLimitDraft] = useState(1);
+  const [welcomeCountDraft, setWelcomeCountDraft] = useState(5);
+  const [welcomeEnabledDraft, setWelcomeEnabledDraft] = useState(true);
+  const [monthlyFreeEnabledDraft, setMonthlyFreeEnabledDraft] = useState(true);
+  const [monthlyPlansEnabledDraft, setMonthlyPlansEnabledDraft] = useState(true);
+  const [matchCreditsEnabledDraft, setMatchCreditsEnabledDraft] = useState(true);
+  const [trnPacksEnabledDraft, setTrnPacksEnabledDraft] = useState(true);
+  const [offerBannerEnabledDraft, setOfferBannerEnabledDraft] = useState(true);
+  const [offerBannerTextDraft, setOfferBannerTextDraft] = useState('');
   const [modeDraft, setModeDraft] = useState('test');
 
   const [assignOpen, setAssignOpen] = useState(false);
   const [candidates, setCandidates] = useState({ teams: [], users: [] });
+  const [assignKind, setAssignKind] = useState('plan'); // 'plan' | 'credits' | 'trn_credits'
   const [assignTargetType, setAssignTargetType] = useState('team'); // 'team' | 'user'
   const [assignTeamId, setAssignTeamId] = useState('');
   const [assignUserId, setAssignUserId] = useState('');
   const [assignPlanKey, setAssignPlanKey] = useState('tournament_pro');
+  const [assignPackKey, setAssignPackKey] = useState('pack_22');
+  const [assignTrnPackKey, setAssignTrnPackKey] = useState('trn_1');
+  const [assignCreditsCount, setAssignCreditsCount] = useState('22');
   const [assignAmount, setAssignAmount] = useState('');
   const [assignDays, setAssignDays] = useState('30');
   const [assignNotes, setAssignNotes] = useState('');
@@ -130,11 +145,95 @@ export default function SuperAdminSubscriptions() {
 
   const openEditPlans = () => {
     const plans = Array.isArray(features?.subscriptionPlans) ? features.subscriptionPlans : [];
+    const packs = Array.isArray(features?.subscriptionMatchPacks) ? features.subscriptionMatchPacks : [];
+    const trnPacks = Array.isArray(features?.subscriptionTournamentPacks) ? features.subscriptionTournamentPacks : [];
     setPlanDrafts(plans.map((p) => ({ ...p })));
+    setPackDrafts(packs.map((p) => ({ ...p })));
+    setTrnPackDrafts(trnPacks.map((p) => ({ ...p })));
+    setPerMatchDraft(Number(features?.perMatchPrice ?? 5));
     setFreeLimitDraft(Number(features?.subscriptionFreeTournamentLimit ?? 1));
+    setWelcomeCountDraft(Number(features?.welcomeFreeMatchesCount ?? 5));
+    setWelcomeEnabledDraft(features?.welcomeFreeMatchesEnabled !== false);
+    setMonthlyFreeEnabledDraft(features?.monthlyFreeMatchesEnabled !== false);
+    setMonthlyPlansEnabledDraft(features?.monthlyPlansEnabled !== false);
+    setMatchCreditsEnabledDraft(features?.matchCreditsEnabled !== false);
+    setTrnPacksEnabledDraft(features?.tournamentPacksEnabled !== false);
+    setOfferBannerEnabledDraft(features?.subscriptionOfferBannerEnabled !== false);
+    setOfferBannerTextDraft(features?.subscriptionOfferBannerText || '');
     setModeDraft(features?.subscriptionMode || 'test');
     setActionError('');
     setEditPlansOpen(true);
+  };
+
+  const quickToggleFeature = async (key, label) => {
+    if (!features || savingConfig) return;
+    const nextVal = !(features[key] !== false);
+    setSavingConfig(true);
+    setActionError('');
+    try {
+      const res = await api('/config/features', {
+        method: 'PUT',
+        body: { [key]: nextVal },
+      });
+      setFeatures(res.features);
+      invalidateCache(['/config/features/public', '/subscriptions/me', '/matches', '/tournaments']);
+      if (reloadMenuConfig) await reloadMenuConfig();
+      notify(`${label} turned ${nextVal ? 'ON' : 'OFF'}.`);
+    } catch (err) {
+      setActionError(err.message || `Failed to toggle ${label}`);
+    } finally {
+      setSavingConfig(false);
+    }
+  };
+
+  const toggleTrnPackEnabled = async (packKey) => {
+    if (!features || savingConfig) return;
+    const currentPacks = Array.isArray(features.subscriptionTournamentPacks) ? features.subscriptionTournamentPacks : [];
+    const target = currentPacks.find((p) => p.key === packKey);
+    if (!target) return;
+
+    const nextPacks = currentPacks.map((p) => (p.key === packKey ? { ...p, enabled: !p.enabled } : p));
+    setSavingConfig(true);
+    setActionError('');
+    try {
+      const res = await api('/config/features', {
+        method: 'PUT',
+        body: { subscriptionTournamentPacks: nextPacks },
+      });
+      setFeatures(res.features);
+      invalidateCache(['/config/features/public', '/subscriptions/me', '/tournaments']);
+      if (reloadMenuConfig) await reloadMenuConfig();
+      notify(`${target.name} turned ${!target.enabled ? 'ON' : 'OFF'}.`);
+    } catch (err) {
+      setActionError(err.message || 'Failed to update tournament pack');
+    } finally {
+      setSavingConfig(false);
+    }
+  };
+
+  const togglePackEnabled = async (packKey) => {
+    if (!features || savingConfig) return;
+    const currentPacks = Array.isArray(features.subscriptionMatchPacks) ? features.subscriptionMatchPacks : [];
+    const target = currentPacks.find((p) => p.key === packKey);
+    if (!target) return;
+
+    const nextPacks = currentPacks.map((p) => (p.key === packKey ? { ...p, enabled: !p.enabled } : p));
+    setSavingConfig(true);
+    setActionError('');
+    try {
+      const res = await api('/config/features', {
+        method: 'PUT',
+        body: { subscriptionMatchPacks: nextPacks },
+      });
+      setFeatures(res.features);
+      invalidateCache(['/config/features/public', '/subscriptions/me', '/matches']);
+      if (reloadMenuConfig) await reloadMenuConfig();
+      notify(`${target.name} turned ${!target.enabled ? 'ON' : 'OFF'}.`);
+    } catch (err) {
+      setActionError(err.message || 'Failed to update pack status');
+    } finally {
+      setSavingConfig(false);
+    }
   };
 
   const togglePlanEnabled = async (planKey) => {
@@ -195,15 +294,26 @@ export default function SuperAdminSubscriptions() {
         method: 'PUT',
         body: {
           subscriptionPlans: planDrafts,
+          subscriptionMatchPacks: packDrafts,
+          subscriptionTournamentPacks: trnPackDrafts,
+          perMatchPrice: Number(perMatchDraft),
           subscriptionFreeTournamentLimit: Number(freeLimitDraft),
+          welcomeFreeMatchesCount: Number(welcomeCountDraft),
+          welcomeFreeMatchesEnabled: Boolean(welcomeEnabledDraft),
+          monthlyFreeMatchesEnabled: Boolean(monthlyFreeEnabledDraft),
+          monthlyPlansEnabled: Boolean(monthlyPlansEnabledDraft),
+          matchCreditsEnabled: Boolean(matchCreditsEnabledDraft),
+          tournamentPacksEnabled: Boolean(trnPacksEnabledDraft),
+          subscriptionOfferBannerEnabled: Boolean(offerBannerEnabledDraft),
+          subscriptionOfferBannerText: offerBannerTextDraft,
           subscriptionMode: modeDraft,
         },
       });
       setFeatures(res.features);
-      invalidateCache(['/config/features/public', '/tournaments']);
+      invalidateCache(['/config/features/public', '/tournaments', '/subscriptions/me', '/matches']);
       if (reloadMenuConfig) await reloadMenuConfig();
       setEditPlansOpen(false);
-      notify('Subscription plans & rules updated!');
+      notify('Subscription plans, packs & offers updated!');
     } catch (err) {
       setActionError(err.message || 'Failed to save plan settings');
     } finally {
@@ -214,13 +324,25 @@ export default function SuperAdminSubscriptions() {
   const openAssignModal = async () => {
     setActionError('');
     setAssignOpen(true);
+    setAssignKind('plan');
     const availablePlans = features?.subscriptionPlans || [];
+    const availablePacks = features?.subscriptionMatchPacks || [];
+    const availableTrnPacks = features?.subscriptionTournamentPacks || [];
     const preferred =
       availablePlans.find((p) => p.enabled && p.key !== 'free') ||
       availablePlans.find((p) => p.key === 'tournament_pro') ||
       availablePlans[0];
+    const preferredPack =
+      availablePacks.find((p) => p.key === 'pack_22') ||
+      availablePacks[0];
+    const preferredTrnPack =
+      availableTrnPacks.find((p) => p.key === 'trn_1') ||
+      availableTrnPacks[0];
     setAssignPlanKey(preferred?.key || 'free');
-    setAssignAmount(String(preferred?.price ?? 50));
+    setAssignPackKey(preferredPack?.key || 'pack_22');
+    setAssignTrnPackKey(preferredTrnPack?.key || 'trn_1');
+    setAssignCreditsCount(String(preferredPack?.matches ?? 22));
+    setAssignAmount(String(preferred?.price ?? 59));
     setAssignDays(String(preferred?.periodDays ?? 30));
     setAssignNotes('');
     try {
@@ -244,23 +366,47 @@ export default function SuperAdminSubscriptions() {
     setAssignBusy(true);
     setActionError('');
     try {
-      const res = await api('/subscriptions/admin/assign', {
-        method: 'POST',
-        body: {
-          ...(assignTargetType === 'team' ? { teamId: assignTeamId } : { userId: assignUserId }),
-          planKey: assignPlanKey,
-          amount: assignAmount !== '' ? Number(assignAmount) : undefined,
-          periodDays: assignDays !== '' ? Number(assignDays) : undefined,
-          notes: assignNotes.trim(),
-        },
-      });
+      const targetPayload = assignTargetType === 'team' ? { teamId: assignTeamId } : { userId: assignUserId };
+      const res =
+        assignKind === 'credits'
+          ? await api('/subscriptions/admin/add-credits', {
+              method: 'POST',
+              body: {
+                ...targetPayload,
+                packKey: assignPackKey !== 'custom' ? assignPackKey : undefined,
+                matches: Number(assignCreditsCount) || undefined,
+                amount: assignAmount !== '' ? Number(assignAmount) : undefined,
+                notes: assignNotes.trim(),
+              },
+            })
+          : assignKind === 'trn_credits'
+          ? await api('/subscriptions/admin/add-tournament-credits', {
+              method: 'POST',
+              body: {
+                ...targetPayload,
+                packKey: assignTrnPackKey !== 'custom' ? assignTrnPackKey : undefined,
+                tournaments: Number(assignCreditsCount) || undefined,
+                amount: assignAmount !== '' ? Number(assignAmount) : undefined,
+                notes: assignNotes.trim(),
+              },
+            })
+          : await api('/subscriptions/admin/assign', {
+              method: 'POST',
+              body: {
+                ...targetPayload,
+                planKey: assignPlanKey,
+                amount: assignAmount !== '' ? Number(assignAmount) : undefined,
+                periodDays: assignDays !== '' ? Number(assignDays) : undefined,
+                notes: assignNotes.trim(),
+              },
+            });
       setAssignOpen(false);
       setAssignTeamId('');
       setAssignUserId('');
-      notify(res.message || 'Subscription updated!');
+      notify(res.message || 'Updated successfully!');
       reload();
     } catch (err) {
-      setActionError(err.message || 'Failed to assign subscription');
+      setActionError(err.message || 'Failed to assign');
     } finally {
       setAssignBusy(false);
     }
@@ -298,9 +444,11 @@ export default function SuperAdminSubscriptions() {
     }
   };
 
-  const summary = data?.summary || { totalRevenue: 0, activeCount: 0, adFreeCount: 0, tournamentProCount: 0, totalCount: 0 };
+  const summary = data?.summary || { totalRevenue: 0, activeCount: 0, adFreeCount: 0, tournamentProCount: 0, creditPackCount: 0, totalCount: 0 };
   const items = data?.items || [];
   const plans = features?.subscriptionPlans || [];
+  const matchPacks = features?.subscriptionMatchPacks || [];
+  const trnPacks = features?.subscriptionTournamentPacks || [];
 
   return (
     <div className="space-y-4">
@@ -431,7 +579,7 @@ export default function SuperAdminSubscriptions() {
                     {p.enabled ? '● ON (Visible)' : '○ OFF (Hidden)'}
                   </span>
                   <span className="text-slate-400">
-                    · {p.unlimitedMatches ? 'Unlimited' : `${p.monthlyMatchLimit ?? 15}`} matches/mo
+                    · {p.unlimitedMatches ? 'Unlimited' : `${p.monthlyMatchLimit ?? 5}`} matches/mo
                   </span>
                   <span className="text-slate-400">
                     · {p.unlimitedTournaments ? 'Unlimited' : `${p.monthlyTournamentLimit ?? 1}`} trn/mo
@@ -442,6 +590,124 @@ export default function SuperAdminSubscriptions() {
                 </div>
               </div>
             ))}
+          </div>
+        )}
+
+        {/* Match Credit Packs Quick Toggles (₹5/match, ₹100 for 22 matches) */}
+        {matchPacks.length > 0 && (
+          <div className="pt-2 border-t border-white/10 space-y-2">
+            <div className="text-[10.5px] font-black uppercase tracking-wider text-emerald-300">
+              Pay-Per-Match Credit Packs (₹{features?.perMatchPrice ?? 5}/match after monthly free)
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              {matchPacks.map((pk) => (
+                <div
+                  key={pk.key}
+                  className={`rounded-xl border px-3 py-2 flex items-center justify-between gap-2 ${
+                    pk.enabled ? 'bg-white/10 border-emerald-400/40' : 'bg-white/5 border-white/10 opacity-75'
+                  }`}
+                >
+                  <div className="min-w-0">
+                    <div className="text-xs font-black text-white truncate">
+                      {pk.name} · {pk.matches} {pk.matches === 1 ? 'Match' : 'Matches'}
+                    </div>
+                    <div className="text-[10px] text-slate-300 truncate">
+                      {pk.originalPrice > pk.price ? `MRP ₹${pk.originalPrice} · ` : ''}{pk.badge || pk.description}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <span className="rounded-full bg-emerald-400/20 text-emerald-200 px-2 py-0.5 text-[11px] font-black">
+                      ₹{pk.price}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={savingConfig}
+                      onClick={() => togglePackEnabled(pk.key)}
+                      className={`rounded-full px-2 py-0.5 text-[10px] font-black transition cursor-pointer ${
+                        pk.enabled ? 'bg-emerald-500 text-white hover:bg-emerald-600' : 'bg-slate-700 text-slate-300'
+                      }`}
+                    >
+                      {pk.enabled ? 'ON' : 'OFF'}
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Tournament Credit Packs Quick Toggles (₹50 / 1 Trn, ₹500 / 12 Trn) */}
+        {trnPacks.length > 0 && (
+          <div className="pt-2 border-t border-white/10 space-y-2">
+            <div className="text-[10.5px] font-black uppercase tracking-wider text-amber-300">
+              Tournament Packs (Editable ₹20 / ₹50 / ₹500)
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              {trnPacks.map((pk) => (
+                <div
+                  key={pk.key}
+                  className={`rounded-xl border px-3 py-2 flex items-center justify-between gap-2 ${
+                    pk.enabled ? 'bg-white/10 border-amber-400/40' : 'bg-white/5 border-white/10 opacity-75'
+                  }`}
+                >
+                  <div className="min-w-0">
+                    <div className="text-xs font-black text-white truncate">
+                      {pk.name} · {pk.tournaments} {pk.tournaments === 1 ? 'Tournament' : 'Tournaments'}
+                    </div>
+                    <div className="text-[10px] text-slate-300 truncate">
+                      {pk.originalPrice > pk.price ? `MRP ₹${pk.originalPrice} · ` : ''}{pk.badge || pk.description}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <span className="rounded-full bg-amber-400/20 text-amber-200 px-2 py-0.5 text-[11px] font-black">
+                      ₹{pk.price}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={savingConfig}
+                      onClick={() => toggleTrnPackEnabled(pk.key)}
+                      className={`rounded-full px-2 py-0.5 text-[10px] font-black transition cursor-pointer ${
+                        pk.enabled ? 'bg-emerald-500 text-white hover:bg-emerald-600' : 'bg-slate-700 text-slate-300'
+                      }`}
+                    >
+                      {pk.enabled ? 'ON' : 'OFF'}
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Section-level ON/OFF Switches (Super Admin) */}
+        {features && (
+          <div className="pt-2 border-t border-white/10 flex flex-wrap gap-1.5">
+            {[
+              ['monthlyFreeMatchesEnabled', `Monthly Free (${plans.find((p) => p.key === 'free')?.monthlyMatchLimit ?? 5}/mo)`],
+              ['welcomeFreeMatchesEnabled', `1st-Login Gift (${features.welcomeFreeMatchesCount ?? 5} Matches)`],
+              ['monthlyPlansEnabled', 'Monthly Plans (₹59)'],
+              ['matchCreditsEnabled', 'Match Packs (₹5/₹100)'],
+              ['tournamentPacksEnabled', 'Tournament Packs (₹50/₹500)'],
+              ['subscriptionOfferBannerEnabled', 'Offer Banner'],
+            ].map(([flagKey, label]) => {
+              const on = features[flagKey] !== false;
+              return (
+                <button
+                  key={flagKey}
+                  type="button"
+                  disabled={savingConfig}
+                  onClick={() => quickToggleFeature(flagKey, label)}
+                  className={`rounded-lg border px-2.5 py-1 text-[10.5px] font-bold transition cursor-pointer ${
+                    on
+                      ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200 hover:bg-emerald-500/30'
+                      : 'bg-white/5 border-white/15 text-slate-400 hover:bg-white/10'
+                  }`}
+                >
+                  {on ? '✓ ' : '✕ '}
+                  {label}: {on ? 'ON' : 'OFF'}
+                </button>
+              );
+            })}
           </div>
         )}
       </div>
@@ -463,14 +729,14 @@ export default function SuperAdminSubscriptions() {
           <div className="text-[10px] text-amber-700">Live subscribers</div>
         </div>
         <div className="card p-3 border border-sky-200 bg-sky-50/50">
-          <div className="text-[10px] font-bold uppercase tracking-wider text-sky-700">Ad-Free Plan</div>
-          <div className="text-xl font-black text-sky-900 mt-0.5">{summary.adFreeCount}</div>
-          <div className="text-[10px] text-sky-700">₹{plans.find((p) => p.key === 'ad_free')?.price ?? 29} tier</div>
+          <div className="text-[10px] font-bold uppercase tracking-wider text-sky-700">Match Packs</div>
+          <div className="text-xl font-black text-sky-900 mt-0.5">{summary.creditPackCount || 0}</div>
+          <div className="text-[10px] text-sky-700">₹5/match · ₹100 (22)</div>
         </div>
         <div className="card p-3 border border-purple-200 bg-purple-50/50">
-          <div className="text-[10px] font-bold uppercase tracking-wider text-purple-700">All Access</div>
+          <div className="text-[10px] font-bold uppercase tracking-wider text-purple-700">Monthly Unlimited</div>
           <div className="text-xl font-black text-purple-900 mt-0.5">{summary.tournamentProCount}</div>
-          <div className="text-[10px] text-purple-700">₹{plans.find((p) => p.key === 'tournament_pro')?.price ?? 50} tier</div>
+          <div className="text-[10px] text-purple-700">₹{plans.find((p) => p.key === 'tournament_pro')?.price ?? 59} tier</div>
         </div>
       </div>
 
@@ -544,7 +810,7 @@ export default function SuperAdminSubscriptions() {
                       </span>
                     )}
                     <span className={`badge border text-[10px] font-bold ${PLAN_BADGES[item.planKey] || PLAN_BADGES.free}`}>
-                      {item.planName}
+                      {item.planName}{item.purchaseType === 'credits' && item.creditsAdded ? ` (+${item.creditsAdded} Matches)` : ''}
                     </span>
                     <span className={`badge border text-[10px] font-bold capitalize ${STATUS_BADGES[item.status] || ''}`}>
                       {item.status}
@@ -577,31 +843,101 @@ export default function SuperAdminSubscriptions() {
       {/* MODAL 1: Edit 3 Plans & Rules */}
       <Modal open={editPlansOpen} onClose={() => setEditPlansOpen(false)} title="Edit Subscription Plans & Rules" wide>
         <form onSubmit={handleSavePlans} className="space-y-4 text-xs sm:text-sm">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3">
-            <div>
-              <label className="label font-bold">Free Tournaments Allowed</label>
-              <DropdownSelect
-                value={String(freeLimitDraft)}
-                onChange={(v) => setFreeLimitDraft(Number(v))}
-                options={[
-                  { value: '0', label: '0 (Subscription needed for every tournament)' },
-                  { value: '1', label: '1 Free Tournament (2nd requires ₹50 Pro)' },
-                  { value: '2', label: '2 Free Tournaments' },
-                ]}
-              />
-            </div>
-            <div>
-              <label className="label font-bold">Activation Mode (No Bank Setup)</label>
-              <DropdownSelect
-                value={modeDraft}
-                onChange={setModeDraft}
-                options={[
-                  { value: 'test', label: 'In-App Test Checkout (1-Click Activate)' },
-                  { value: 'admin_only', label: 'Super Admin Assign Only' },
-                ]}
-              />
-            </div>
-          </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3">
+                  <div>
+                    <label className="label font-bold">Free Trial Tournaments (1st Experience)</label>
+                    <DropdownSelect
+                      value={String(freeLimitDraft)}
+                      onChange={(v) => setFreeLimitDraft(Number(v))}
+                      options={[
+                        { value: '0', label: '0 (Paid Only · ₹50/pack required from 1st)' },
+                        { value: '1', label: '1 Free Trial Tournament (Recommended · 2nd Paid)' },
+                        { value: '2', label: '2 Free Trial Tournaments' },
+                      ]}
+                    />
+                  </div>
+                  <div>
+                    <label className="label font-bold">Activation Mode</label>
+                    <DropdownSelect
+                      value={modeDraft}
+                      onChange={setModeDraft}
+                      options={[
+                        { value: 'test', label: 'In-App Test Checkout (1-Click)' },
+                        { value: 'admin_only', label: 'Super Admin Assign Only' },
+                      ]}
+                    />
+                  </div>
+                  <div>
+                    <label className="label font-bold">Default Per-Match Rate (₹)</label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={10000}
+                      value={perMatchDraft}
+                      onChange={(e) => setPerMatchDraft(Math.max(0, Number(e.target.value) || 0))}
+                      className="input text-xs font-bold"
+                    />
+                  </div>
+                  <div>
+                    <label className="label font-bold">1st-Login Welcome Bonus Matches</label>
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="number"
+                        min={0}
+                        max={50}
+                        value={welcomeCountDraft}
+                        onChange={(e) => setWelcomeCountDraft(Math.max(0, Number(e.target.value) || 0))}
+                        className="input text-xs font-bold flex-1"
+                      />
+                      <label className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-700 shrink-0 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={welcomeEnabledDraft}
+                          onChange={(e) => setWelcomeEnabledDraft(e.target.checked)}
+                        />
+                        <span>ON</span>
+                      </label>
+                    </div>
+                  </div>
+                  <div className="sm:col-span-2">
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="label font-bold !mb-0">Offer Banner Text</label>
+                      <label className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={offerBannerEnabledDraft}
+                          onChange={(e) => setOfferBannerEnabledDraft(e.target.checked)}
+                        />
+                        <span>Show Banner</span>
+                      </label>
+                    </div>
+                    <input
+                      type="text"
+                      value={offerBannerTextDraft}
+                      onChange={(e) => setOfferBannerTextDraft(e.target.value)}
+                      placeholder="e.g. 🎉 10% OFF on 10 Match Pack · 12 Tournaments ₹500!"
+                      className="input text-xs"
+                    />
+                  </div>
+                  <div className="sm:col-span-2 flex flex-wrap gap-4 pt-1 border-t border-slate-200 text-xs font-bold text-slate-700">
+                    <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                      <input type="checkbox" checked={monthlyFreeEnabledDraft} onChange={(e) => setMonthlyFreeEnabledDraft(e.target.checked)} />
+                      <span>Monthly Free Quota ON</span>
+                    </label>
+                    <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                      <input type="checkbox" checked={monthlyPlansEnabledDraft} onChange={(e) => setMonthlyPlansEnabledDraft(e.target.checked)} />
+                      <span>Monthly Plans ON</span>
+                    </label>
+                    <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                      <input type="checkbox" checked={matchCreditsEnabledDraft} onChange={(e) => setMatchCreditsEnabledDraft(e.target.checked)} />
+                      <span>Match Credit Packs ON</span>
+                    </label>
+                    <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                      <input type="checkbox" checked={trnPacksEnabledDraft} onChange={(e) => setTrnPacksEnabledDraft(e.target.checked)} />
+                      <span>Tournament Packs ON</span>
+                    </label>
+                  </div>
+                </div>
 
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-black text-slate-700">
@@ -839,6 +1175,297 @@ export default function SuperAdminSubscriptions() {
             })}
           </div>
 
+          {/* Match Credit Packs Editor */}
+          <div className="space-y-2.5 pt-2 border-t">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-black text-emerald-800">
+                Pay-Per-Match Credit Packs ({packDrafts.length})
+              </span>
+              {packDrafts.length < 10 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const suffix = Date.now().toString(36).slice(-4);
+                    setPackDrafts((prev) => [
+                      ...prev,
+                      {
+                        key: `pack_${suffix}_${prev.length + 1}`,
+                        name: 'Custom Match Pack',
+                        matches: 10,
+                        price: 45,
+                        enabled: true,
+                        isCustom: true,
+                        badge: 'Value Pack',
+                        description: '10 extra matches anytime',
+                      },
+                    ]);
+                  }}
+                  className="btn btn-outline !py-1 !px-2 text-[11px] font-bold"
+                >
+                  <Plus className="h-3.5 w-3.5" /> Add Pack
+                </button>
+              )}
+            </div>
+            <div className="space-y-2">
+              {packDrafts.map((pk, idx) => {
+                const isCorePack = pk.key === 'pack_1' || pk.key === 'pack_22';
+                return (
+                  <div key={pk.key} className="rounded-xl border border-emerald-200 bg-emerald-50/30 p-3 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-black text-emerald-900">{pk.name}</span>
+                      <div className="flex items-center gap-2">
+                        <label className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-700 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={Boolean(pk.enabled)}
+                            onChange={(e) => {
+                              const next = [...packDrafts];
+                              next[idx] = { ...next[idx], enabled: e.target.checked };
+                              setPackDrafts(next);
+                            }}
+                          />
+                          <span>ON</span>
+                        </label>
+                        {!isCorePack && (
+                          <button
+                            type="button"
+                            onClick={() => setPackDrafts((prev) => prev.filter((_, i) => i !== idx))}
+                            className="text-rose-600 p-1 rounded hover:bg-rose-50"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                      <div className="col-span-2 sm:col-span-1">
+                        <label className="block text-[10px] font-bold text-slate-500 mb-0.5">Pack Name</label>
+                        <input
+                          type="text"
+                          value={pk.name}
+                          onChange={(e) => {
+                            const next = [...packDrafts];
+                            next[idx] = { ...next[idx], name: e.target.value };
+                            setPackDrafts(next);
+                          }}
+                          className="input !py-1 text-xs font-bold"
+                          required
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-bold text-slate-500 mb-0.5">Matches</label>
+                        <input
+                          type="number"
+                          min={1}
+                          max={1000}
+                          value={pk.matches}
+                          onChange={(e) => {
+                            const next = [...packDrafts];
+                            next[idx] = { ...next[idx], matches: Math.max(1, Number(e.target.value) || 1) };
+                            setPackDrafts(next);
+                          }}
+                          className="input !py-1 text-xs font-bold"
+                          required
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-bold text-slate-500 mb-0.5">Offer Price (₹)</label>
+                        <input
+                          type="number"
+                          min={0}
+                          max={100000}
+                          value={pk.price}
+                          onChange={(e) => {
+                            const next = [...packDrafts];
+                            next[idx] = { ...next[idx], price: Math.max(0, Number(e.target.value) || 0) };
+                            setPackDrafts(next);
+                          }}
+                          className="input !py-1 text-xs font-bold"
+                          required
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-bold text-slate-500 mb-0.5">Strike MRP (₹)</label>
+                        <input
+                          type="number"
+                          min={0}
+                          max={100000}
+                          value={pk.originalPrice ?? 0}
+                          onChange={(e) => {
+                            const next = [...packDrafts];
+                            next[idx] = { ...next[idx], originalPrice: Math.max(0, Number(e.target.value) || 0) };
+                            setPackDrafts(next);
+                          }}
+                          className="input !py-1 text-xs"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-bold text-slate-500 mb-0.5">Offer Tag</label>
+                        <input
+                          type="text"
+                          value={pk.badge || ''}
+                          placeholder="10% OFF"
+                          onChange={(e) => {
+                            const next = [...packDrafts];
+                            next[idx] = { ...next[idx], badge: e.target.value };
+                            setPackDrafts(next);
+                          }}
+                          className="input !py-1 text-xs"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Tournament Credit Packs Editor */}
+          <div className="space-y-2.5 pt-2 border-t">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-black text-amber-800">
+                Tournament Credit Packs ({trnPackDrafts.length})
+              </span>
+              {trnPackDrafts.length < 10 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const suffix = Date.now().toString(36).slice(-4);
+                    setTrnPackDrafts((prev) => [
+                      ...prev,
+                      {
+                        key: `trn_${suffix}_${prev.length + 1}`,
+                        name: 'Custom Tournament Pack',
+                        tournaments: 5,
+                        price: 200,
+                        originalPrice: 250,
+                        enabled: true,
+                        isCustom: true,
+                        badge: '20% OFF',
+                        description: '5 tournaments pack',
+                      },
+                    ]);
+                  }}
+                  className="btn btn-outline !py-1 !px-2 text-[11px] font-bold"
+                >
+                  <Plus className="h-3.5 w-3.5" /> Add Pack
+                </button>
+              )}
+            </div>
+            <div className="space-y-2">
+              {trnPackDrafts.map((pk, idx) => {
+                const isCoreTrn = pk.key === 'trn_1' || pk.key === 'trn_12';
+                return (
+                  <div key={pk.key} className="rounded-xl border border-amber-200 bg-amber-50/30 p-3 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-black text-amber-900">{pk.name}</span>
+                      <div className="flex items-center gap-2">
+                        <label className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-700 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={Boolean(pk.enabled)}
+                            onChange={(e) => {
+                              const next = [...trnPackDrafts];
+                              next[idx] = { ...next[idx], enabled: e.target.checked };
+                              setTrnPackDrafts(next);
+                            }}
+                          />
+                          <span>ON</span>
+                        </label>
+                        {!isCoreTrn && (
+                          <button
+                            type="button"
+                            onClick={() => setTrnPackDrafts((prev) => prev.filter((_, i) => i !== idx))}
+                            className="text-rose-600 p-1 rounded hover:bg-rose-50"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                      <div className="col-span-2 sm:col-span-1">
+                        <label className="block text-[10px] font-bold text-slate-500 mb-0.5">Pack Name</label>
+                        <input
+                          type="text"
+                          value={pk.name}
+                          onChange={(e) => {
+                            const next = [...trnPackDrafts];
+                            next[idx] = { ...next[idx], name: e.target.value };
+                            setTrnPackDrafts(next);
+                          }}
+                          className="input !py-1 text-xs font-bold"
+                          required
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-bold text-slate-500 mb-0.5">Tournaments</label>
+                        <input
+                          type="number"
+                          min={1}
+                          max={500}
+                          value={pk.tournaments}
+                          onChange={(e) => {
+                            const next = [...trnPackDrafts];
+                            next[idx] = { ...next[idx], tournaments: Math.max(1, Number(e.target.value) || 1) };
+                            setTrnPackDrafts(next);
+                          }}
+                          className="input !py-1 text-xs font-bold"
+                          required
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-bold text-slate-500 mb-0.5">Offer Price (₹)</label>
+                        <input
+                          type="number"
+                          min={0}
+                          max={100000}
+                          value={pk.price}
+                          onChange={(e) => {
+                            const next = [...trnPackDrafts];
+                            next[idx] = { ...next[idx], price: Math.max(0, Number(e.target.value) || 0) };
+                            setTrnPackDrafts(next);
+                          }}
+                          className="input !py-1 text-xs font-bold"
+                          required
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-bold text-slate-500 mb-0.5">Strike MRP (₹)</label>
+                        <input
+                          type="number"
+                          min={0}
+                          max={100000}
+                          value={pk.originalPrice ?? 0}
+                          onChange={(e) => {
+                            const next = [...trnPackDrafts];
+                            next[idx] = { ...next[idx], originalPrice: Math.max(0, Number(e.target.value) || 0) };
+                            setTrnPackDrafts(next);
+                          }}
+                          className="input !py-1 text-xs"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-bold text-slate-500 mb-0.5">Offer Tag</label>
+                        <input
+                          type="text"
+                          value={pk.badge || ''}
+                          placeholder="17% OFF"
+                          onChange={(e) => {
+                            const next = [...trnPackDrafts];
+                            next[idx] = { ...next[idx], badge: e.target.value };
+                            setTrnPackDrafts(next);
+                          }}
+                          className="input !py-1 text-xs"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
           <div className="flex justify-end gap-2 pt-2 border-t">
             <button type="button" onClick={() => setEditPlansOpen(false)} className="btn btn-outline text-xs">
               Cancel
@@ -852,8 +1479,42 @@ export default function SuperAdminSubscriptions() {
       </Modal>
 
       {/* MODAL 2: Super Admin Assign / Add Team Subscription */}
-      <Modal open={assignOpen} onClose={() => setAssignOpen(false)} title="Assign Team Subscription">
+      <Modal open={assignOpen} onClose={() => setAssignOpen(false)} title="Assign Subscription or Credits">
         <form onSubmit={handleAssignSubmit} className="space-y-3.5 text-xs sm:text-sm">
+          <div className="grid grid-cols-3 gap-1.5">
+            {[
+              ['plan', 'Monthly Plan'],
+              ['credits', 'Match Credits'],
+              ['trn_credits', 'Tournament Packs'],
+            ].map(([val, lbl]) => (
+              <button
+                key={val}
+                type="button"
+                onClick={() => {
+                  setAssignKind(val);
+                  if (val === 'credits') {
+                    const pk = matchPacks.find((p) => p.key === assignPackKey) || matchPacks[0];
+                    setAssignCreditsCount(String(pk?.matches ?? 22));
+                    setAssignAmount(String(pk?.price ?? 100));
+                  } else if (val === 'trn_credits') {
+                    const pk = trnPacks.find((p) => p.key === assignTrnPackKey) || trnPacks[0];
+                    setAssignCreditsCount(String(pk?.tournaments ?? 1));
+                    setAssignAmount(String(pk?.price ?? 50));
+                  } else {
+                    const pl = plans.find((p) => p.key === assignPlanKey) || plans[0];
+                    setAssignAmount(String(pl?.price ?? 59));
+                    setAssignDays(String(pl?.periodDays ?? 30));
+                  }
+                }}
+                className={`py-2 px-2 rounded-xl border text-[11px] sm:text-xs font-black transition ${
+                  assignKind === val ? 'bg-emerald-50 border-emerald-500 text-emerald-900' : 'bg-white border-slate-200 text-slate-600'
+                }`}
+              >
+                {lbl}
+              </button>
+            ))}
+          </div>
+
           <div className="grid grid-cols-2 gap-2">
             {[
               ['team', 'Select by Team'],
@@ -906,48 +1567,150 @@ export default function SuperAdminSubscriptions() {
             </div>
           )}
 
-          <div>
-            <label className="label font-bold">Subscription Plan *</label>
-            <DropdownSelect
-              value={assignPlanKey}
-              onChange={(val) => {
-                setAssignPlanKey(val);
-                const p = plans.find((x) => x.key === val);
-                if (p) {
-                  setAssignAmount(String(p.price));
-                  setAssignDays(String(p.periodDays));
-                }
-              }}
-              options={plans.map((p) => ({
-                value: p.key,
-                label: `${p.name} (₹${p.price})${p.enabled ? '' : ' [OFF]'}`,
-              }))}
-            />
-          </div>
+          {assignKind === 'credits' ? (
+            <>
+              <div>
+                <label className="label font-bold">Match Credit Pack *</label>
+                <DropdownSelect
+                  value={assignPackKey}
+                  onChange={(val) => {
+                    setAssignPackKey(val);
+                    const pk = matchPacks.find((x) => x.key === val);
+                    if (pk) {
+                      setAssignCreditsCount(String(pk.matches));
+                      setAssignAmount(String(pk.price));
+                    }
+                  }}
+                  options={[
+                    ...matchPacks.map((pk) => ({
+                      value: pk.key,
+                      label: `${pk.name} (${pk.matches} ${pk.matches === 1 ? 'Match' : 'Matches'} · ₹${pk.price})`,
+                    })),
+                    { value: 'custom', label: 'Custom Match Count' },
+                  ]}
+                />
+              </div>
 
-          {assignPlanKey !== 'free' && (
-            <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="label font-bold">Matches to Add *</label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={1000}
+                    value={assignCreditsCount}
+                    onChange={(e) => setAssignCreditsCount(e.target.value)}
+                    className="input font-bold"
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="label font-bold">Amount (₹)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={assignAmount}
+                    onChange={(e) => setAssignAmount(e.target.value)}
+                    className="input font-bold"
+                  />
+                </div>
+              </div>
+            </>
+          ) : assignKind === 'trn_credits' ? (
+            <>
               <div>
-                <label className="label font-bold">Amount (₹)</label>
-                <input
-                  type="number"
-                  min={0}
-                  value={assignAmount}
-                  onChange={(e) => setAssignAmount(e.target.value)}
-                  className="input font-bold"
+                <label className="label font-bold">Tournament Pack *</label>
+                <DropdownSelect
+                  value={assignTrnPackKey}
+                  onChange={(val) => {
+                    setAssignTrnPackKey(val);
+                    const pk = trnPacks.find((x) => x.key === val);
+                    if (pk) {
+                      setAssignCreditsCount(String(pk.tournaments));
+                      setAssignAmount(String(pk.price));
+                    }
+                  }}
+                  options={[
+                    ...trnPacks.map((pk) => ({
+                      value: pk.key,
+                      label: `${pk.name} (${pk.tournaments} Trn · ₹${pk.price})`,
+                    })),
+                    { value: 'custom', label: 'Custom Tournament Count' },
+                  ]}
                 />
               </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="label font-bold">Tournaments to Add *</label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={500}
+                    value={assignCreditsCount}
+                    onChange={(e) => setAssignCreditsCount(e.target.value)}
+                    className="input font-bold"
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="label font-bold">Amount (₹)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={assignAmount}
+                    onChange={(e) => setAssignAmount(e.target.value)}
+                    className="input font-bold"
+                  />
+                </div>
+              </div>
+            </>
+          ) : (
+            <>
               <div>
-                <label className="label font-bold">Validity (Days)</label>
-                <input
-                  type="number"
-                  min={1}
-                  value={assignDays}
-                  onChange={(e) => setAssignDays(e.target.value)}
-                  className="input font-bold"
+                <label className="label font-bold">Subscription Plan *</label>
+                <DropdownSelect
+                  value={assignPlanKey}
+                  onChange={(val) => {
+                    setAssignPlanKey(val);
+                    const p = plans.find((x) => x.key === val);
+                    if (p) {
+                      setAssignAmount(String(p.price));
+                      setAssignDays(String(p.periodDays));
+                    }
+                  }}
+                  options={plans.map((p) => ({
+                    value: p.key,
+                    label: `${p.name} (₹${p.price})${p.enabled ? '' : ' [OFF]'}`,
+                  }))}
                 />
               </div>
-            </div>
+
+              {assignPlanKey !== 'free' && (
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="label font-bold">Amount (₹)</label>
+                    <input
+                      type="number"
+                      min={0}
+                      value={assignAmount}
+                      onChange={(e) => setAssignAmount(e.target.value)}
+                      className="input font-bold"
+                    />
+                  </div>
+                  <div>
+                    <label className="label font-bold">Validity (Days)</label>
+                    <input
+                      type="number"
+                      min={1}
+                      value={assignDays}
+                      onChange={(e) => setAssignDays(e.target.value)}
+                      className="input font-bold"
+                    />
+                  </div>
+                </div>
+              )}
+            </>
           )}
 
           <div>

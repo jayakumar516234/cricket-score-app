@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { Suspense, lazy, useEffect, useState } from 'react';
 import { Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { api, pingServer } from './api.js';
 import { useAuth } from './context/AuthContext.jsx';
@@ -6,27 +6,28 @@ import Layout from './components/Layout.jsx';
 import CricketAppLoader from './components/CricketAppLoader.jsx';
 import Login from './pages/Login.jsx';
 import Register from './pages/Register.jsx';
-import SuperLogin from './pages/SuperLogin.jsx';
 import Dashboard from './pages/Dashboard.jsx';
-import Teams from './pages/Teams.jsx';
-import TeamForm from './pages/TeamForm.jsx';
-import TeamDetail from './pages/TeamDetail.jsx';
-import Matches from './pages/Matches.jsx';
-import CreateMatch from './pages/CreateMatch.jsx';
-import MatchPage from './pages/MatchPage.jsx';
-import Scorecard from './pages/Scorecard.jsx';
-import UsersPage from './pages/Users.jsx';
-import Audit from './pages/Audit.jsx';
-import Suggestions from './pages/Suggestions.jsx';
-import PrivacyPolicy from './pages/PrivacyPolicy.jsx';
-import TermsAndConditions from './pages/TermsAndConditions.jsx';
-import Settings from './pages/Settings.jsx';
-import SuperAdminConfig from './pages/SuperAdminConfig.jsx';
-import SuperAdminSubscriptions from './pages/SuperAdminSubscriptions.jsx';
-import TournamentsList from './pages/TournamentsList.jsx';
-import TournamentDetail from './pages/TournamentDetail.jsx';
-import PublicLiveMatch from './pages/PublicLiveMatch.jsx';
-import PublicTournamentView from './pages/PublicTournamentView.jsx';
+
+const SuperLogin = lazy(() => import('./pages/SuperLogin.jsx'));
+const Teams = lazy(() => import('./pages/Teams.jsx'));
+const TeamForm = lazy(() => import('./pages/TeamForm.jsx'));
+const TeamDetail = lazy(() => import('./pages/TeamDetail.jsx'));
+const Matches = lazy(() => import('./pages/Matches.jsx'));
+const CreateMatch = lazy(() => import('./pages/CreateMatch.jsx'));
+const MatchPage = lazy(() => import('./pages/MatchPage.jsx'));
+const Scorecard = lazy(() => import('./pages/Scorecard.jsx'));
+const UsersPage = lazy(() => import('./pages/Users.jsx'));
+const Audit = lazy(() => import('./pages/Audit.jsx'));
+const Suggestions = lazy(() => import('./pages/Suggestions.jsx'));
+const PrivacyPolicy = lazy(() => import('./pages/PrivacyPolicy.jsx'));
+const TermsAndConditions = lazy(() => import('./pages/TermsAndConditions.jsx'));
+const Settings = lazy(() => import('./pages/Settings.jsx'));
+const SuperAdminConfig = lazy(() => import('./pages/SuperAdminConfig.jsx'));
+const SuperAdminSubscriptions = lazy(() => import('./pages/SuperAdminSubscriptions.jsx'));
+const TournamentsList = lazy(() => import('./pages/TournamentsList.jsx'));
+const TournamentDetail = lazy(() => import('./pages/TournamentDetail.jsx'));
+const PublicLiveMatch = lazy(() => import('./pages/PublicLiveMatch.jsx'));
+const PublicTournamentView = lazy(() => import('./pages/PublicTournamentView.jsx'));
 
 function Protected({ children, superOnly, adminOnly, noViewer }) {
   const { user, loading, isSuper, isAdmin, isViewer } = useAuth();
@@ -142,40 +143,42 @@ export default function App() {
 
   if (loading && !isAuthRoute) return <CricketAppLoader text="Loading Cricket Arena..." />;
   return (
-    <Routes>
-      <Route path="/view/:code" element={<ViewTeamRedirect />} />
-      <Route path="/view-team/:code" element={<ViewTeamRedirect />} />
-      <Route path="/login" element={user ? <Navigate to="/" replace /> : <Login />} />
-      <Route path="/super-login" element={user ? <Navigate to="/" replace /> : <SuperLogin />} />
-      <Route path="/register" element={user ? <Navigate to="/" replace /> : <Register />} />
-      <Route path="/signup" element={user ? <Navigate to="/" replace /> : <Register />} />
-      <Route path="/privacy" element={<PrivacyPolicy />} />
-      <Route path="/terms" element={<TermsAndConditions />} />
-      <Route path="/live/:id" element={<PublicLiveMatch />} />
-      <Route path="/tournament/:code" element={<PublicTournamentView />} />
-      <Route element={<Protected><Layout /></Protected>}>
-        <Route index element={<Dashboard />} />
-        <Route path="teams" element={<Teams />} />
-        <Route path="teams/new" element={<Protected noViewer><TeamForm /></Protected>} />
-        <Route path="teams/:id" element={<TeamDetail />} />
-        <Route path="teams/:id/edit" element={<Protected noViewer><TeamForm /></Protected>} />
-        <Route path="matches" element={<Matches />} />
-        <Route path="matches/new" element={<Protected noViewer><CreateMatch /></Protected>} />
-        <Route path="tournaments" element={<TournamentsList />} />
-        <Route path="tournaments/:id" element={<TournamentDetail />} />
-        <Route path="support" element={<Suggestions />} />
-        <Route path="suggestions" element={<Suggestions />} />
-        <Route path="users" element={<Protected adminOnly><UsersPage /></Protected>} />
-        <Route path="audit" element={<Protected superOnly><Audit /></Protected>} />
-        <Route path="settings" element={<Settings />} />
-        <Route path="superadmin/config" element={<Protected superOnly><SuperAdminConfig /></Protected>} />
-        <Route path="superadmin/subscriptions" element={<Protected superOnly><SuperAdminSubscriptions /></Protected>} />
-      </Route>
-      <Route element={<MatchProtectedLayout />}>
-        <Route path="matches/:id" element={<MatchPage />} />
-        <Route path="matches/:id/scorecard" element={<Scorecard />} />
-      </Route>
-      <Route path="*" element={<Navigate to="/" replace />} />
-    </Routes>
+    <Suspense fallback={<CricketAppLoader text="Loading Page..." />}>
+      <Routes>
+        <Route path="/view/:code" element={<ViewTeamRedirect />} />
+        <Route path="/view-team/:code" element={<ViewTeamRedirect />} />
+        <Route path="/login" element={user ? <Navigate to="/" replace /> : <Login />} />
+        <Route path="/super-login" element={user ? <Navigate to="/" replace /> : <SuperLogin />} />
+        <Route path="/register" element={user ? <Navigate to="/" replace /> : <Register />} />
+        <Route path="/signup" element={user ? <Navigate to="/" replace /> : <Register />} />
+        <Route path="/privacy" element={<PrivacyPolicy />} />
+        <Route path="/terms" element={<TermsAndConditions />} />
+        <Route path="/live/:id" element={<PublicLiveMatch />} />
+        <Route path="/tournament/:code" element={<PublicTournamentView />} />
+        <Route element={<Protected><Layout /></Protected>}>
+          <Route index element={<Dashboard />} />
+          <Route path="teams" element={<Teams />} />
+          <Route path="teams/new" element={<Protected noViewer><TeamForm /></Protected>} />
+          <Route path="teams/:id" element={<TeamDetail />} />
+          <Route path="teams/:id/edit" element={<Protected noViewer><TeamForm /></Protected>} />
+          <Route path="matches" element={<Matches />} />
+          <Route path="matches/new" element={<Protected noViewer><CreateMatch /></Protected>} />
+          <Route path="tournaments" element={<TournamentsList />} />
+          <Route path="tournaments/:id" element={<TournamentDetail />} />
+          <Route path="support" element={<Suggestions />} />
+          <Route path="suggestions" element={<Suggestions />} />
+          <Route path="users" element={<Protected adminOnly><UsersPage /></Protected>} />
+          <Route path="audit" element={<Protected superOnly><Audit /></Protected>} />
+          <Route path="settings" element={<Settings />} />
+          <Route path="superadmin/config" element={<Protected superOnly><SuperAdminConfig /></Protected>} />
+          <Route path="superadmin/subscriptions" element={<Protected superOnly><SuperAdminSubscriptions /></Protected>} />
+        </Route>
+        <Route element={<MatchProtectedLayout />}>
+          <Route path="matches/:id" element={<MatchPage />} />
+          <Route path="matches/:id/scorecard" element={<Scorecard />} />
+        </Route>
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    </Suspense>
   );
 }

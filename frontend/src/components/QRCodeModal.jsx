@@ -1,5 +1,5 @@
-import { useState, useRef } from 'react';
-import { QrCode, Copy, Check, Download, Share2, X, ExternalLink } from 'lucide-react';
+import { useState } from 'react';
+import { Copy, Check, Download, Share2 } from 'lucide-react';
 import { Modal } from './ui.jsx';
 
 export function QRCodeModal({ open, onClose, match, matchId }) {

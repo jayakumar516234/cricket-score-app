@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
-import { Shield, Eye, EyeOff, Save, RotateCcw, Loader2, CheckCircle2, Info, Radio, MessageSquare, Zap, Trophy, Globe, Wifi, Users, Crown, ImagePlus, Trash2, ChevronRight } from 'lucide-react';
+import { Shield, Eye, EyeOff, Save, RotateCcw, Loader2, CheckCircle2, Info, Radio, MessageSquare, Zap, Trophy, Globe, Wifi, Users, Crown, ImagePlus, Trash2, ChevronRight, HelpCircle } from 'lucide-react';
 import { api } from '../api.js';
 import { invalidateCache } from '../useFetch.js';
 import { useAuth } from '../context/AuthContext.jsx';
@@ -85,6 +85,7 @@ export default function SuperAdminConfig() {
     allowUserDeleteTournaments: false,
     languageSelectionEnabled: false,
     allowUserPlayingXiSetting: true,
+    helpGuideEnabled: true,
     defaultPlayingXiMode: 'fixed',
     subscriptionEnabled: false,
     subscriptionTitle: 'Pro & Tournament Plan',
@@ -325,6 +326,37 @@ export default function SuperAdminConfig() {
             </div>
           </div>
 
+          {/* Dashboard Help Guide Master Switch */}
+          <div className="rounded-xl bg-white/5 border border-white/10 p-3 flex items-center justify-between gap-3 sm:col-span-2">
+            <div>
+              <div className="flex items-center gap-2">
+                <HelpCircle className="h-4 w-4 text-sky-400" />
+                <span className="text-xs sm:text-sm font-bold text-white">User Help Guide (Dashboard Highlights)</span>
+              </div>
+              <p className="text-[10px] text-slate-300 mt-0.5">
+                {features.helpGuideEnabled !== false
+                  ? 'ON (Default): New users see a 1-time 4–5 module tour on Home; users can also re-enable it in Settings.'
+                  : 'OFF: Dashboard Help Guide and its Settings toggle are hidden for all users.'}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setFeatures((prev) => ({ ...prev, helpGuideEnabled: !(prev.helpGuideEnabled !== false) }));
+                setSaved(false);
+              }}
+              className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
+                features.helpGuideEnabled !== false ? 'bg-sky-500' : 'bg-slate-700'
+              }`}
+            >
+              <span
+                className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-sm ring-0 transition duration-200 ease-in-out ${
+                  features.helpGuideEnabled !== false ? 'translate-x-5' : 'translate-x-0'
+                }`}
+              />
+            </button>
+          </div>
+
           {/* Live Fan Chat & Reactions */}
           <div className="rounded-xl bg-white/5 border border-white/10 p-3 flex items-center justify-between gap-3">
             <div>
@@ -549,6 +581,37 @@ export default function SuperAdminConfig() {
             </div>
           </div>
 
+          {/* Dashboard Help Guide Master Switch */}
+          <div className="rounded-xl bg-white/5 border border-white/10 p-3 flex items-center justify-between gap-3 sm:col-span-2">
+            <div>
+              <div className="flex items-center gap-2">
+                <HelpCircle className="h-4 w-4 text-sky-400" />
+                <span className="text-xs sm:text-sm font-bold text-white">User Help Guide (Dashboard Highlights)</span>
+              </div>
+              <p className="text-[10px] text-slate-300 mt-0.5">
+                {features.helpGuideEnabled !== false
+                  ? 'ON (Default): New users see a 1-time 4–5 module tour on Home; users can also re-enable it in Settings.'
+                  : 'OFF: Dashboard Help Guide and its Settings toggle are hidden for all users.'}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setFeatures((prev) => ({ ...prev, helpGuideEnabled: !(prev.helpGuideEnabled !== false) }));
+                setSaved(false);
+              }}
+              className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
+                features.helpGuideEnabled !== false ? 'bg-sky-500' : 'bg-slate-700'
+              }`}
+            >
+              <span
+                className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-sm ring-0 transition duration-200 ease-in-out ${
+                  features.helpGuideEnabled !== false ? 'translate-x-5' : 'translate-x-0'
+                }`}
+              />
+            </button>
+          </div>
+
           {/* Tournament Formats Master Control (Global ON/OFF · 1, 2, or all 3) */}
           <div className="rounded-xl bg-white/5 border border-white/10 p-3 flex flex-col gap-3 sm:col-span-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -614,6 +677,37 @@ export default function SuperAdminConfig() {
             </div>
           </div>
 
+          {/* Dashboard Help Guide Master Switch */}
+          <div className="rounded-xl bg-white/5 border border-white/10 p-3 flex items-center justify-between gap-3 sm:col-span-2">
+            <div>
+              <div className="flex items-center gap-2">
+                <HelpCircle className="h-4 w-4 text-sky-400" />
+                <span className="text-xs sm:text-sm font-bold text-white">User Help Guide (Dashboard Highlights)</span>
+              </div>
+              <p className="text-[10px] text-slate-300 mt-0.5">
+                {features.helpGuideEnabled !== false
+                  ? 'ON (Default): New users see a 1-time 4–5 module tour on Home; users can also re-enable it in Settings.'
+                  : 'OFF: Dashboard Help Guide and its Settings toggle are hidden for all users.'}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setFeatures((prev) => ({ ...prev, helpGuideEnabled: !(prev.helpGuideEnabled !== false) }));
+                setSaved(false);
+              }}
+              className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
+                features.helpGuideEnabled !== false ? 'bg-sky-500' : 'bg-slate-700'
+              }`}
+            >
+              <span
+                className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-sm ring-0 transition duration-200 ease-in-out ${
+                  features.helpGuideEnabled !== false ? 'translate-x-5' : 'translate-x-0'
+                }`}
+              />
+            </button>
+          </div>
+
           {/* Module Delete Permissions (Super Admin Control for Team Users) */}
           <div className="rounded-xl bg-white/5 border border-white/10 p-3 flex flex-col gap-3 sm:col-span-3">
             <div>
@@ -665,17 +759,48 @@ export default function SuperAdminConfig() {
             </div>
           </div>
 
+          {/* Dashboard Help Guide Master Switch */}
+          <div className="rounded-xl bg-white/5 border border-white/10 p-3 flex items-center justify-between gap-3 sm:col-span-2">
+            <div>
+              <div className="flex items-center gap-2">
+                <HelpCircle className="h-4 w-4 text-sky-400" />
+                <span className="text-xs sm:text-sm font-bold text-white">User Help Guide (Dashboard Highlights)</span>
+              </div>
+              <p className="text-[10px] text-slate-300 mt-0.5">
+                {features.helpGuideEnabled !== false
+                  ? 'ON (Default): New users see a 1-time 4–5 module tour on Home; users can also re-enable it in Settings.'
+                  : 'OFF: Dashboard Help Guide and its Settings toggle are hidden for all users.'}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setFeatures((prev) => ({ ...prev, helpGuideEnabled: !(prev.helpGuideEnabled !== false) }));
+                setSaved(false);
+              }}
+              className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
+                features.helpGuideEnabled !== false ? 'bg-sky-500' : 'bg-slate-700'
+              }`}
+            >
+              <span
+                className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-sm ring-0 transition duration-200 ease-in-out ${
+                  features.helpGuideEnabled !== false ? 'translate-x-5' : 'translate-x-0'
+                }`}
+              />
+            </button>
+          </div>
+
           {/* Subscription Plan Feature ON/OFF (Super Admin Only) */}
           <div className="rounded-xl bg-white/5 border border-white/10 p-3 flex flex-col gap-3 sm:col-span-3">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <div className="flex items-center gap-2">
                   <Crown className="h-4 w-4 text-amber-400" />
-                  <span className="text-xs sm:text-sm font-bold text-white">Subscription System (3 Plans · Free / ₹29 Ad-Free / ₹50 Pro)</span>
+                  <span className="text-xs sm:text-sm font-bold text-white">Subscription &amp; Match Credits (5 Free/mo · ₹5/match · ₹100/22 · ₹59 Unlimited)</span>
                 </div>
                 <p className="text-[10px] text-slate-300 mt-0.5">
                   {features.subscriptionEnabled
-                    ? 'ON: 3-tier plans active (Free unlimited matches, ₹29 Ad-Free, ₹50 Tournament Pro).'
+                    ? 'ON: 5 free matches/mo (resets 1st), then ₹5/match, ₹100 for 22 matches, or ₹59/mo Unlimited.'
                     : 'OFF (Default): Everything is 100% FREE for all users; no subscription cards or locks shown.'}
                 </p>
               </div>
@@ -705,6 +830,37 @@ export default function SuperAdminConfig() {
                 </button>
               </div>
             </div>
+          </div>
+
+          {/* Dashboard Help Guide Master Switch */}
+          <div className="rounded-xl bg-white/5 border border-white/10 p-3 flex items-center justify-between gap-3 sm:col-span-2">
+            <div>
+              <div className="flex items-center gap-2">
+                <HelpCircle className="h-4 w-4 text-sky-400" />
+                <span className="text-xs sm:text-sm font-bold text-white">User Help Guide (Dashboard Highlights)</span>
+              </div>
+              <p className="text-[10px] text-slate-300 mt-0.5">
+                {features.helpGuideEnabled !== false
+                  ? 'ON (Default): New users see a 1-time 4–5 module tour on Home; users can also re-enable it in Settings.'
+                  : 'OFF: Dashboard Help Guide and its Settings toggle are hidden for all users.'}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setFeatures((prev) => ({ ...prev, helpGuideEnabled: !(prev.helpGuideEnabled !== false) }));
+                setSaved(false);
+              }}
+              className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
+                features.helpGuideEnabled !== false ? 'bg-sky-500' : 'bg-slate-700'
+              }`}
+            >
+              <span
+                className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-sm ring-0 transition duration-200 ease-in-out ${
+                  features.helpGuideEnabled !== false ? 'translate-x-5' : 'translate-x-0'
+                }`}
+              />
+            </button>
           </div>
 
           {/* Ad Banner Image & Master Switch (Super Admin Only) */}
@@ -836,6 +992,37 @@ export default function SuperAdminConfig() {
                 </div>
               )}
             </div>
+          </div>
+
+          {/* Dashboard Help Guide Master Switch */}
+          <div className="rounded-xl bg-white/5 border border-white/10 p-3 flex items-center justify-between gap-3 sm:col-span-2">
+            <div>
+              <div className="flex items-center gap-2">
+                <HelpCircle className="h-4 w-4 text-sky-400" />
+                <span className="text-xs sm:text-sm font-bold text-white">User Help Guide (Dashboard Highlights)</span>
+              </div>
+              <p className="text-[10px] text-slate-300 mt-0.5">
+                {features.helpGuideEnabled !== false
+                  ? 'ON (Default): New users see a 1-time 4–5 module tour on Home; users can also re-enable it in Settings.'
+                  : 'OFF: Dashboard Help Guide and its Settings toggle are hidden for all users.'}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setFeatures((prev) => ({ ...prev, helpGuideEnabled: !(prev.helpGuideEnabled !== false) }));
+                setSaved(false);
+              }}
+              className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
+                features.helpGuideEnabled !== false ? 'bg-sky-500' : 'bg-slate-700'
+              }`}
+            >
+              <span
+                className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-sm ring-0 transition duration-200 ease-in-out ${
+                  features.helpGuideEnabled !== false ? 'translate-x-5' : 'translate-x-0'
+                }`}
+              />
+            </button>
           </div>
         </div>
       </div>

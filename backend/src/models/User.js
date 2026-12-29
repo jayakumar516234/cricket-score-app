@@ -35,6 +35,11 @@ const userSchema = new mongoose.Schema(
       lastPaymentRef: { type: String, default: '' },
       source: { type: String, enum: ['test', 'admin', 'manual', 'free'], default: 'free' },
     },
+    matchCredits: { type: Number, default: 0, min: 0 }, // Purchased/welcome match credits (₹5/match or packs); never expire monthly
+    tournamentCredits: { type: Number, default: 0, min: 0 }, // Purchased tournament credits (₹50/1 or ₹500/12); never expire monthly
+    welcomeBonusClaimed: { type: Boolean, default: false }, // One-time first-login 5 free matches claim (not valid for tournaments)
+    welcomeBonusClaimedAt: { type: Date, default: null },
+    helpGuideEnabled: { type: Boolean, default: null }, // true = show 1-time Dashboard highlight guide, then auto-false
     lastActiveAt: { type: Date, default: null },
     lastLoginAt: { type: Date, default: null },
   },

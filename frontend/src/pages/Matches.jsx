@@ -18,9 +18,11 @@ import { useAuth } from '../context/AuthContext.jsx';
 import { useFetch } from '../useFetch.js';
 import { flushAllLocalMatchFlows } from '../useBallQueue.js';
 import { getOfflineMatches, deleteOfflineMatch } from '../utils/offlineStorage.js';
+import { isWithinLiveMatchDeleteWindow, parseOversToBalls } from '../engine/scoring.js';
 import { useMenuConfig } from '../context/MenuConfigContext.jsx';
 import { SubscriptionPlanCard } from '../components/SubscriptionPlanCard.jsx';
 import { AcceptMatchXiModal } from '../components/AcceptMatchXiModal.jsx';
+import { MatchScoreLine } from '../components/MatchScoreLine.jsx';
 import {
   ConfirmDialog,
   Empty,
@@ -33,50 +35,7 @@ import {
   fmtDate,
 } from '../components/ui.jsx';
 
-export function MatchScoreLine({ match }) {
-  const sc = (teamId) => match.scores?.find((s) => s.team === teamId);
-
-  const Side = ({ team }) => {
-    const s = sc(team?.id);
-    return (
-      <div className="flex flex-1 items-center gap-1.5 min-w-0">
-        <TeamLogo team={team} size={24} />
-        <div className="min-w-0 flex-1">
-          <div className="text-xs font-bold text-slate-900 truncate leading-tight">{team?.name}</div>
-          <div className="text-[11px] font-semibold text-slate-700 leading-tight">
-            {s ? (
-              <span className="inline-flex items-center gap-1">
-                <span className="font-mono font-extrabold text-slate-900">{s.runs}/{s.wickets}</span>
-                {s.overs ? <span className="text-[10px] text-slate-500 font-medium">({s.overs})</span> : null}
-              </span>
-            ) : (
-              <span className="text-slate-400 font-normal text-[10px]">Yet to bat</span>
-            )}
-          </div>
-        </div>
-      </div>
-    );
-  };
-
-  return (
-    <>
-      <div className="mt-1.5 flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg bg-slate-50/90 border border-slate-200/60">
-        <Side team={match.homeTeam} />
-        <div className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-slate-200 text-[8.5px] font-black text-slate-500">
-          VS
-        </div>
-        <Side team={match.awayTeam} />
-      </div>
-
-      {match.resultSummary && (
-        <div className="mt-1.5 flex items-center gap-1 text-[10.5px] font-bold text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-200/80">
-          <Trophy className="h-3 w-3 text-emerald-600 shrink-0" />
-          <span className="truncate">{match.resultSummary}</span>
-        </div>
-      )}
-    </>
-  );
-}
+export { MatchScoreLine };
 
 export default function Matches() {
   const nav = useNavigate();
@@ -290,7 +249,12 @@ export default function Matches() {
           </h1>
           {matchLimitInfo?.enabled && (
             <span className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-bold text-slate-700">
-              {matchLimitInfo.unlimited ? `${matchLimitInfo.used} · Unlimited` : `${matchLimitInfo.used}/${matchLimitInfo.limit}`}
+              {matchLimitInfo.unlimited
+                ? `${matchLimitInfo.used} · Unlimited`
+                : `${Math.min(matchLimitInfo.used, matchLimitInfo.limit)}/${matchLimitInfo.limit} Free`}
+              {!matchLimitInfo.unlimited && matchLimitInfo.matchCredits > 0 && (
+                <span className="text-emerald-700">· {matchLimitInfo.matchCredits} Cr</span>
+              )}
               <span className="text-amber-700">· {matchLimitInfo.planName}</span>
             </span>
           )}
@@ -314,7 +278,7 @@ export default function Matches() {
                 className="btn bg-amber-400 hover:bg-amber-300 text-slate-950 font-black shadow-xs text-xs !py-1.5 !px-3 inline-flex items-center gap-1 rounded-xl"
               >
                 <Plus className="h-3.5 w-3.5" />
-                <span>Upgrade ({matchLimitInfo.used}/{matchLimitInfo.limit})</span>
+                <span>Add Matches (₹{matchLimitInfo?.perMatchPrice ?? 5}+)</span>
               </button>
             ) : (
               <Link
@@ -491,9 +455,11 @@ export default function Matches() {
                 ? 'border border-slate-300 bg-slate-50/50 shadow-2xs'
                 : 'border border-slate-200/90 bg-white hover:border-blue-300 shadow-2xs';
 
-              const canDeleteThisMatch = m.isOffline
-                ? true
-                : Boolean(m.canDelete);
+              const matchLegalBalls = (m.scores || []).reduce((sum, s) => sum + parseOversToBalls(s?.overs), 0);
+              const withinLiveWindow = isSuper || m.status !== 'live' || isWithinLiveMatchDeleteWindow(m, matchLegalBalls);
+              const canDeleteThisMatch = withinLiveWindow && (
+                m.isOffline ? true : Boolean(m.canDelete)
+              );
 
               return (
                 <li key={m.id} className={`card p-2.5 rounded-xl transition ${borderAccent}`}>

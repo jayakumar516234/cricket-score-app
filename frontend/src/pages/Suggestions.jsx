@@ -14,7 +14,6 @@ import {
   Eye,
   Phone,
   Send,
-  User as UserIcon,
   Shield,
   MessageCircle,
 } from 'lucide-react';

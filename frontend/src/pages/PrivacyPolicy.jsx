@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { ArrowLeft, Shield, Lock, Eye, Trash2, MessageCircle, Database, Globe, Smartphone } from 'lucide-react';
+import { ArrowLeft, Shield, Lock, Eye, MessageCircle, Database, Globe, Smartphone } from 'lucide-react';
 
 const Section = ({ title, icon: Icon, children }) => (
   <div className="space-y-3">

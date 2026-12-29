@@ -15,7 +15,6 @@ import { User } from '../models/User.js';
 import { requireAuth } from '../middleware/auth.js';
 import { HttpError, parse, wrap, escapeRegex, pageParams } from '../utils/http.js';
 import { audit } from '../utils/audit.js';
-import { config } from '../config.js';
 import { canManageTeam, canDeleteTeam, canCreateTeams, isViewer, viewerMayViewTeam } from '../utils/permissions.js';
 import { getFeatureFlags } from '../models/AppConfig.js';
 import { signupFields, assertUnique } from './auth.js';

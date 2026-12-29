@@ -56,4 +56,9 @@ const matchSchema = new Schema(
   { timestamps: true }
 );
 
+matchSchema.index({ homeTeam: 1, status: 1 });
+matchSchema.index({ awayTeam: 1, status: 1 });
+matchSchema.index({ createdBy: 1, createdAt: -1 });
+matchSchema.index({ status: 1, createdAt: -1 });
+
 export const Match = mongoose.model('Match', matchSchema);

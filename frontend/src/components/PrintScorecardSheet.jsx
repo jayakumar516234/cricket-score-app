@@ -1,4 +1,3 @@
-import { Trophy, Award } from 'lucide-react';
 import { teamOf } from './ScoreParts.jsx';
 
 export function PrintScorecardSheet({ view }) {

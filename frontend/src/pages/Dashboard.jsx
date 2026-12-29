@@ -12,14 +12,14 @@ import {
   Copy,
   Check,
   Radio,
-  Flame,
   ArrowRight,
   Share2,
   Medal,
   Zap,
-  Sparkles,
   Clock,
   X,
+  Pencil,
+  Sparkles,
 } from 'lucide-react';
 import { api } from '../api.js';
 import { useAuth } from '../context/AuthContext.jsx';
@@ -29,7 +29,7 @@ import { flushAllLocalMatchFlows } from '../useBallQueue.js';
 import { Empty, ErrorBox, StatusBadge, TeamLogo } from '../components/ui.jsx';
 import { SubscriptionPlanCard } from '../components/SubscriptionPlanCard.jsx';
 import { AcceptMatchXiModal } from '../components/AcceptMatchXiModal.jsx';
-import { MatchScoreLine } from './Matches.jsx';
+import { MatchScoreLine } from '../components/MatchScoreLine.jsx';
 
 function ShimmerBar({ className = '' }) {
   return <div className={`animate-pulse rounded-md bg-slate-200/90 ${className}`} />;
@@ -140,15 +140,97 @@ const Stat = ({ icon: Icon, label, value, sub, tone, borderTone }) => (
   </div>
 );
 
-// User-specific Home View (Focuses on My Team, Live Match, Quick Actions & Recent Matches)
-function UserHomeView({ data, user, myTeam, t, isViewer, reload }) {
+// User-specific Home View (Focuses on My Team, Live Match, Quick Guide & Non-Repeated Recent Matches)
+function UserHomeView({ data, user, myTeam, t, isViewer, reload, features, updateUser }) {
   const [copied, setCopied] = useState(false);
   const [reqBusyId, setReqBusyId] = useState(null);
   const [reqErr, setReqErr] = useState('');
   const [acceptMatchModal, setAcceptMatchModal] = useState(null);
+  const [guideStep, setGuideStep] = useState(0);
+
   const record = data.myTeamRecord || { played: 0, won: 0, lost: 0, tied: 0, winRate: 0, playerCount: 0 };
   const liveMatch = data.activeLiveMatch;
   const pendingMatchRequests = data.pendingMatchRequests || [];
+  const tournamentsEnabled = features?.tournamentsEnabled !== false;
+  const showGuide = Boolean(
+    features?.helpGuideEnabled !== false &&
+    user?.helpGuideEnabled &&
+    !isViewer &&
+    myTeam
+  );
+
+  const guideSteps = [
+    {
+      id: 'match',
+      title: 'Start Match',
+      desc: 'Click Start Match to pick an opponent (or Guest XI), set overs & toss, and start scoring.',
+      to: '/matches/new',
+      cta: 'Go to Start Match',
+      badge: 'bg-emerald-600',
+      border: 'border-emerald-400 bg-gradient-to-r from-emerald-50 to-white',
+    },
+    {
+      id: 'team',
+      title: 'Edit Team & Players',
+      desc: 'Click your Team Name or Edit Team to rename your team, upload logo, or edit 11+ players.',
+      to: `/teams/${myTeam?.id}`,
+      cta: 'Go to My Team',
+      badge: 'bg-sky-600',
+      border: 'border-sky-400 bg-gradient-to-r from-sky-50 to-white',
+    },
+    {
+      id: 'matches',
+      title: 'Matches & Scorecards',
+      desc: 'Tap any match in Recent Matches (or open Matches) to view live scores, stats & share on WhatsApp.',
+      to: '/matches',
+      cta: 'Go to Matches',
+      badge: 'bg-amber-600',
+      border: 'border-amber-400 bg-gradient-to-r from-amber-50 to-white',
+    },
+    ...(tournamentsEnabled
+      ? [
+          {
+            id: 'tournaments',
+            title: 'Tournaments',
+            desc: 'Open Tournaments to create Knockout or League cups, or join with a tournament code.',
+            to: '/tournaments',
+            cta: 'Go to Tournaments',
+            badge: 'bg-purple-600',
+            border: 'border-purple-400 bg-gradient-to-r from-purple-50 to-white',
+          },
+        ]
+      : []),
+    {
+      id: 'settings',
+      title: 'Settings & Help',
+      desc: 'Open Settings anytime to change Playing 11 mode, sound, password, or turn this Help Guide back ON.',
+      to: '/settings',
+      cta: 'Go to Settings',
+      badge: 'bg-slate-800',
+      border: 'border-slate-300 bg-gradient-to-r from-slate-50 to-white',
+    },
+  ];
+  const safeStepIdx = Math.min(guideStep, guideSteps.length - 1);
+  const currentGuide = guideSteps[safeStepIdx];
+
+  // Avoid showing the active live match twice on Dashboard (Spotlight + Recent Matches)
+  const recentMatches = liveMatch
+    ? (data.recentMatches || []).filter((m) => m.id !== liveMatch.id)
+    : (data.recentMatches || []);
+
+  const dismissGuide = async () => {
+    setGuideStep(0);
+    if (user?.helpGuideEnabled) {
+      updateUser?.({ ...user, helpGuideEnabled: false });
+      try {
+        const res = await api('/auth/preferences', {
+          method: 'PUT',
+          body: { helpGuideEnabled: false },
+        });
+        if (res?.user) updateUser?.(res.user);
+      } catch {}
+    }
+  };
 
   const respondMatchRequest = async (matchId, status) => {
     setReqBusyId(matchId);
@@ -178,6 +260,8 @@ function UserHomeView({ data, user, myTeam, t, isViewer, reload }) {
     );
     window.open(`https://api.whatsapp.com/send?text=${text}`, '_blank');
   };
+
+  const activeGuideId = showGuide ? currentGuide?.id : null;
 
   return (
     <div className="space-y-3">
@@ -232,63 +316,90 @@ function UserHomeView({ data, user, myTeam, t, isViewer, reload }) {
         </section>
       )}
 
-      {/* 🛡️ Team Hero Card (Team Info + Embedded Stats + Primary CTA) */}
+      {/* 🛡️ Team Hero Card (Clickable Team Header + Compact Record + Start Match CTA) */}
       {myTeam ? (
         <section className="rounded-2xl bg-gradient-to-br from-navy-950 via-navy-900 to-navy-850 p-3.5 text-white shadow-md border border-navy-700/70 relative overflow-hidden space-y-3">
           <div className="pointer-events-none absolute -right-8 -top-8 h-32 w-32 rounded-full bg-emerald-500/15 blur-2xl" />
 
           <div className="flex items-center justify-between gap-2.5">
             <div className="flex items-center gap-2.5 min-w-0 flex-1">
-              <TeamLogo team={myTeam} size="md" className="h-11 w-11 sm:h-12 sm:w-12 rounded-xl border border-pitch-400/40 shadow-sm shrink-0" />
-              <div className="min-w-0 flex-1">
-                <h2 className="text-base sm:text-lg font-black tracking-tight text-white truncate leading-tight">{myTeam.name}</h2>
-                <div className="mt-1 flex items-center gap-1.5 flex-wrap text-[10.5px] text-slate-300">
-                  {myTeam.location && <span className="truncate max-w-[140px]">📍 {myTeam.location}</span>}
-                  {myTeam.code && (
-                    <span className="inline-flex items-center gap-1 rounded-md bg-white/10 px-1.5 py-0.5 font-mono font-bold text-pitch-300 border border-white/10">
-                      <button
-                        type="button"
-                        onClick={() => copyCode(myTeam.code)}
-                        className="inline-flex items-center gap-1 hover:text-white transition"
-                        title="Copy team code"
-                      >
-                        <span>{myTeam.code}</span>
-                        {copied ? <Check className="h-2.5 w-2.5 text-emerald-400" /> : <Copy className="h-2.5 w-2.5 text-slate-400" />}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => shareTeamCodeWhatsApp(myTeam)}
-                        className="text-pitch-400 hover:text-pitch-200 pl-0.5 border-l border-white/15"
-                        title="Share Team Code on WhatsApp"
-                      >
-                        <Share2 className="h-2.5 w-2.5" />
-                      </button>
-                    </span>
-                  )}
+              <Link
+                to={`/teams/${myTeam.id}`}
+                onClick={() => { if (showGuide) dismissGuide(); }}
+                className={`group flex items-center gap-2.5 min-w-0 rounded-xl transition ${
+                  activeGuideId === 'team'
+                    ? 'ring-2 ring-sky-400 bg-sky-500/15 p-1.5 -m-1.5 shadow-lg shadow-sky-500/20'
+                    : ''
+                }`}
+                title="Open your Team & Edit Squad"
+              >
+                <TeamLogo team={myTeam} size="md" className="h-11 w-11 sm:h-12 sm:w-12 rounded-xl border border-pitch-400/40 shadow-sm shrink-0 group-hover:scale-105 transition" />
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1.5">
+                    <h2 className="text-base sm:text-lg font-black tracking-tight text-white truncate leading-tight group-hover:text-pitch-300 transition">
+                      {myTeam.name}
+                    </h2>
+                    {!isViewer && <Pencil className="h-3 w-3 text-slate-400 group-hover:text-pitch-300 shrink-0" />}
+                  </div>
+                  <div className="mt-0.5 flex items-center gap-1.5 flex-wrap text-[10.5px] text-slate-300">
+                    {myTeam.location && <span className="truncate max-w-[140px]">📍 {myTeam.location}</span>}
+                    {!myTeam.location && !isViewer && <span className="text-[10px] text-sky-300/90 font-semibold">Tap to edit team &amp; players</span>}
+                  </div>
                 </div>
-              </div>
+              </Link>
             </div>
 
-            {!isViewer && (
-              liveMatch ? (
-                <Link
-                  to={`/matches/${liveMatch.id}`}
-                  className="shrink-0 inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 px-3 py-2 text-xs font-black text-white shadow-md transition active:scale-95"
-                >
-                  <Radio className="h-3.5 w-3.5 animate-pulse text-amber-100" />
-                  <span>Resume Live</span>
-                </Link>
-              ) : data.can?.createMatch ? (
+            <div className="flex items-center gap-1.5 shrink-0">
+              {!isViewer && !liveMatch && data.can?.createMatch && (
                 <Link
                   to="/matches/new"
-                  className="shrink-0 inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-emerald-500 to-emerald-600 hover:from-emerald-400 hover:to-emerald-500 px-3.5 py-2 text-xs font-black text-white shadow-md transition active:scale-95"
+                  onClick={() => { if (showGuide) dismissGuide(); }}
+                  className={`shrink-0 inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-emerald-500 to-emerald-600 hover:from-emerald-400 hover:to-emerald-500 px-3.5 py-2 text-xs font-black text-white shadow-md transition active:scale-95 ${
+                    activeGuideId === 'match' ? 'ring-4 ring-emerald-300/80 shadow-emerald-500/40 animate-pulse' : ''
+                  }`}
                 >
                   <Zap className="h-3.5 w-3.5" />
                   <span>Start Match</span>
                 </Link>
-              ) : null
-            )}
+              )}
+
+              {!isViewer && liveMatch && (
+                <span className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500/20 border border-amber-400/50 px-2.5 py-1.5 text-[10.5px] font-black text-amber-200">
+                  <Radio className="h-3 w-3 animate-pulse text-amber-300" />
+                  <span>Match Live</span>
+                </span>
+              )}
+            </div>
           </div>
+
+          {/* Share / Copy Team Code Strip */}
+          {myTeam.code && (
+            <div className="flex items-center justify-between gap-2 rounded-xl bg-white/5 border border-white/10 px-2.5 py-1.5 text-[11px]">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="text-slate-400 font-semibold">Team Code:</span>
+                <button
+                  type="button"
+                  onClick={() => copyCode(myTeam.code)}
+                  className="inline-flex items-center gap-1 font-mono font-black text-pitch-300 hover:text-white transition"
+                  title="Copy team code"
+                >
+                  <span>{myTeam.code}</span>
+                  {copied ? <Check className="h-3 w-3 text-emerald-400" /> : <Copy className="h-3 w-3 text-slate-400" />}
+                </button>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => shareTeamCodeWhatsApp(myTeam)}
+                  className="inline-flex items-center gap-1 text-[10.5px] font-bold text-emerald-300 hover:text-emerald-200"
+                  title="Share Team Code on WhatsApp"
+                >
+                  <Share2 className="h-3 w-3" />
+                  <span>Share Code</span>
+                </button>
+              </div>
+            </div>
+          )}
 
           {/* Embedded 4-Column Glass Record Strip */}
           <div className="grid grid-cols-4 gap-1.5 rounded-xl bg-white/5 border border-white/10 p-1.5 text-center">
@@ -321,7 +432,95 @@ function UserHomeView({ data, user, myTeam, t, isViewer, reload }) {
         </section>
       )}
 
-      {/* 🔴 Active Live Match Spotlight (1-Tap Continue Scoring) */}
+      {/* ✨ 4–5 Module Highlight Guide (Auto-turns OFF in Settings after viewing) */}
+      {showGuide && currentGuide && (
+        <section className={`rounded-2xl border-2 p-3 shadow-sm transition-all ${currentGuide.border}`}>
+          <div className="flex items-start justify-between gap-2">
+            <div className="flex items-start gap-2.5 min-w-0">
+              <div className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-white shadow-xs ${currentGuide.badge}`}>
+                <Sparkles className="h-4 w-4" />
+              </div>
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <span className={`rounded-full px-2 py-0.5 text-[9.5px] font-black uppercase text-white ${currentGuide.badge}`}>
+                    {safeStepIdx + 1} / {guideSteps.length}
+                  </span>
+                  <h3 className="text-xs sm:text-sm font-black text-slate-900">{currentGuide.title}</h3>
+                </div>
+                <p className="text-[11px] sm:text-xs text-slate-700 mt-1">{currentGuide.desc}</p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={dismissGuide}
+              className="rounded-lg p-1 text-slate-400 hover:bg-slate-200/60 hover:text-slate-700 transition shrink-0"
+              aria-label="Close guide"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+
+          <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200/70">
+            <div className="flex items-center gap-1">
+              {guideSteps.map((st, idx) => (
+                <button
+                  key={st.id}
+                  type="button"
+                  onClick={() => setGuideStep(idx)}
+                  className={`h-5 min-w-5 px-1.5 rounded-full text-[10px] font-black transition ${
+                    idx === safeStepIdx
+                      ? `${st.badge} text-white shadow-2xs`
+                      : 'bg-slate-200/80 text-slate-600 hover:bg-slate-300'
+                  }`}
+                >
+                  {idx + 1}
+                </button>
+              ))}
+              <Link
+                to={currentGuide.to}
+                onClick={dismissGuide}
+                className={`ml-1 inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-black text-white transition ${currentGuide.badge}`}
+              >
+                <span>{currentGuide.cta}</span>
+                <ArrowRight className="h-3 w-3" />
+              </Link>
+            </div>
+
+            <div className="flex items-center gap-1.5">
+              {safeStepIdx > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setGuideStep((s) => Math.max(0, s - 1))}
+                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-50"
+                >
+                  Prev
+                </button>
+              )}
+              {safeStepIdx < guideSteps.length - 1 ? (
+                <button
+                  type="button"
+                  onClick={() => setGuideStep((s) => Math.min(guideSteps.length - 1, s + 1))}
+                  className="inline-flex items-center gap-1 rounded-lg bg-slate-900 hover:bg-slate-800 px-2.5 py-1 text-[11px] font-bold text-white transition"
+                >
+                  <span>Next</span>
+                  <ArrowRight className="h-3 w-3" />
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={dismissGuide}
+                  className="inline-flex items-center gap-1 rounded-lg bg-slate-900 hover:bg-slate-800 px-2.5 py-1 text-[11px] font-bold text-white transition"
+                >
+                  <Check className="h-3 w-3" />
+                  <span>Done</span>
+                </button>
+              )}
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* 🔴 Active Live Match Spotlight (Single 1-Tap Entry, Not Duplicated in Recent Matches) */}
       {liveMatch && (
         <Link
           to={`/matches/${liveMatch.id}`}
@@ -333,50 +532,60 @@ function UserHomeView({ data, user, myTeam, t, isViewer, reload }) {
               <span>LIVE NOW · {liveMatch.name}</span>
             </span>
             <span className="text-[11px] font-black text-amber-700 flex items-center gap-0.5 shrink-0">
-              Score <ArrowRight className="h-3 w-3" />
+              Continue Scoring <ArrowRight className="h-3 w-3" />
             </span>
           </div>
           <MatchScoreLine match={liveMatch} />
         </Link>
       )}
 
-      {/* ⚡ Clean 3-Tile Quick Navigation Dock */}
-      <div className="grid grid-cols-3 gap-2">
-        <Link
-          to={myTeam ? `/teams/${myTeam.id}` : '/teams/new'}
-          className="card flex flex-col items-center justify-center gap-1 p-2.5 border border-slate-200/90 hover:border-blue-400 hover:bg-blue-50/40 text-center transition rounded-xl"
-        >
-          <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-blue-100 text-blue-700">
-            <Shield className="h-4 w-4" />
-          </span>
-          <span className="text-xs font-extrabold text-slate-900 leading-tight">
-            {myTeam ? 'My Squad' : 'Create Team'}
-          </span>
-        </Link>
+      {/* ⚡ Focused Action Bar (Non-Redundant Shortcuts) */}
+      {myTeam && !isViewer && (
+        <div className={`grid gap-2 ${tournamentsEnabled ? 'grid-cols-2' : 'grid-cols-1'}`}>
+          <Link
+            to={`/teams/${myTeam.id}`}
+            onClick={() => { if (showGuide) dismissGuide(); }}
+            className={`card flex items-center justify-between gap-2 p-2.5 border hover:border-blue-400 hover:bg-blue-50/40 transition rounded-xl ${
+              activeGuideId === 'team' ? 'border-sky-400 bg-sky-50/50 ring-2 ring-sky-400 shadow-sm' : 'border-slate-200/90'
+            }`}
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-blue-100 text-blue-700">
+                <Shield className="h-4 w-4" />
+              </span>
+              <div className="min-w-0">
+                <div className="text-xs font-extrabold text-slate-900 truncate">Edit Team &amp; Squad</div>
+                <div className="text-[10px] text-slate-500 truncate">{record.playerCount || 11} players</div>
+              </div>
+            </div>
+            <ChevronRight className="h-4 w-4 text-slate-400 shrink-0" />
+          </Link>
 
-        <Link
-          to="/matches"
-          className="card flex flex-col items-center justify-center gap-1 p-2.5 border border-slate-200/90 hover:border-emerald-400 hover:bg-emerald-50/40 text-center transition rounded-xl"
-        >
-          <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-100 text-emerald-700">
-            <Trophy className="h-4 w-4" />
-          </span>
-          <span className="text-xs font-extrabold text-slate-900 leading-tight">Matches</span>
-        </Link>
-
-        <Link
-          to="/tournaments"
-          className="card flex flex-col items-center justify-center gap-1 p-2.5 border border-slate-200/90 hover:border-purple-400 hover:bg-purple-50/40 text-center transition rounded-xl"
-        >
-          <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-purple-100 text-purple-700">
-            <Medal className="h-4 w-4" />
-          </span>
-          <span className="text-xs font-extrabold text-slate-900 leading-tight">Tournaments</span>
-        </Link>
-      </div>
+          {tournamentsEnabled && (
+            <Link
+              to="/tournaments"
+              onClick={() => { if (showGuide) dismissGuide(); }}
+              className={`card flex items-center justify-between gap-2 p-2.5 border hover:border-purple-400 hover:bg-purple-50/40 transition rounded-xl ${
+                activeGuideId === 'tournaments' ? 'border-purple-400 bg-purple-50/50 ring-2 ring-purple-400 shadow-sm' : 'border-slate-200/90'
+              }`}
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-purple-100 text-purple-700">
+                  <Medal className="h-4 w-4" />
+                </span>
+                <div className="min-w-0">
+                  <div className="text-xs font-extrabold text-slate-900 truncate">Tournaments</div>
+                  <div className="text-[10px] text-slate-500 truncate">Create or join cups</div>
+                </div>
+              </div>
+              <ChevronRight className="h-4 w-4 text-slate-400 shrink-0" />
+            </Link>
+          )}
+        </div>
+      )}
 
       {/* 🏏 Recent Matches */}
-      <section className="space-y-2">
+      <section className={`space-y-2 rounded-2xl transition ${activeGuideId === 'matches' ? 'ring-2 ring-amber-400 bg-amber-50/40 p-2 -m-2' : ''}`}>
         <div className="flex items-center justify-between">
           <h2 className="text-xs sm:text-sm font-extrabold text-slate-900 flex items-center gap-1.5">
             <Trophy className="h-3.5 w-3.5 text-emerald-600" />
@@ -387,22 +596,24 @@ function UserHomeView({ data, user, myTeam, t, isViewer, reload }) {
           </Link>
         </div>
 
-        {data.recentMatches.length === 0 ? (
-          <Empty
-            icon={Trophy}
-            title="No matches recorded yet"
-            text="Start scoring a live match with your squad or opponent."
-            action={
-              !isViewer && !liveMatch && data.can?.createMatch ? (
-                <Link to="/matches/new" className="btn btn-green bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs">
-                  <Plus className="h-3.5 w-3.5 mr-1" /> Start First Match
-                </Link>
-              ) : null
-            }
-          />
+        {recentMatches.length === 0 ? (
+          liveMatch ? null : (
+            <Empty
+              icon={Trophy}
+              title="No matches recorded yet"
+              text="Start scoring a live match with your squad or opponent."
+              action={
+                !isViewer && !liveMatch && data.can?.createMatch ? (
+                  <Link to="/matches/new" className="btn btn-green bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs">
+                    <Plus className="h-3.5 w-3.5 mr-1" /> Start First Match
+                  </Link>
+                ) : null
+              }
+            />
+          )
         ) : (
           <ul className="grid grid-cols-1 md:grid-cols-2 gap-2">
-            {data.recentMatches.map((m) => {
+            {recentMatches.map((m) => {
               const isLive = m.status === 'live';
               const isCompleted = m.status === 'completed';
               const isTournament = Boolean(m.tournament);
@@ -577,11 +788,6 @@ function AdminDashboardView({ data, user, t, myTeam }) {
           <div className="flex items-center justify-between">
             <h2 className="text-xs sm:text-sm font-extrabold text-slate-900">{t('dashboard.recentTeams')}</h2>
             <div className="flex items-center gap-2">
-              {data.can?.createTeam && (
-                <Link to="/teams/new" className="btn btn-green bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm min-h-[36px] !py-1.5 !px-3 font-bold shadow-2xs rounded-xl">
-                  <Plus className="h-3.5 w-3.5" /> {t('dashboard.createTeam')}
-                </Link>
-              )}
               <Link to="/teams" className="text-[11px] font-bold text-blue-600 hover:underline flex items-center gap-0.5">
                 {t('dashboard.viewAll')} <ArrowRight className="h-3 w-3" />
               </Link>
@@ -624,7 +830,7 @@ function AdminDashboardView({ data, user, t, myTeam }) {
 }
 
 export default function Dashboard() {
-  const { user } = useAuth();
+  const { user, updateUser } = useAuth();
   const { features } = useMenuConfig() ?? {};
   const { t } = useTranslation();
   const { data, error, loading, reload } = useFetch('/stats', { poll: 15000 });
@@ -659,7 +865,7 @@ export default function Dashboard() {
         <AdminDashboardView data={data} user={user} t={t} myTeam={myTeam} />
       ) : (
         <>
-          <UserHomeView data={data} user={user} myTeam={myTeam} t={t} isViewer={isViewer} reload={reload} />
+          <UserHomeView data={data} user={user} myTeam={myTeam} t={t} isViewer={isViewer} reload={reload} features={features} updateUser={updateUser} />
           <SubscriptionPlanCard features={features} user={user} compact />
         </>
       )}

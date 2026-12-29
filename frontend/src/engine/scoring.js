@@ -15,6 +15,23 @@ const ALLOWED_WICKETS = {
 
 export const bowlerOverLimit = (maxOvers) => Math.ceil(maxOvers / 5);
 export const formatOvers = (legalBalls) => `${Math.floor(legalBalls / BALLS_PER_OVER)}.${legalBalls % BALLS_PER_OVER}`;
+
+export function parseOversToBalls(oversStr) {
+  if (oversStr == null) return 0;
+  const parts = String(oversStr).split('.');
+  const whole = parseInt(parts[0], 10) || 0;
+  const rem = parseInt(parts[1], 10) || 0;
+  return whole * BALLS_PER_OVER + rem;
+}
+
+export function isWithinLiveMatchDeleteWindow(match, legalBallsBowled = 0) {
+  if (!match || match.status !== 'live') return true;
+  if ((match.currentInnings || 1) > 1) return false;
+  const overs = Number(match.overs) || 0;
+  if (overs <= 0) return false;
+  const maxAllowedBalls = Math.min(Math.floor(overs * 3), 5 * BALLS_PER_OVER);
+  return (Number(legalBallsBowled) || 0) <= maxAllowedBalls;
+}
 const round2 = (n) => Math.round(n * 100) / 100;
 
 function ballLabel(d) {

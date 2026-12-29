@@ -26,7 +26,7 @@ const teamSchema = new mongoose.Schema(
     location: { type: String, trim: true, maxlength: 80, default: '' },
     description: { type: String, trim: true, maxlength: 500, default: '' },
     ballType: { type: String, enum: BALL_TYPES, default: 'Leather Ball' },
-    createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+    createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', index: true },
     tournamentId: { type: mongoose.Schema.Types.ObjectId, ref: 'Tournament', default: null, index: true },
     isGuest: { type: Boolean, default: false, index: true },
     isOpponent: { type: Boolean, default: false, index: true },

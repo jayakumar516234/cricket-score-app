@@ -7,7 +7,7 @@ import mongoose from 'mongoose';
 import { User } from '../models/User.js';
 import { Team } from '../models/Team.js';
 import { Match } from '../models/Match.js';
-import { AppConfig, DEFAULT_FEATURE_FLAGS, getFeatureFlags, resolveEffectiveFixedXI } from '../models/AppConfig.js';
+import { getFeatureFlags, resolveEffectiveFixedXI } from '../models/AppConfig.js';
 import { requireAuth, signToken, publicUser } from '../middleware/auth.js';
 import { HttpError, parse, wrap } from '../utils/http.js';
 import { normalizePhone, isValidPhone, USERNAME_RE } from '../utils/identity.js';
@@ -113,6 +113,7 @@ router.post('/register', limiter, wrap(async (req, res) => {
       ...(data.phone ? { phone: data.phone } : {}),
       passwordHash: await bcrypt.hash(data.password, 10),
       role: 'user',
+      helpGuideEnabled: true,
       sessionToken,
     });
   } catch (err) {
@@ -182,32 +183,44 @@ router.get('/me', requireAuth, wrap(async (req, res) => {
   res.json({ user: publicUser(req.user, features) });
 }));
 
-// Update user scoring preferences (e.g. Fixed XI vs Open Squad)
+// Update user scoring preferences (e.g. Fixed XI vs Open Squad, Dashboard Help Guide)
 const updatePrefsSchema = z.object({
-  fixedXI: z.boolean().nullable(),
+  fixedXI: z.boolean().nullable().optional(),
+  helpGuideEnabled: z.boolean().optional(),
 });
 
 router.put('/preferences', requireAuth, wrap(async (req, res) => {
   const data = parse(updatePrefsSchema, req.body);
   const features = await getFeatureFlags();
-  if (!features.allowUserPlayingXiSetting && req.user.role !== 'superadmin') {
-    throw new HttpError(403, 'Playing XI mode cannot be changed at the moment');
-  }
   const user = await User.findById(req.user._id);
   if (!user) throw new HttpError(404, 'User not found');
-  if (data.fixedXI === null) {
-    user.fixedXI = null;
-    user.fixedXICustom = false;
-    user.fixedXISetByAdmin = false;
-  } else {
-    user.fixedXI = data.fixedXI;
-    user.fixedXICustom = true;
-    user.fixedXISetByAdmin = req.user.role === 'superadmin';
+
+  if (data.fixedXI !== undefined) {
+    if (!features.allowUserPlayingXiSetting && req.user.role !== 'superadmin') {
+      throw new HttpError(403, 'Playing XI mode cannot be changed at the moment');
+    }
+    if (data.fixedXI === null) {
+      user.fixedXI = null;
+      user.fixedXICustom = false;
+      user.fixedXISetByAdmin = false;
+    } else {
+      user.fixedXI = data.fixedXI;
+      user.fixedXICustom = true;
+      user.fixedXISetByAdmin = req.user.role === 'superadmin';
+    }
   }
+
+  if (data.helpGuideEnabled !== undefined) {
+    user.helpGuideEnabled = Boolean(data.helpGuideEnabled);
+  }
+
   await user.save();
-  const effectiveFixed = resolveEffectiveFixedXI(user, features);
-  await Match.updateMany({ createdBy: user._id, status: 'scheduled' }, { $set: { fixedXI: effectiveFixed } });
-  await audit(req.user, 'user.preferences.update', 'User', user._id, { fixedXI: effectiveFixed, custom: user.fixedXICustom });
+
+  if (data.fixedXI !== undefined) {
+    const effectiveFixed = resolveEffectiveFixedXI(user, features);
+    await Match.updateMany({ createdBy: user._id, status: 'scheduled' }, { $set: { fixedXI: effectiveFixed } });
+    await audit(req.user, 'user.preferences.update', 'User', user._id, { fixedXI: effectiveFixed, custom: user.fixedXICustom });
+  }
   res.json({ user: publicUser(user, features) });
 }));
 

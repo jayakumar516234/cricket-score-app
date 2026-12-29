@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { BarChart2, TrendingUp, ShieldAlert, Award, ChevronRight } from 'lucide-react';
+import { BarChart2, TrendingUp } from 'lucide-react';
 import { teamOf } from './ScoreParts.jsx';
 
 export function OverBarChart({ view }) {

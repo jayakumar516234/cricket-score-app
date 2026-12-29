@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react';
-import { Pencil, Phone, Plus, Search, Trash2, Users, Activity, Radio, Eye, EyeOff, MessageSquare, Shield, Check, Copy, SlidersHorizontal, LogIn, Loader2 } from 'lucide-react';
+import { Pencil, Phone, Plus, Search, Trash2, Users, Activity, Eye, EyeOff, MessageSquare, Shield, LogIn, Loader2 } from 'lucide-react';
 import { api, qs } from '../api.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useFetch } from '../useFetch.js';
 import { Link, useNavigate } from 'react-router-dom';
-import { ConfirmDialog, DropdownSelect, Empty, ErrorBox, Field, Modal, Pagination, Spinner, SkeletonList, SkeletonUsersPage, fmtDate } from '../components/ui.jsx';
+import { ConfirmDialog, DropdownSelect, Empty, ErrorBox, Field, Modal, Pagination, SkeletonUsersPage, fmtDate } from '../components/ui.jsx';
 
 const blank = { name: '', username: '', phone: '', password: '', role: 'user', fixedXI: null, tournamentFormats: null, viewTeam: '', assignTeam: '', active: true };
 

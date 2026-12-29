@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { Link, useParams, useNavigate } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -11,19 +11,14 @@ import {
   Check,
   Copy,
   Share2,
-  Trophy,
-  KeyRound,
-  ShieldCheck,
   Phone,
-  UserCheck,
-  Shield,
   Trash2,
 } from 'lucide-react';
 import { api } from '../api.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useMenuConfig } from '../context/MenuConfigContext.jsx';
 import { useFetch, invalidateCache } from '../useFetch.js';
-import { ConfirmDialog, DropdownSelect, ErrorBox, Field, Modal, Spinner, SkeletonTeamDetail, SkeletonList, TeamLogo } from '../components/ui.jsx';
+import { ConfirmDialog, DropdownSelect, ErrorBox, Field, Modal, SkeletonTeamDetail, SkeletonList, TeamLogo } from '../components/ui.jsx';
 import { PlayerCardModal } from '../components/PlayerCardModal.jsx';
 import { getOfflineTeams, saveOfflineTeam, deleteOfflineTeam } from '../utils/offlineStorage.js';
 
@@ -48,7 +43,11 @@ export default function TeamDetail() {
       }
     : serverData;
 
-  const [tab, setTab] = useState('squad');
+  const [squadScope, setSquadScope] = useState('xi'); // 'xi' (Playing 11) | 'all'
+  const [showStats, setShowStats] = useState(false);
+  const [statType, setStatType] = useState('batting'); // 'batting' | 'bowling' | 'fielding'
+  const [selectedPlayer, setSelectedPlayer] = useState(null);
+  const { data: statsData, loading: statsLoading } = useFetch(isLocal ? null : `/teams/${id}/player-stats`);
   const [copied, setCopied] = useState(false);
   const [delOpen, setDelOpen] = useState(false);
   const [delBusy, setDelBusy] = useState(false);
@@ -206,138 +205,265 @@ export default function TeamDetail() {
         }
       />
 
-      {/* Ultra-Compact Code + 4 Record Strip */}
-      <section className="card p-2 space-y-1.5 border border-slate-200/80">
-        {team.code && canSeeCode && (
-          <div className="flex items-center justify-between gap-2 rounded-lg border border-pitch-200 bg-pitch-50/70 px-2 py-1">
-            <div className="flex items-center gap-1.5 min-w-0">
-              <span className="text-[10px] font-bold uppercase text-pitch-700 shrink-0">Code:</span>
-              <span className="font-mono text-xs sm:text-sm font-black tracking-widest text-pitch-900 truncate">{team.code}</span>
-            </div>
-            <button
-              type="button"
-              onClick={() => {
-                navigator.clipboard.writeText(team.code);
-                setCopied(true);
-                setTimeout(() => setCopied(false), 2000);
-              }}
-              className="inline-flex items-center gap-1 rounded bg-white px-2 py-0.5 text-[10.5px] font-semibold text-slate-700 border border-slate-200 hover:bg-slate-50 transition shrink-0"
-              title="Copy team code"
-            >
-              {copied ? <Check className="h-3 w-3 text-green-600" /> : <Copy className="h-3 w-3 text-slate-500" />}
-              {copied ? 'Copied' : 'Copy'}
-            </button>
-          </div>
-        )}
-
-        <div className="grid grid-cols-4 gap-1 text-center" aria-label="Match record">
+      {/* Ultra-Compact Record & Code Strip */}
+      <section className="card p-2 border border-slate-200/80 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5 text-[11px] font-bold" aria-label="Match record">
           {[
-            ['Played', record.played, 'border-blue-200/80 bg-blue-50/50 text-blue-700'],
-            ['Won', record.won, 'border-emerald-200/80 bg-emerald-50/50 text-emerald-700'],
-            ['Lost', record.lost, 'border-red-200/80 bg-red-50/50 text-red-700'],
-            ['Tied', record.tied, 'border-amber-200/80 bg-amber-50/50 text-amber-700'],
-          ].map(([l, v, tone]) => (
-            <div key={l} className={`rounded-md py-1 px-1 border ${tone.split(' ')[0]} ${tone.split(' ')[1]}`}>
-              <div className={`text-sm font-extrabold leading-tight ${tone.split(' ')[2]}`}>{v}</div>
-              <div className="text-[9px] font-bold uppercase text-slate-500">{l}</div>
-            </div>
+            ['P', record.played, 'bg-blue-50 text-blue-700 border-blue-200/80'],
+            ['W', record.won, 'bg-emerald-50 text-emerald-700 border-emerald-200/80'],
+            ['L', record.lost, 'bg-red-50 text-red-700 border-red-200/80'],
+            ['T', record.tied, 'bg-amber-50 text-amber-700 border-amber-200/80'],
+          ].map(([l, v, cls]) => (
+            <span key={l} className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 ${cls}`}>
+              <span className="text-[9.5px] opacity-80">{l}</span>
+              <span className="font-black">{v}</span>
+            </span>
           ))}
         </div>
+
+        {team.code && canSeeCode && (
+          <button
+            type="button"
+            onClick={() => {
+              navigator.clipboard.writeText(team.code);
+              setCopied(true);
+              setTimeout(() => setCopied(false), 2000);
+            }}
+            className="inline-flex items-center gap-1 rounded-md border border-pitch-200 bg-pitch-50/80 px-2 py-0.5 text-[11px] font-mono font-black text-pitch-900 hover:bg-pitch-100 transition shrink-0"
+            title="Copy team code"
+          >
+            <span>{team.code}</span>
+            {copied ? <Check className="h-3 w-3 text-green-600" /> : <Copy className="h-3 w-3 text-pitch-700" />}
+          </button>
+        )}
       </section>
 
       {team.canManage && <TeamCredentialsManager team={team} />}
 
-      {/* Tab switcher */}
-      <div className="flex gap-1 rounded-xl bg-slate-200/70 p-0.5 shadow-2xs">
-        <button onClick={() => setTab('squad')} className={`flex-1 rounded-lg px-3 py-1 text-xs font-bold transition ${tab === 'squad' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'}`}>Squad ({players.length})</button>
-        <button onClick={() => setTab('stats')} className={`flex-1 rounded-lg px-3 py-1 text-xs font-bold transition ${tab === 'stats' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'}`}><BarChart3 className="mr-1 inline h-3.5 w-3.5" />Stats</button>
-      </div>
+      {/* Unified Playing 11 / Squad + Inline Stats Option */}
+      {(() => {
+        const statsList = statsData?.stats || [];
+        const statsById = Object.fromEntries(statsList.map((s) => [String(s.id), s]));
+        const visiblePlayers = squadScope === 'xi' ? players.slice(0, 11) : players;
+        const playerStatFor = (p) => statsById[String(p.id)] || {
+          id: p.id, name: p.name, photo: p.photo, role: p.role, jerseyNumber: p.jerseyNumber,
+          matches: 0, innings: 0, runs: 0, ballsFaced: 0, fours: 0, sixes: 0, notOuts: 0, highestScore: 0,
+          bowlingInnings: 0, legalBallsBowled: 0, oversDisplay: '0.0', runsConceded: 0, wickets: 0,
+          catches: 0, runOuts: 0, stumpings: 0,
+        };
 
-      {tab === 'squad' ? (
-        <section className="card overflow-hidden border border-slate-200/80">
-          {/* Mobile Player Cards (< sm) - Compact rows */}
-          <div className="divide-y divide-slate-100 sm:hidden">
-            {players.map((p) => (
-              <div key={p.id} className="px-2.5 py-2 flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2 min-w-0">
-                  <div className="relative shrink-0">
-                    {p.photo ? (
-                      <img src={p.photo} alt="" className="h-8 w-8 rounded-full object-cover border border-slate-200" />
-                    ) : (
-                      <span className="flex h-8 w-8 items-center justify-center rounded-full bg-slate-100 text-slate-400">
-                        <UserRound className="h-4 w-4" />
-                      </span>
-                    )}
-                    {p.jerseyNumber !== null && p.jerseyNumber !== undefined && (
-                      <span className="absolute -bottom-0.5 -right-0.5 flex h-4 min-w-[1rem] px-0.5 items-center justify-center rounded-full bg-navy-800 text-[9px] font-bold text-white">
-                        #{p.jerseyNumber}
-                      </span>
-                    )}
-                  </div>
-                  <div className="min-w-0">
-                    <div className="font-bold text-slate-900 text-xs truncate">{p.name}</div>
-                    <div className="text-[10px] text-slate-500 truncate">
-                      {p.role}{p.age ? ` · ${p.age}y` : ''}{p.battingStyle ? ` · ${p.battingStyle}` : ''}
-                    </div>
-                  </div>
-                </div>
-                {canEditTeam && (
+        return (
+          <section className="card overflow-hidden border border-slate-200/80">
+            {/* Toolbar inside Normal Squad: Playing 11 / All + Stats toggle */}
+            <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-50/90 px-2.5 py-2 border-b border-slate-200/80">
+              <div className="flex items-center gap-1 rounded-lg bg-slate-200/70 p-0.5 text-[11px] font-bold">
+                <button
+                  type="button"
+                  onClick={() => setSquadScope('xi')}
+                  className={`rounded-md px-2.5 py-1 transition ${squadScope === 'xi' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-600 hover:text-slate-900'}`}
+                >
+                  Playing 11 ({Math.min(11, players.length)})
+                </button>
+                {players.length > 11 && (
                   <button
                     type="button"
-                    onClick={() => openEditPlayer(p)}
-                    className="btn btn-ghost !p-1 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg shrink-0"
-                    aria-label={`Edit ${p.name}`}
-                    title={`Edit ${p.name}`}
+                    onClick={() => setSquadScope('all')}
+                    className={`rounded-md px-2.5 py-1 transition ${squadScope === 'all' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-600 hover:text-slate-900'}`}
                   >
-                    <Pencil className="h-3.5 w-3.5" />
+                    All ({players.length})
                   </button>
                 )}
               </div>
-            ))}
-          </div>
 
-          {/* Desktop Table View (>= sm) */}
-          <div className="hidden sm:block overflow-x-auto">
-            <table className="w-full text-left text-sm">
-              <thead className="bg-slate-50 text-xs text-slate-500 border-b border-slate-200">
-                <tr><th className="p-3">#</th><th className="p-3">Player</th><th className="p-3">Role</th><th className="p-3">Age</th><th className="p-3">Batting</th><th className="p-3">Bowling</th>{canEditTeam && <th className="p-3 text-right">Edit</th>}</tr>
-              </thead>
-              <tbody>
-                {players.map((p) => (
-                  <tr key={p.id} className="border-t border-slate-100 hover:bg-slate-50/60 transition">
-                    <td className="p-3 font-mono font-bold text-slate-600">{p.jerseyNumber ?? '-'}</td>
-                    <td className="p-3">
-                      <div className="flex items-center gap-2">
-                        {p.photo ? <img src={p.photo} alt="" className="h-8 w-8 rounded-full object-cover" /> : <span className="flex h-8 w-8 items-center justify-center rounded-full bg-slate-100 text-slate-400"><UserRound className="h-4 w-4" /></span>}
-                        <span className="font-medium text-slate-900">{p.name}</span>
+              <button
+                type="button"
+                onClick={() => setShowStats((v) => !v)}
+                className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-bold border transition ${
+                  showStats
+                    ? 'bg-blue-600 text-white border-blue-600 shadow-2xs'
+                    : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
+                }`}
+              >
+                <BarChart3 className="h-3.5 w-3.5" />
+                <span>Stats</span>
+              </button>
+            </div>
+
+            {/* Stat Sub-View selector when Stats is enabled */}
+            {showStats && (
+              <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 bg-blue-50/50 border-b border-blue-100 text-[11px]">
+                <div className="flex items-center gap-1">
+                  {['batting', 'bowling', 'fielding'].map((v) => (
+                    <button
+                      key={v}
+                      type="button"
+                      onClick={() => setStatType(v)}
+                      className={`rounded-full px-2.5 py-0.5 font-bold capitalize transition ${
+                        statType === v ? 'bg-blue-600 text-white' : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'
+                      }`}
+                    >
+                      {v}
+                    </button>
+                  ))}
+                </div>
+                {statsLoading && <Loader2 className="h-3.5 w-3.5 animate-spin text-blue-600" />}
+              </div>
+            )}
+
+            {showStats ? (
+              <div className="overflow-x-auto">
+                {statType === 'batting' && (
+                  <table className="w-full min-w-[26rem] text-left text-xs">
+                    <thead className="bg-slate-50 text-[11px] text-slate-500 border-b border-slate-100">
+                      <tr>
+                        <th className="p-2">Player</th>
+                        <th className="p-2 text-center">M</th>
+                        <th className="p-2 text-center">Inn</th>
+                        <th className="p-2 text-center">Runs</th>
+                        <th className="p-2 text-center">HS</th>
+                        <th className="p-2 text-center">Avg</th>
+                        <th className="p-2 text-center">SR</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {[...visiblePlayers.map(playerStatFor)]
+                        .sort((a, b) => (b.runs - a.runs) || (b.matches - a.matches) || a.name.localeCompare(b.name))
+                        .map((s) => (
+                          <tr key={s.id} onClick={() => setSelectedPlayer(s)} className="border-t border-slate-100 hover:bg-blue-50/60 cursor-pointer transition">
+                            <td className="p-2 font-semibold text-slate-900 truncate max-w-[140px]">{s.name}</td>
+                            <td className="p-2 text-center">{s.matches}</td>
+                            <td className="p-2 text-center">{s.innings}</td>
+                            <td className="p-2 text-center font-bold text-slate-900">{s.runs}</td>
+                            <td className="p-2 text-center">{s.highestScore}</td>
+                            <td className="p-2 text-center">{s.battingAvg ?? 'N/O'}</td>
+                            <td className="p-2 text-center">{s.strikeRate ?? 0}</td>
+                          </tr>
+                        ))}
+                    </tbody>
+                  </table>
+                )}
+
+                {statType === 'bowling' && (
+                  <table className="w-full min-w-[24rem] text-left text-xs">
+                    <thead className="bg-slate-50 text-[11px] text-slate-500 border-b border-slate-100">
+                      <tr>
+                        <th className="p-2">Player</th>
+                        <th className="p-2 text-center">M</th>
+                        <th className="p-2 text-center">Overs</th>
+                        <th className="p-2 text-center">Runs</th>
+                        <th className="p-2 text-center">Wkts</th>
+                        <th className="p-2 text-center">Econ</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {[...visiblePlayers.map(playerStatFor)]
+                        .sort((a, b) => (b.wickets - a.wickets) || (b.legalBallsBowled - a.legalBallsBowled) || (b.matches - a.matches) || a.name.localeCompare(b.name))
+                        .map((s) => (
+                          <tr key={s.id} onClick={() => setSelectedPlayer(s)} className="border-t border-slate-100 hover:bg-blue-50/60 cursor-pointer transition">
+                            <td className="p-2 font-semibold text-slate-900 truncate max-w-[140px]">{s.name}</td>
+                            <td className="p-2 text-center">{s.matches}</td>
+                            <td className="p-2 text-center">{s.oversDisplay || '0.0'}</td>
+                            <td className="p-2 text-center">{s.runsConceded}</td>
+                            <td className="p-2 text-center font-bold text-slate-900">{s.wickets}</td>
+                            <td className="p-2 text-center">{s.economyRate ?? '-'}</td>
+                          </tr>
+                        ))}
+                    </tbody>
+                  </table>
+                )}
+
+                {statType === 'fielding' && (
+                  <table className="w-full min-w-[22rem] text-left text-xs">
+                    <thead className="bg-slate-50 text-[11px] text-slate-500 border-b border-slate-100">
+                      <tr>
+                        <th className="p-2">Player</th>
+                        <th className="p-2 text-center">M</th>
+                        <th className="p-2 text-center">Catches</th>
+                        <th className="p-2 text-center">RO</th>
+                        <th className="p-2 text-center">St</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {[...visiblePlayers.map(playerStatFor)]
+                        .sort((a, b) => ((b.catches + b.runOuts + b.stumpings) - (a.catches + a.runOuts + a.stumpings)) || (b.matches - a.matches) || a.name.localeCompare(b.name))
+                        .map((s) => (
+                          <tr key={s.id} onClick={() => setSelectedPlayer(s)} className="border-t border-slate-100 hover:bg-blue-50/60 cursor-pointer transition">
+                            <td className="p-2 font-semibold text-slate-900 truncate max-w-[140px]">{s.name}</td>
+                            <td className="p-2 text-center">{s.matches}</td>
+                            <td className="p-2 text-center font-bold text-slate-900">{s.catches}</td>
+                            <td className="p-2 text-center">{s.runOuts}</td>
+                            <td className="p-2 text-center">{s.stumpings}</td>
+                          </tr>
+                        ))}
+                    </tbody>
+                  </table>
+                )}
+              </div>
+            ) : (
+              /* Clean Playing 11 / Squad list — tap any player for full career stats card */
+              <div className="divide-y divide-slate-100">
+                {visiblePlayers.map((p, idx) => {
+                  const st = statsById[String(p.id)];
+                  return (
+                    <div
+                      key={p.id}
+                      onClick={() => setSelectedPlayer(playerStatFor(p))}
+                      className="px-2.5 py-2 flex items-center justify-between gap-2 hover:bg-slate-50/70 cursor-pointer transition"
+                    >
+                      <div className="flex items-center gap-2 min-w-0 flex-1">
+                        <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-slate-100 font-mono text-[10px] font-bold text-slate-600">
+                          {idx + 1}
+                        </span>
+                        {p.photo ? (
+                          <img src={p.photo} alt="" className="h-7 w-7 rounded-full object-cover border border-slate-200 shrink-0" />
+                        ) : (
+                          <span className="flex h-7 w-7 items-center justify-center rounded-full bg-slate-100 text-slate-400 shrink-0">
+                            <UserRound className="h-3.5 w-3.5" />
+                          </span>
+                        )}
+                        <div className="min-w-0 flex-1">
+                          <div className="font-bold text-slate-900 text-xs truncate">
+                            {p.name}
+                            {p.jerseyNumber != null && (
+                              <span className="ml-1 text-[10px] font-mono text-slate-400">#{p.jerseyNumber}</span>
+                            )}
+                          </div>
+                          <div className="text-[10px] text-slate-500 truncate">
+                            {p.role}{st ? ` · ${st.matches}M · ${st.runs}R · ${st.wickets}W` : ''}
+                          </div>
+                        </div>
                       </div>
-                    </td>
-                    <td className="p-3"><span className="badge bg-slate-100 text-slate-700 text-xs">{p.role}</span></td>
-                    <td className="p-3">{p.age ?? '-'}</td>
-                    <td className="p-3 text-xs text-slate-600">{p.battingStyle || '-'}</td>
-                    <td className="p-3 text-xs text-slate-600">{p.bowlingStyle || '-'}</td>
-                    {canEditTeam && (
-                      <td className="p-3 text-right">
+
+                      {canEditTeam && (
                         <button
                           type="button"
-                          onClick={() => openEditPlayer(p)}
-                          className="btn btn-ghost !p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            openEditPlayer(p);
+                          }}
+                          className="btn btn-ghost !p-1 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg shrink-0"
                           aria-label={`Edit ${p.name}`}
                           title={`Edit ${p.name}`}
                         >
                           <Pencil className="h-3.5 w-3.5" />
                         </button>
-                      </td>
-                    )}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </section>
-      ) : (
-        <PlayerStats teamId={team.id} teamName={team.name} teamLogo={team.logo} />
-      )}
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            <PlayerCardModal
+              player={selectedPlayer}
+              teamName={team.name}
+              teamLogo={team.logo}
+              open={!!selectedPlayer}
+              onClose={() => setSelectedPlayer(null)}
+            />
+          </section>
+        );
+      })()}
 
       <Modal open={!!editPlayer} onClose={() => !epBusy && setEditPlayer(null)} title="Edit Player">
         <form onSubmit={handleSavePlayer} className="space-y-3" noValidate>
@@ -400,172 +526,6 @@ export default function TeamDetail() {
           </div>
         </form>
       </Modal>
-    </div>
-  );
-}
-
-// ---- Player Career Stats ----
-function PlayerStats({ teamId, teamName, teamLogo }) {
-  const { data, error, loading, reload } = useFetch(`/teams/${teamId}/player-stats`);
-  const [view, setView] = useState('batting');
-  const [selectedPlayer, setSelectedPlayer] = useState(null);
-
-  if (loading && !data) return <SkeletonList count={4} />;
-  if (error && !data) return <ErrorBox message={error} onRetry={reload} />;
-
-  const stats = data?.stats || [];
-
-  if (stats.length === 0) {
-    return (
-      <div className="card flex flex-col items-center p-8 text-center">
-        <BarChart3 className="mb-3 h-10 w-10 text-slate-300" />
-        <h3 className="font-semibold text-slate-700">No players found</h3>
-        <p className="mt-1 text-sm text-slate-500">Add players to the squad to track Batting, Bowling and Fielding statistics.</p>
-      </div>
-    );
-  }
-
-  const battingList = [...stats].sort((a, b) => (b.runs - a.runs) || (b.matches - a.matches) || a.name.localeCompare(b.name));
-  const bowlingList = [...stats].sort((a, b) => (b.wickets - a.wickets) || (b.legalBallsBowled - a.legalBallsBowled) || (b.matches - a.matches) || a.name.localeCompare(b.name));
-  const fieldingList = [...stats].sort((a, b) => ((b.catches + b.runOuts + b.stumpings) - (a.catches + a.runOuts + a.stumpings)) || (b.matches - a.matches) || a.name.localeCompare(b.name));
-
-  return (
-    <div className="space-y-3">
-      {/* Sub-tabs: Batting / Bowling / Fielding & Career Card Hint */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex gap-2">
-          {['batting', 'bowling', 'fielding'].map((v) => (
-            <button key={v} onClick={() => setView(v)} className={`rounded-full px-4 py-1.5 text-xs font-semibold capitalize transition ${view === v ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}`}>{v}</button>
-          ))}
-        </div>
-        <div className="text-[11px] text-slate-500 font-medium hidden sm:flex items-center gap-1">
-          <span>All {stats.length} players · Tap for career card</span>
-        </div>
-      </div>
-
-      <section className="card overflow-x-auto">
-        {view === 'batting' && (
-          <table className="w-full min-w-[44rem] text-left text-sm">
-            <thead className="bg-slate-50 text-xs text-slate-500">
-              <tr>
-                <th className="p-3">Player</th>
-                <th className="p-3 text-center">M</th>
-                <th className="p-3 text-center">Inn</th>
-                <th className="p-3 text-center">Runs</th>
-                <th className="p-3 text-center">Balls</th>
-                <th className="p-3 text-center">4s</th>
-                <th className="p-3 text-center">6s</th>
-                <th className="p-3 text-center">HS</th>
-                <th className="p-3 text-center">NO</th>
-                <th className="p-3 text-center">Avg</th>
-                <th className="p-3 text-center">SR</th>
-              </tr>
-            </thead>
-            <tbody>
-              {battingList.map((s) => (
-                <tr key={s.id} onClick={() => setSelectedPlayer(s)} className="border-t border-slate-100 hover:bg-blue-50/60 cursor-pointer transition group">
-                  <td className="p-3">
-                    <div className="flex items-center gap-2">
-                      <span className="font-medium text-slate-900 group-hover:text-blue-600 transition">{s.name}</span>
-                      {s.role && <span className="text-[10px] text-slate-500 bg-slate-100 px-1.5 py-0.2 rounded">{s.role}</span>}
-                      <span className="text-[10px] text-blue-600 bg-blue-50 border border-blue-200/60 px-1.5 py-0.2 rounded font-medium opacity-80 group-hover:opacity-100">Card</span>
-                    </div>
-                  </td>
-                  <td className="p-3 text-center">{s.matches}</td>
-                  <td className="p-3 text-center">{s.innings}</td>
-                  <td className="p-3 text-center font-semibold text-slate-900">{s.runs}</td>
-                  <td className="p-3 text-center">{s.ballsFaced}</td>
-                  <td className="p-3 text-center">{s.fours}</td>
-                  <td className="p-3 text-center">{s.sixes}</td>
-                  <td className="p-3 text-center font-semibold">{s.highestScore}</td>
-                  <td className="p-3 text-center">{s.notOuts}</td>
-                  <td className="p-3 text-center">{s.battingAvg ?? 'N/O'}</td>
-                  <td className="p-3 text-center">{s.strikeRate}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-
-        {view === 'bowling' && (
-          <table className="w-full min-w-[36rem] text-left text-sm">
-            <thead className="bg-slate-50 text-xs text-slate-500">
-              <tr>
-                <th className="p-3">Player</th>
-                <th className="p-3 text-center">M</th>
-                <th className="p-3 text-center">Inn</th>
-                <th className="p-3 text-center">Overs</th>
-                <th className="p-3 text-center">Runs</th>
-                <th className="p-3 text-center">Wkts</th>
-                <th className="p-3 text-center">Avg</th>
-                <th className="p-3 text-center">Econ</th>
-              </tr>
-            </thead>
-            <tbody>
-              {bowlingList.map((s) => (
-                <tr key={s.id} onClick={() => setSelectedPlayer(s)} className="border-t border-slate-100 hover:bg-blue-50/60 cursor-pointer transition group">
-                  <td className="p-3">
-                    <div className="flex items-center gap-2">
-                      <span className="font-medium text-slate-900 group-hover:text-blue-600 transition">{s.name}</span>
-                      {s.role && <span className="text-[10px] text-slate-500 bg-slate-100 px-1.5 py-0.2 rounded">{s.role}</span>}
-                      <span className="text-[10px] text-blue-600 bg-blue-50 border border-blue-200/60 px-1.5 py-0.2 rounded font-medium opacity-80 group-hover:opacity-100">Card</span>
-                    </div>
-                  </td>
-                  <td className="p-3 text-center">{s.matches}</td>
-                  <td className="p-3 text-center">{s.bowlingInnings}</td>
-                  <td className="p-3 text-center">{s.oversDisplay || '0.0'}</td>
-                  <td className="p-3 text-center">{s.runsConceded}</td>
-                  <td className="p-3 text-center font-semibold text-slate-900">{s.wickets}</td>
-                  <td className="p-3 text-center">{s.bowlingAvg ?? '-'}</td>
-                  <td className="p-3 text-center">{s.economyRate ?? '-'}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-
-        {view === 'fielding' && (
-          <table className="w-full min-w-[28rem] text-left text-sm">
-            <thead className="bg-slate-50 text-xs text-slate-500">
-              <tr>
-                <th className="p-3">Player</th>
-                <th className="p-3 text-center">M</th>
-                <th className="p-3 text-center">Catches</th>
-                <th className="p-3 text-center">Run Outs</th>
-                <th className="p-3 text-center">Stumpings</th>
-                <th className="p-3 text-center">Total</th>
-              </tr>
-            </thead>
-            <tbody>
-              {fieldingList.map((s) => (
-                <tr key={s.id} onClick={() => setSelectedPlayer(s)} className="border-t border-slate-100 hover:bg-blue-50/60 cursor-pointer transition group">
-                  <td className="p-3">
-                    <div className="flex items-center gap-2">
-                      <span className="font-medium text-slate-900 group-hover:text-blue-600 transition">{s.name}</span>
-                      {s.role && <span className="text-[10px] text-slate-500 bg-slate-100 px-1.5 py-0.2 rounded">{s.role}</span>}
-                      <span className="text-[10px] text-blue-600 bg-blue-50 border border-blue-200/60 px-1.5 py-0.2 rounded font-medium opacity-80 group-hover:opacity-100">Card</span>
-                    </div>
-                  </td>
-                  <td className="p-3 text-center">{s.matches}</td>
-                  <td className="p-3 text-center">{s.catches}</td>
-                  <td className="p-3 text-center">{s.runOuts}</td>
-                  <td className="p-3 text-center">{s.stumpings}</td>
-                  <td className="p-3 text-center font-semibold text-slate-900">{s.catches + s.runOuts + s.stumpings}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </section>
-
-      {/* Career Player Card Modal */}
-      <PlayerCardModal
-        player={selectedPlayer}
-        teamName={teamName}
-        teamLogo={teamLogo}
-        open={!!selectedPlayer}
-        onClose={() => setSelectedPlayer(null)}
-      />
     </div>
   );
 }

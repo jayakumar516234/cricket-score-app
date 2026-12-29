@@ -1,11 +1,11 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Medal, Plus, Search, Trophy, KeyRound, MapPin, Users, Clock, Check, Copy, Flame, ChevronRight, Zap, Shield, X } from 'lucide-react';
+import { Medal, Plus, Search, Trophy, KeyRound, MapPin, Check, Copy, ChevronRight, X, Loader2 } from 'lucide-react';
 import { useFetch } from '../useFetch.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useMenuConfig } from '../context/MenuConfigContext.jsx';
 import { api } from '../api.js';
-import { Spinner, ErrorBox, SkeletonCard, SkeletonTournamentList } from '../components/ui.jsx';
+import { ErrorBox, SkeletonTournamentList } from '../components/ui.jsx';
 import { TournamentCreateModal } from '../components/TournamentCreateModal.jsx';
 import { ScorerLoginModal } from '../components/ScorerLoginModal.jsx';
 import { SubscriptionPlanCard } from '../components/SubscriptionPlanCard.jsx';
@@ -33,8 +33,17 @@ export default function TournamentsList() {
   const myInvitations = data?.myInvitations || [];
   const maxTournaments = data?.maxTournaments ?? 2;
   const myTournamentCount = data?.myTournamentCount ?? tournaments.filter((t) => t.isOrganizer).length;
+  const tournamentCredits = Number(data?.tournamentCredits ?? 0);
   const requiresTournamentPlan = Boolean(data?.requiresTournamentPlan && features?.subscriptionEnabled);
-  const hasReachedLimit = Boolean(user && user.role !== 'viewer' && !isSuper && !isAdmin && myTournamentCount >= maxTournaments);
+  const hasReachedLimit = Boolean(
+    !data?.subscriptionEnabled &&
+    user &&
+    user.role !== 'viewer' &&
+    !isSuper &&
+    !isAdmin &&
+    maxTournaments !== null &&
+    myTournamentCount >= maxTournaments
+  );
 
   const handleConfirmSpot = async (tournamentId, teamId) => {
     setSpotActionId(`${tournamentId}-${teamId}`);
@@ -117,8 +126,12 @@ export default function TournamentsList() {
             {data?.subscriptionEnabled && user && user.role !== 'viewer' && !isSuper && !isAdmin && (
               <div className="mt-2 ml-1.5 inline-flex items-center gap-1.5 rounded-full bg-black/25 backdrop-blur-sm px-2.5 py-0.5 text-[10px] font-bold border border-white/20">
                 {data?.unlimitedTournaments
-                  ? 'Monthly Tournaments: Unlimited (All Access)'
-                  : `This Month: ${data?.myMonthlyTournamentCount ?? 0} / ${data?.maxTournaments ?? 1} tournament`}
+                  ? 'Tournaments: Unlimited (Monthly Plan)'
+                  : tournamentCredits > 0
+                  ? `Tournament Credits: ${tournamentCredits} Left`
+                  : data?.maxTournaments > 0
+                  ? `Free Trial: ${Math.min(myTournamentCount, data.maxTournaments)} / ${data.maxTournaments}`
+                  : 'Tournaments: ₹50 / Pack'}
               </div>
             )}
           </div>
@@ -232,7 +245,7 @@ export default function TournamentsList() {
                       onClick={() => handleConfirmSpot(inv.tournamentId, inv.teamId)}
                       className="btn btn-green flex-1 min-h-[40px] !py-2 text-xs sm:text-sm font-black shadow-xs inline-flex items-center justify-center gap-1.5 rounded-xl"
                     >
-                      {isBusy ? <Spinner size="sm" /> : <Check className="h-4 w-4" />}
+                      {isBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}
                       <span>Confirm Spot</span>
                     </button>
                     <button

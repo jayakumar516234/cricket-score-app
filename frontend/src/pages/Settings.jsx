@@ -9,24 +9,21 @@ import {
   Globe,
   Volume2,
   VolumeX,
-  ShieldAlert,
   Save,
   CheckCircle2,
   AlertTriangle,
   Loader2,
   FileText,
   Shield,
-  HelpCircle,
   MessageSquare,
   MessageCircle,
   Pencil,
   ChevronRight,
   KeyRound,
-  Check,
-  Radio,
   Zap,
   Coins,
   Users,
+  HelpCircle,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useMenuConfig } from '../context/MenuConfigContext.jsx';
@@ -41,6 +38,7 @@ export default function Settings() {
   const showOfflineFeature = Boolean(features?.offlineModeEnabled);
   const showLanguageFeature = Boolean(features?.languageSelectionEnabled) || Boolean(user?.role === 'superadmin');
   const showPlayingXiSetting = Boolean(features?.allowUserPlayingXiSetting) || Boolean(user?.role === 'superadmin');
+  const showHelpGuideSetting = (features?.helpGuideEnabled !== false) || Boolean(user?.role === 'superadmin');
   const showLiveScoreSetting = Boolean(features?.liveMatchEnabled);
   const syncInterval = Math.max(1, Math.min(6, Number(features?.liveBallSyncInterval) || 1));
   const showSubscriptionSection = Boolean(features?.subscriptionEnabled);
@@ -49,8 +47,10 @@ export default function Settings() {
   const fixedXI = typeof user?.fixedXI === 'boolean'
     ? user.fixedXI
     : (features?.defaultPlayingXiMode || 'fixed') === 'fixed';
+  const helpGuideOn = Boolean(user?.helpGuideEnabled);
   const [xiBusy, setXiBusy] = useState(false);
   const [xiError, setXiError] = useState('');
+  const [guideBusy, setGuideBusy] = useState(false);
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
 
@@ -235,6 +235,24 @@ export default function Settings() {
       setXiError(err.message || 'Failed to update playing XI mode');
     } finally {
       setXiBusy(false);
+    }
+  };
+
+  // Toggle 1-time Dashboard Help Guide Highlights
+  const handleHelpGuideToggle = async () => {
+    if (guideBusy) return;
+    setGuideBusy(true);
+    setXiError('');
+    try {
+      const res = await api('/auth/preferences', {
+        method: 'PUT',
+        body: { helpGuideEnabled: !helpGuideOn },
+      });
+      if (res?.user) updateUser(res.user);
+    } catch (err) {
+      setXiError(err.message || 'Failed to update help guide setting');
+    } finally {
+      setGuideBusy(false);
     }
   };
 
@@ -546,6 +564,47 @@ export default function Settings() {
                 </button>
               </div>
               {xiError && <p className="text-[11px] font-semibold text-red-600">{xiError}</p>}
+            </div>
+          )}
+
+          {/* Dashboard Help Guide (1-Time Highlight Tour on Home) */}
+          {!isViewerUser && showHelpGuideSetting && (
+            <div className="pt-2.5 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2 min-w-0">
+                <HelpCircle className={`h-4 w-4 shrink-0 ${helpGuideOn ? 'text-sky-600' : 'text-slate-400'}`} />
+                <div className="min-w-0">
+                  <span className="text-xs sm:text-sm font-bold text-slate-800 block leading-tight">
+                    App Help Guide (Home Highlights)
+                  </span>
+                  <span className="text-[10px] text-slate-400 block">
+                    {helpGuideOn
+                      ? 'ON: Open Home to view highlighted walkthrough (auto-turns OFF after).'
+                      : 'OFF: Turn ON to see a 1-time highlight tour of Start Match, Team, Matches & more.'}
+                  </span>
+                  {helpGuideOn && (
+                    <Link to="/" className="inline-block mt-0.5 text-[10.5px] font-bold text-sky-600 hover:underline">
+                      Open Home to view guide →
+                    </Link>
+                  )}
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={guideBusy}
+                onClick={handleHelpGuideToggle}
+                className={`relative inline-flex h-5 w-10 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
+                  helpGuideOn ? 'bg-sky-600' : 'bg-slate-300'
+                }`}
+                role="switch"
+                aria-checked={helpGuideOn}
+                aria-label="App Help Guide"
+              >
+                <span
+                  className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow-sm ring-0 transition duration-200 ease-in-out ${
+                    helpGuideOn ? 'translate-x-5' : 'translate-x-0'
+                  }`}
+                />
+              </button>
             </div>
           )}
 

@@ -11,7 +11,7 @@ import { Innings } from '../models/Innings.js';
 import { Delivery } from '../models/Delivery.js';
 import { Scorecard } from '../models/Scorecard.js';
 import { Player, PLAYER_ROLES } from '../models/Player.js';
-import { requireAuth, optionalAuth, publicUser, signToken, resolveUserSubscription } from '../middleware/auth.js';
+import { requireAuth, optionalAuth, publicUser, signToken, resolveUserSubscription, evaluateTournamentQuota } from '../middleware/auth.js';
 import { getFeatureFlags, resolveUserTournamentFormats } from '../models/AppConfig.js';
 import { HttpError, wrap, parse, sid, escapeRegex } from '../utils/http.js';
 import { canManageMatch, canDeleteTournament } from '../utils/permissions.js';
@@ -165,6 +165,7 @@ router.get('/', optionalAuth, wrap(async (req, res) => {
   let maxTournaments = 2;
   let unlimitedTournaments = false;
   let requiresTournamentPlan = false;
+  let tournamentQuota = null;
   let subscriptionEnabled = false;
   const features = await getFeatureFlags();
   subscriptionEnabled = Boolean(features.subscriptionEnabled);
@@ -173,18 +174,10 @@ router.get('/', optionalAuth, wrap(async (req, res) => {
     if (subscriptionEnabled && req.user.role !== 'superadmin' && req.user.role !== 'admin') {
       const [sub, usage] = [resolveUserSubscription(req.user, features), await getMonthlyUsage(req.user._id)];
       myMonthlyTournamentCount = usage.monthlyTournamentsUsed;
-      if (!sub.allowTournaments) {
-        maxTournaments = 0;
-        requiresTournamentPlan = true;
-      } else if (sub.unlimitedTournaments) {
-        maxTournaments = null;
-        unlimitedTournaments = true;
-        requiresTournamentPlan = false;
-      } else {
-        const limit = Number(sub.monthlyTournamentLimit ?? features.subscriptionFreeTournamentLimit ?? 1);
-        maxTournaments = limit;
-        requiresTournamentPlan = myMonthlyTournamentCount >= limit;
-      }
+      tournamentQuota = evaluateTournamentQuota(sub, myTournamentCount, features);
+      maxTournaments = tournamentQuota.freeLimit;
+      unlimitedTournaments = tournamentQuota.unlimited;
+      requiresTournamentPlan = !tournamentQuota.allowed;
     }
     const myTeams = await Team.find({ createdBy: req.user._id }).select('_id name code');
     myTeamIds = myTeams.map((t) => String(t._id));
@@ -272,6 +265,8 @@ router.get('/', optionalAuth, wrap(async (req, res) => {
     unlimitedTournaments,
     subscriptionEnabled,
     requiresTournamentPlan,
+    tournamentQuota,
+    tournamentCredits: Number(req.user?.tournamentCredits || 0),
     canCreateTournament: Boolean(
       req.user &&
       req.user.role !== 'viewer' &&
@@ -291,21 +286,19 @@ router.post('/', requireAuth, wrap(async (req, res) => {
   if (req.user?.role === 'viewer') throw new HttpError(403, 'Viewers cannot create tournaments');
   const isSuperOrAdmin = req.user.role === 'superadmin' || req.user.role === 'admin';
   const features = await getFeatureFlags();
+  let shouldConsumeTournamentCredit = false;
   if (!isSuperOrAdmin) {
     if (features.subscriptionEnabled) {
-      const [sub, usage] = [resolveUserSubscription(req.user, features), await getMonthlyUsage(req.user._id)];
-      if (!sub.allowTournaments) {
-        throw new HttpError(403, 'All Access subscription is required to create tournaments.');
+      const totalCount = await Tournament.countDocuments({ organizer: req.user._id });
+      const sub = resolveUserSubscription(req.user, features);
+      const quota = evaluateTournamentQuota(sub, totalCount, features);
+      if (!quota.allowed) {
+        throw new HttpError(
+          403,
+          `No free tournament quota left. Buy a Single Tournament (₹50) or 12 Tournaments Pack (₹500), or subscribe to Monthly Unlimited!`
+        );
       }
-      if (!sub.unlimitedTournaments) {
-        const limit = Number(sub.monthlyTournamentLimit ?? features.subscriptionFreeTournamentLimit ?? 1);
-        if (usage.monthlyTournamentsUsed >= limit) {
-          throw new HttpError(
-            403,
-            `Monthly tournament limit reached (${usage.monthlyTournamentsUsed}/${limit} this month on ${sub.planName}). Upgrade to All Access for unlimited tournaments.`
-          );
-        }
-      }
+      shouldConsumeTournamentCredit = quota.consumesCredit;
     } else {
       const existingCount = await Tournament.countDocuments({ organizer: req.user._id });
       if (existingCount >= 2) {
@@ -321,34 +314,53 @@ router.post('/', requireAuth, wrap(async (req, res) => {
   }
   const code = await Tournament.generateCode();
 
-  const tournament = await Tournament.create({
-    name: d.name,
-    code,
-    description: d.description,
-    venue: d.venue,
-    grounds: d.grounds && d.grounds.length > 0 ? d.grounds : ['Ground 1', 'Ground 2'],
-    format: chosenFormat,
-    ...(d.pointsConfig ? {
-      pointsConfig: {
-        winPoints: d.pointsConfig.winPoints ?? 2,
-        tiePoints: d.pointsConfig.tiePoints ?? 1,
-        lossPoints: d.pointsConfig.lossPoints ?? 0,
-        qualifiersCount: d.pointsConfig.qualifiersCount ?? 4,
-      },
-    } : {}),
-    teamMode: d.teamMode || 'fixed',
-    maxTeams: d.teamMode === 'open' ? 128 : d.maxTeams,
-    defaultOvers: d.defaultOvers,
-    visibility: d.visibility || 'public',
-    startDate: d.startDate && !Number.isNaN(Date.parse(d.startDate)) ? new Date(d.startDate) : undefined,
-    endDate: d.endDate && !Number.isNaN(Date.parse(d.endDate)) ? new Date(d.endDate) : undefined,
-    rules: d.rules,
-    organizer: req.user._id,
-    scorers: [
-      { name: 'Ground 1 Scorer', pin: '1111', ground: 'Ground 1' },
-      { name: 'Ground 2 Scorer', pin: '2222', ground: 'Ground 2' },
-    ],
-  });
+  if (shouldConsumeTournamentCredit) {
+    const deducted = await User.findOneAndUpdate(
+      { _id: req.user._id, tournamentCredits: { $gte: 1 } },
+      { $inc: { tournamentCredits: -1 } },
+      { new: true }
+    );
+    if (!deducted) {
+      throw new HttpError(403, 'No tournament credits remaining. Please purchase a tournament pack or upgrade.');
+    }
+  }
+
+  let tournament;
+  try {
+    tournament = await Tournament.create({
+      name: d.name,
+      code,
+      description: d.description,
+      venue: d.venue,
+      grounds: d.grounds && d.grounds.length > 0 ? d.grounds : ['Ground 1', 'Ground 2'],
+      format: chosenFormat,
+      ...(d.pointsConfig ? {
+        pointsConfig: {
+          winPoints: d.pointsConfig.winPoints ?? 2,
+          tiePoints: d.pointsConfig.tiePoints ?? 1,
+          lossPoints: d.pointsConfig.lossPoints ?? 0,
+          qualifiersCount: d.pointsConfig.qualifiersCount ?? 4,
+        },
+      } : {}),
+      teamMode: d.teamMode || 'fixed',
+      maxTeams: d.teamMode === 'open' ? 128 : d.maxTeams,
+      defaultOvers: d.defaultOvers,
+      visibility: d.visibility || 'public',
+      startDate: d.startDate && !Number.isNaN(Date.parse(d.startDate)) ? new Date(d.startDate) : undefined,
+      endDate: d.endDate && !Number.isNaN(Date.parse(d.endDate)) ? new Date(d.endDate) : undefined,
+      rules: d.rules,
+      organizer: req.user._id,
+      scorers: [
+        { name: 'Ground 1 Scorer', pin: '1111', ground: 'Ground 1' },
+        { name: 'Ground 2 Scorer', pin: '2222', ground: 'Ground 2' },
+      ],
+    });
+  } catch (err) {
+    if (shouldConsumeTournamentCredit) {
+      await User.findByIdAndUpdate(req.user._id, { $inc: { tournamentCredits: 1 } }).catch(() => {});
+    }
+    throw err;
+  }
 
   res.status(201).json({
     message: 'Tournament created successfully',

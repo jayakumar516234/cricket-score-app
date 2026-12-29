@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { canManageMatch, buildMatchListScope } from '../src/utils/permissions.js';
-import { resolveUserSubscription } from '../src/middleware/auth.js';
-import { DEFAULT_FEATURE_FLAGS, DEFAULT_SUBSCRIPTION_PLANS, normalizeBallSyncInterval, normalizeSubscriptionPlans } from '../src/models/AppConfig.js';
+import { resolveUserSubscription, evaluateMatchQuota, evaluateTournamentQuota, computePlanExpiry } from '../src/middleware/auth.js';
+import { DEFAULT_FEATURE_FLAGS, DEFAULT_SUBSCRIPTION_PLANS, DEFAULT_MATCH_CREDIT_PACKS, DEFAULT_TOURNAMENT_CREDIT_PACKS, normalizeBallSyncInterval, normalizeSubscriptionPlans, normalizeMatchCreditPacks, normalizeTournamentCreditPacks } from '../src/models/AppConfig.js';
 
 const u1 = { _id: 'user1', role: 'user' };
 const u2 = { _id: 'user2', role: 'user' };
@@ -82,12 +82,12 @@ test('subscription gating: everything is free when disabled; 3 tiers enforce adF
   assert.equal(plans[0].key, 'free');
   assert.equal(plans[0].enabled, true);
   assert.equal(plans[0].isDefault, true);
-  assert.equal(plans[0].monthlyMatchLimit, 15);
+  assert.equal(plans[0].monthlyMatchLimit, 5);
   assert.equal(plans[0].monthlyTournamentLimit, 1);
   assert.equal(plans[1].price, 29);
   assert.equal(plans[1].enabled, false);
-  assert.equal(plans[1].monthlyMatchLimit, 15);
-  assert.equal(plans[2].price, 50);
+  assert.equal(plans[1].monthlyMatchLimit, 5);
+  assert.equal(plans[2].price, 59);
   assert.equal(plans[2].enabled, false);
   assert.equal(plans[2].unlimitedMatches, true);
   assert.equal(plans[2].unlimitedTournaments, true);
@@ -107,7 +107,7 @@ test('subscription gating: everything is free when disabled; 3 tiers enforce adF
   );
   assert.equal(freeUser.adFree, false);
   assert.equal(freeUser.unlimitedMatches, false);
-  assert.equal(freeUser.monthlyMatchLimit, 15);
+  assert.equal(freeUser.monthlyMatchLimit, 5);
   assert.equal(freeUser.monthlyTournamentLimit, 1);
 
   const adFreeUser = resolveUserSubscription(
@@ -117,10 +117,10 @@ test('subscription gating: everything is free when disabled; 3 tiers enforce adF
   assert.equal(adFreeUser.isProActive, true);
   assert.equal(adFreeUser.adFree, true);
   assert.equal(adFreeUser.unlimitedMatches, false);
-  assert.equal(adFreeUser.monthlyMatchLimit, 15);
+  assert.equal(adFreeUser.monthlyMatchLimit, 5);
 
   const proUser = resolveUserSubscription(
-    { subscription: { status: 'active', planKey: 'tournament_pro', amount: 50, adFree: true, allowTournaments: true, expiresAt: future } },
+    { subscription: { status: 'active', planKey: 'tournament_pro', amount: 59, adFree: true, allowTournaments: true, expiresAt: future } },
     { subscriptionEnabled: true, subscriptionPlans: plans }
   );
   assert.equal(proUser.isProActive, true);
@@ -130,14 +130,127 @@ test('subscription gating: everything is free when disabled; 3 tiers enforce adF
   assert.equal(proUser.allowTournaments, true);
 
   const expiredUser = resolveUserSubscription(
-    { subscription: { status: 'active', planKey: 'tournament_pro', amount: 50, adFree: true, allowTournaments: true, expiresAt: past } },
+    { subscription: { status: 'active', planKey: 'tournament_pro', amount: 59, adFree: true, allowTournaments: true, expiresAt: past } },
     { subscriptionEnabled: true, subscriptionPlans: plans }
   );
   assert.equal(expiredUser.status, 'expired');
   assert.equal(expiredUser.isProActive, false);
   assert.equal(expiredUser.adFree, false);
   assert.equal(expiredUser.unlimitedMatches, false);
-  assert.equal(expiredUser.monthlyMatchLimit, 15);
+  assert.equal(expiredUser.monthlyMatchLimit, 5);
+});
+
+test('match credit packs & quota evaluation: 5 monthly free first, then ₹5/match, ₹45/10 or ₹100/22 match credits', () => {
+  const packs = normalizeMatchCreditPacks(DEFAULT_MATCH_CREDIT_PACKS);
+  assert.equal(packs.length, 3);
+  assert.equal(packs[0].key, 'pack_1');
+  assert.equal(packs[0].matches, 1);
+  assert.equal(packs[0].price, 5);
+  assert.equal(packs[1].key, 'pack_10');
+  assert.equal(packs[1].matches, 10);
+  assert.equal(packs[1].price, 45);
+  assert.equal(packs[1].originalPrice, 50);
+  assert.equal(packs[2].key, 'pack_22');
+  assert.equal(packs[2].matches, 22);
+  assert.equal(packs[2].price, 100);
+
+  const plans = normalizeSubscriptionPlans(DEFAULT_SUBSCRIPTION_PLANS);
+  const features = { subscriptionEnabled: true, subscriptionPlans: plans, perMatchPrice: 5 };
+
+  // User with 22 credits still uses monthly free matches (0..4) before touching credits
+  const subWithCredits = resolveUserSubscription({ subscription: { status: 'free' }, matchCredits: 22 }, features);
+  assert.equal(subWithCredits.matchCredits, 22);
+  assert.equal(subWithCredits.welcomeBonusAvailable, true);
+  const qFree = evaluateMatchQuota(subWithCredits, 3);
+  assert.equal(qFree.allowed, true);
+  assert.equal(qFree.reason, 'monthly_free');
+  assert.equal(qFree.consumesCredit, false);
+  assert.equal(qFree.freeRemaining, 2);
+
+  // After all 5 monthly free matches are used, consumes purchased credit
+  const qCredit = evaluateMatchQuota(subWithCredits, 5);
+  assert.equal(qCredit.allowed, true);
+  assert.equal(qCredit.reason, 'match_credit');
+  assert.equal(qCredit.consumesCredit, true);
+  assert.equal(qCredit.freeRemaining, 0);
+
+  // When monthlyFreeMatchesEnabled is OFF, free monthly quota drops to 0 immediately
+  const subMonthlyOff = resolveUserSubscription(
+    { subscription: { status: 'free' }, matchCredits: 5 },
+    { ...features, monthlyFreeMatchesEnabled: false }
+  );
+  assert.equal(subMonthlyOff.monthlyMatchLimit, 0);
+  const qUseWelcome = evaluateMatchQuota(subMonthlyOff, 0);
+  assert.equal(qUseWelcome.reason, 'match_credit');
+  assert.equal(qUseWelcome.consumesCredit, true);
+
+  // When all monthly free matches AND credits are exhausted -> blocked
+  const subExhausted = resolveUserSubscription({ subscription: { status: 'free' }, matchCredits: 0 }, features);
+  const qBlocked = evaluateMatchQuota(subExhausted, 5);
+  assert.equal(qBlocked.allowed, false);
+  assert.equal(qBlocked.reached, true);
+  assert.equal(qBlocked.reason, 'limit_reached');
+
+  // Unlimited plan (₹59/mo) never consumes match credits
+  const future = new Date(Date.now() + 86400000);
+  const subUnlimited = resolveUserSubscription(
+    { subscription: { status: 'active', planKey: 'tournament_pro', expiresAt: future }, matchCredits: 10 },
+    features
+  );
+  const qUnlim = evaluateMatchQuota(subUnlimited, 12);
+  assert.equal(qUnlim.allowed, true);
+  assert.equal(qUnlim.unlimited, true);
+  assert.equal(qUnlim.consumesCredit, false);
+});
+
+test('calendar date-to-date subscription expiry and tournament packs/welcome isolation', () => {
+  // 4th of Jan -> 4th of Feb; 4th of Feb -> 4th of Mar; 31st Jan -> 28th Feb (non-leap year)
+  const jan4 = new Date(2026, 0, 4, 15, 30, 0);
+  const feb4 = computePlanExpiry(jan4, 30);
+  assert.equal(feb4.getFullYear(), 2026);
+  assert.equal(feb4.getMonth(), 1);
+  assert.equal(feb4.getDate(), 4);
+
+  const mar4 = computePlanExpiry(feb4, 30);
+  assert.equal(mar4.getMonth(), 2);
+  assert.equal(mar4.getDate(), 4);
+
+  const jan31 = new Date(2026, 0, 31, 10, 0, 0);
+  const febEnd = computePlanExpiry(jan31, 30);
+  assert.equal(febEnd.getMonth(), 1);
+  assert.equal(febEnd.getDate(), 28);
+
+  const trnPacks = normalizeTournamentCreditPacks(DEFAULT_TOURNAMENT_CREDIT_PACKS);
+  assert.equal(trnPacks.length, 2);
+  assert.equal(trnPacks[0].tournaments, 1);
+  assert.equal(trnPacks[0].price, 50);
+  assert.equal(trnPacks[1].tournaments, 12);
+  assert.equal(trnPacks[1].price, 500);
+  assert.equal(trnPacks[1].originalPrice, 600);
+
+  const plans = normalizeSubscriptionPlans(DEFAULT_SUBSCRIPTION_PLANS);
+  const featuresPaidTrn = { subscriptionEnabled: true, subscriptionPlans: plans, subscriptionFreeTournamentLimit: 0 };
+  // Welcome / match credits (matchCredits: 5) NEVER grant tournament access
+  const userWithMatchCreditsOnly = resolveUserSubscription(
+    { subscription: { status: 'free' }, matchCredits: 5, welcomeBonusClaimed: true, tournamentCredits: 0 },
+    featuresPaidTrn
+  );
+  const tBlocked = evaluateTournamentQuota(userWithMatchCreditsOnly, 0, featuresPaidTrn);
+  assert.equal(tBlocked.allowed, false);
+
+  // User with 1 free trial tournament enabled (limit=1) gets 1st free, 2nd requires tournament credit or unlimited
+  const featuresTrial = { ...featuresPaidTrn, subscriptionFreeTournamentLimit: 1 };
+  const tTrial1 = evaluateTournamentQuota(userWithMatchCreditsOnly, 0, featuresTrial);
+  assert.equal(tTrial1.allowed, true);
+  assert.equal(tTrial1.reason, 'free_trial');
+
+  const userWithTrnCredit = resolveUserSubscription(
+    { subscription: { status: 'free' }, tournamentCredits: 12 },
+    featuresTrial
+  );
+  const tCredit = evaluateTournamentQuota(userWithTrnCredit, 1, featuresTrial);
+  assert.equal(tCredit.allowed, true);
+  assert.equal(tCredit.consumesCredit, true);
 });
 
 test('subscription plans: all 3 can toggle ON/OFF, free OFF retains basic limits, and extra custom plans work', () => {
@@ -175,7 +288,7 @@ test('subscription plans: all 3 can toggle ON/OFF, free OFF retains basic limits
     { subscription: { status: 'free' } },
     { subscriptionEnabled: true, subscriptionPlans: customized }
   );
-  assert.equal(fallbackUser.monthlyMatchLimit, 15);
+  assert.equal(fallbackUser.monthlyMatchLimit, 5);
   assert.equal(fallbackUser.monthlyTournamentLimit, 1);
 
   // Subscribing to a custom extra plan enforces its configured perks and limits
@@ -275,4 +388,44 @@ test('Playing 11 defaults ON for Super Admin and Team Users and toggles cleanly'
   // When Super Admin disables user Playing 11 toggle, everyone follows Super Admin global default
   const lockedFeatures = { allowUserPlayingXiSetting: false, defaultPlayingXiMode: 'fixed' };
   assert.equal(resolveEffectiveFixedXI(optedOutUser, lockedFeatures), true);
+});
+
+test('live match delete allowed up to 25% of match capped at 5 overs (30 balls)', async () => {
+  const { canDeleteMatch, isWithinLiveMatchDeleteWindow } = await import('../src/utils/permissions.js');
+
+  const superUser = { _id: 'sa1', role: 'superadmin' };
+  const adminUser = { _id: 'ad1', role: 'admin' };
+  const teamOwner = { _id: 'u1', role: 'user' };
+  const homeTeam = { _id: 't1', createdBy: 'u1' };
+  const awayTeam = { _id: 't2', createdBy: 'u2' };
+  const flagsOn = { allowUserDeleteMatches: true };
+
+  // 20-over match: 25% = 5 overs (30 legal balls)
+  const live20 = { _id: 'm20', createdBy: 'u1', status: 'live', overs: 20, currentInnings: 1 };
+  assert.equal(isWithinLiveMatchDeleteWindow(live20, 0), true);
+  assert.equal(isWithinLiveMatchDeleteWindow(live20, 30), true);
+  assert.equal(isWithinLiveMatchDeleteWindow(live20, 31), false);
+  assert.equal(canDeleteMatch(teamOwner, live20, homeTeam, awayTeam, null, flagsOn, 30), true);
+  assert.equal(canDeleteMatch(teamOwner, live20, homeTeam, awayTeam, null, flagsOn, 31), false);
+  assert.equal(canDeleteMatch(adminUser, live20, homeTeam, awayTeam, null, flagsOn, 31), false);
+  assert.equal(canDeleteMatch(superUser, live20, homeTeam, awayTeam, null, flagsOn, 31), true);
+
+  // 50-over match: capped at 5 overs (30 legal balls) even though 25% is 12.5 overs
+  const live50 = { _id: 'm50', createdBy: 'u1', status: 'live', overs: 50, currentInnings: 1 };
+  assert.equal(isWithinLiveMatchDeleteWindow(live50, 30), true);
+  assert.equal(isWithinLiveMatchDeleteWindow(live50, 31), false);
+
+  // 10-over match: 25% of full 20-over match = 5 overs (30 legal balls) during 1st innings
+  const live10 = { _id: 'm10', createdBy: 'u1', status: 'live', overs: 10, currentInnings: 1 };
+  assert.equal(isWithinLiveMatchDeleteWindow(live10, 30), true);
+  assert.equal(isWithinLiveMatchDeleteWindow(live10, 31), false);
+
+  // 6-over match: 25% of full 12-over match = 3 overs (18 legal balls)
+  const live6 = { _id: 'm6', createdBy: 'u1', status: 'live', overs: 6, currentInnings: 1 };
+  assert.equal(isWithinLiveMatchDeleteWindow(live6, 18), true);
+  assert.equal(isWithinLiveMatchDeleteWindow(live6, 19), false);
+
+  // 2nd innings started -> blocked regardless of ball count
+  const inn2Match = { _id: 'm2i', createdBy: 'u1', status: 'live', overs: 20, currentInnings: 2 };
+  assert.equal(canDeleteMatch(teamOwner, inn2Match, homeTeam, awayTeam, null, flagsOn, 5), false);
 });

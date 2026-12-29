@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Share2, Check, Copy } from 'lucide-react';
+import { Check, Copy } from 'lucide-react';
 
 export function generateWhatsAppMessage(view) {
   if (!view || !view.match) return '';

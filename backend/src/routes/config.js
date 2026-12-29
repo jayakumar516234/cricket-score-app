@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { requireAuth, requireRole } from '../middleware/auth.js';
 import { wrap } from '../utils/http.js';
-import { AppConfig, DEFAULT_MENU_VISIBILITY, ALL_MENU_KEYS, DEFAULT_FEATURE_FLAGS, getFeatureFlags, normalizeSubscriptionPlans, normalizeBallSyncInterval, normalizeTournamentFormatsConfig } from '../models/AppConfig.js';
+import { AppConfig, DEFAULT_MENU_VISIBILITY, ALL_MENU_KEYS, getFeatureFlags, normalizeSubscriptionPlans, normalizeMatchCreditPacks, normalizeTournamentCreditPacks, normalizeBallSyncInterval, normalizeTournamentFormatsConfig } from '../models/AppConfig.js';
 import { audit } from '../utils/audit.js';
 
 const router = Router();
@@ -92,10 +92,22 @@ router.put('/features', requireAuth, requireRole('superadmin'), wrap(async (req,
     languageSelectionEnabled,
     openSquadEnabled,
     allowUserPlayingXiSetting,
+    helpGuideEnabled,
     defaultPlayingXiMode,
     subscriptionEnabled,
     subscriptionFreeTournamentLimit,
     subscriptionMode,
+    monthlyFreeMatchesEnabled,
+    monthlyPlansEnabled,
+    matchCreditsEnabled,
+    tournamentPacksEnabled,
+    welcomeFreeMatchesEnabled,
+    welcomeFreeMatchesCount,
+    subscriptionOfferBannerEnabled,
+    subscriptionOfferBannerText,
+    perMatchPrice,
+    subscriptionMatchPacks,
+    subscriptionTournamentPacks,
     subscriptionPlans,
     subscriptionTitle,
     subscriptionPrice,
@@ -140,6 +152,20 @@ router.put('/features', requireAuth, requireRole('superadmin'), wrap(async (req,
   const nextPlans = subscriptionPlans !== undefined
     ? normalizeSubscriptionPlans(subscriptionPlans)
     : normalizeSubscriptionPlans(current.subscriptionPlans);
+  const nextMatchPacks = subscriptionMatchPacks !== undefined
+    ? normalizeMatchCreditPacks(subscriptionMatchPacks)
+    : normalizeMatchCreditPacks(current.subscriptionMatchPacks);
+  const nextTournamentPacks = subscriptionTournamentPacks !== undefined
+    ? normalizeTournamentCreditPacks(subscriptionTournamentPacks)
+    : normalizeTournamentCreditPacks(current.subscriptionTournamentPacks);
+  const parsedPerMatch = Number(perMatchPrice);
+  const nextPerMatchPrice = perMatchPrice !== undefined && Number.isFinite(parsedPerMatch) && parsedPerMatch >= 0
+    ? Math.min(10000, Math.round(parsedPerMatch))
+    : Number(current.perMatchPrice ?? 5);
+  const parsedWelcomeCount = Number(welcomeFreeMatchesCount);
+  const nextWelcomeCount = welcomeFreeMatchesCount !== undefined && Number.isFinite(parsedWelcomeCount) && parsedWelcomeCount >= 0
+    ? Math.min(50, Math.round(parsedWelcomeCount))
+    : Number(current.welcomeFreeMatchesCount ?? 5);
   const primaryPaidPlan = nextPlans.find((p) => p.enabled && p.key !== 'free') || nextPlans.find((p) => p.key === 'tournament_pro') || nextPlans[2] || nextPlans[1];
   const parsedFreeLimit = Number(subscriptionFreeTournamentLimit);
   const nextFreeLimit = Number.isFinite(parsedFreeLimit) && parsedFreeLimit >= 0
@@ -164,19 +190,33 @@ router.put('/features', requireAuth, requireRole('superadmin'), wrap(async (req,
     languageSelectionEnabled: typeof languageSelectionEnabled === 'boolean' ? languageSelectionEnabled : (current.languageSelectionEnabled ?? false),
     openSquadEnabled: typeof openSquadEnabled === 'boolean' ? openSquadEnabled : (current.openSquadEnabled ?? true),
     allowUserPlayingXiSetting: typeof allowUserPlayingXiSetting === 'boolean' ? allowUserPlayingXiSetting : (current.allowUserPlayingXiSetting ?? true),
+    helpGuideEnabled: typeof helpGuideEnabled === 'boolean' ? helpGuideEnabled : (current.helpGuideEnabled ?? true),
     defaultPlayingXiMode: nextDefaultMode,
     subscriptionEnabled: typeof subscriptionEnabled === 'boolean' ? subscriptionEnabled : (current.subscriptionEnabled ?? false),
     subscriptionFreeTournamentLimit: nextFreeLimit,
     subscriptionMode: subscriptionMode === 'admin_only' || subscriptionMode === 'test'
       ? subscriptionMode
       : (current.subscriptionMode || 'test'),
+    monthlyFreeMatchesEnabled: typeof monthlyFreeMatchesEnabled === 'boolean' ? monthlyFreeMatchesEnabled : (current.monthlyFreeMatchesEnabled ?? true),
+    monthlyPlansEnabled: typeof monthlyPlansEnabled === 'boolean' ? monthlyPlansEnabled : (current.monthlyPlansEnabled ?? true),
+    matchCreditsEnabled: typeof matchCreditsEnabled === 'boolean' ? matchCreditsEnabled : (current.matchCreditsEnabled ?? true),
+    tournamentPacksEnabled: typeof tournamentPacksEnabled === 'boolean' ? tournamentPacksEnabled : (current.tournamentPacksEnabled ?? true),
+    welcomeFreeMatchesEnabled: typeof welcomeFreeMatchesEnabled === 'boolean' ? welcomeFreeMatchesEnabled : (current.welcomeFreeMatchesEnabled ?? true),
+    welcomeFreeMatchesCount: nextWelcomeCount,
+    subscriptionOfferBannerEnabled: typeof subscriptionOfferBannerEnabled === 'boolean' ? subscriptionOfferBannerEnabled : (current.subscriptionOfferBannerEnabled ?? true),
+    subscriptionOfferBannerText: subscriptionOfferBannerText !== undefined
+      ? String(subscriptionOfferBannerText).trim().slice(0, 200)
+      : (current.subscriptionOfferBannerText || ''),
+    perMatchPrice: nextPerMatchPrice,
+    subscriptionMatchPacks: nextMatchPacks,
+    subscriptionTournamentPacks: nextTournamentPacks,
     subscriptionPlans: nextPlans,
     subscriptionTitle: subscriptionTitle !== undefined
       ? String(subscriptionTitle).trim().slice(0, 80)
-      : (primaryPaidPlan?.name || current.subscriptionTitle || 'Tournament Pro (All Access)'),
+      : (primaryPaidPlan?.name || current.subscriptionTitle || 'Monthly Unlimited (All Access)'),
     subscriptionPrice: subscriptionPrice !== undefined
       ? String(subscriptionPrice).trim().slice(0, 40)
-      : (`₹${primaryPaidPlan?.price ?? 50} / month`),
+      : (`₹${primaryPaidPlan?.price ?? 59} / month`),
     subscriptionDescription: subscriptionDescription !== undefined
       ? String(subscriptionDescription).trim().slice(0, 200)
       : (primaryPaidPlan?.description || current.subscriptionDescription || ''),
