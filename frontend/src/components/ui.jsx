@@ -737,7 +737,7 @@ export function NativeDialog({ open, onClose, labelledBy, ariaLabel, className =
   );
 }
 
-export function Modal({ open, onClose, title, children, wide }) {
+export function Modal({ open, onClose, title, children, wide, medium }) {
   const titleId = useId();
   return (
     <NativeDialog
@@ -745,7 +745,7 @@ export function Modal({ open, onClose, title, children, wide }) {
       onClose={onClose}
       labelledBy={title ? titleId : undefined}
       ariaLabel={title ? undefined : 'Dialog'}
-      className={`m-auto w-[calc(100%-2rem)] max-h-[88dvh] overflow-y-auto rounded-2xl border border-slate-200/80 bg-white p-5 shadow-2xl anim-modal-slide-in ${wide ? 'sm:max-w-2xl' : 'sm:max-w-md'}`}
+      className={`m-auto w-[calc(100%-1.5rem)] max-h-[88dvh] overflow-y-auto rounded-2xl border border-slate-200/80 bg-white p-5 shadow-2xl anim-modal-slide-in ${wide ? 'sm:max-w-2xl' : medium ? 'sm:max-w-xl' : 'sm:max-w-md'}`}
     >
       <div className="mb-4 flex items-start justify-between gap-4">
         <h1 id={titleId} className="text-lg font-bold text-slate-900">{title}</h1>

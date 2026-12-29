@@ -216,10 +216,11 @@ function UserHomeView({ data, user, myTeam, t, isViewer, reload, features, updat
   const safeStepIdx = Math.min(guideStep, guideSteps.length - 1);
   const currentGuide = guideSteps[safeStepIdx];
 
-  // Avoid showing the active live match twice on Dashboard (Spotlight + Recent Matches)
-  const recentMatches = liveMatch
+  // Avoid showing the active live match twice on Dashboard (Spotlight + Recent Matches) and cap Home list to 2 latest matches
+  const allRecentMatches = liveMatch
     ? (data.recentMatches || []).filter((m) => m.id !== liveMatch.id)
     : (data.recentMatches || []);
+  const recentMatches = allRecentMatches.slice(0, 2);
 
   const dismissGuide = async () => {
     setGuideStep(0);
@@ -267,12 +268,12 @@ function UserHomeView({ data, user, myTeam, t, isViewer, reload, features, updat
   const activeGuideId = showGuide ? currentGuide?.id : null;
 
   return (
-    <div className="space-y-4 sm:space-y-5">
+    <div className="space-y-3">
       {/* 🔔 Incoming Match Requests Banner */}
       {!isViewer && pendingMatchRequests.length > 0 && (
-        <section className="rounded-2xl border-2 border-amber-300 bg-amber-50/95 p-3.5 sm:p-4 shadow-sm space-y-2.5">
+        <section className="rounded-2xl border-2 border-amber-300 bg-amber-50/95 p-3 shadow-xs space-y-2">
           <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 text-amber-950 font-black text-sm">
+            <div className="flex items-center gap-2 text-amber-950 font-black text-xs sm:text-sm">
               <Clock className="h-4 w-4 text-amber-600 shrink-0 animate-pulse" />
               <span>Match Requests ({pendingMatchRequests.length})</span>
             </div>
@@ -281,26 +282,26 @@ function UserHomeView({ data, user, myTeam, t, isViewer, reload, features, updat
             </Link>
           </div>
           {reqErr && <p className="text-xs font-semibold text-red-600">{reqErr}</p>}
-          <div className="space-y-2">
-            {pendingMatchRequests.map((m) => (
-              <div key={m.id} className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 rounded-xl border border-amber-200 bg-white p-3 shadow-2xs">
-                <Link to={`/matches/${m.id}`} className="flex items-center gap-3 min-w-0 flex-1">
-                  <TeamLogo team={m.homeTeam} size={36} />
+          <div className="space-y-1.5">
+            {pendingMatchRequests.slice(0, 2).map((m) => (
+              <div key={m.id} className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-xl border border-amber-200 bg-white p-2.5 shadow-2xs">
+                <Link to={`/matches/${m.id}`} className="flex items-center gap-2.5 min-w-0 flex-1">
+                  <TeamLogo team={m.homeTeam} size={32} />
                   <div className="min-w-0">
-                    <div className="text-sm font-bold text-slate-900 truncate">
+                    <div className="text-xs sm:text-sm font-bold text-slate-900 truncate">
                       {m.homeTeam?.name} <span className="text-slate-400 font-normal">vs</span> {m.awayTeam?.name}
                     </div>
-                    <div className="text-xs text-slate-500 truncate">
+                    <div className="text-[11px] text-slate-500 truncate">
                       {m.format} · {m.overs} ov{m.venue ? ` · ${m.venue}` : ''}
                     </div>
                   </div>
                 </Link>
-                <div className="flex items-center gap-2 shrink-0">
+                <div className="flex items-center gap-1.5 shrink-0">
                   <button
                     type="button"
                     disabled={reqBusyId === m.id}
                     onClick={() => setAcceptMatchModal(m)}
-                    className="btn btn-green flex-1 sm:flex-none text-xs !py-2 !px-3.5 font-bold rounded-xl"
+                    className="btn btn-green flex-1 sm:flex-none text-xs !py-1.5 !px-3 font-bold rounded-xl"
                   >
                     <Check className="h-3.5 w-3.5" /> Accept
                   </button>
@@ -308,7 +309,7 @@ function UserHomeView({ data, user, myTeam, t, isViewer, reload, features, updat
                     type="button"
                     disabled={reqBusyId === m.id}
                     onClick={() => respondMatchRequest(m.id, 'declined')}
-                    className="btn btn-outline flex-1 sm:flex-none text-xs !py-2 !px-3.5 text-red-600 border-red-200 hover:bg-red-50 font-bold rounded-xl"
+                    className="btn btn-outline flex-1 sm:flex-none text-xs !py-1.5 !px-3 text-red-600 border-red-200 hover:bg-red-50 font-bold rounded-xl"
                   >
                     <X className="h-3.5 w-3.5" /> Decline
                   </button>
@@ -319,126 +320,107 @@ function UserHomeView({ data, user, myTeam, t, isViewer, reload, features, updat
         </section>
       )}
 
-      {/* 🛡️ Stadium Team Hero Card */}
+      {/* 🛡️ Compact Stadium Team Hero Card */}
       {myTeam ? (
-        <section className="rounded-3xl bg-gradient-to-br from-slate-950 via-navy-900 to-emerald-950 p-4 sm:p-6 text-white shadow-lg border border-white/10 relative overflow-hidden space-y-4">
-          <div className="pointer-events-none absolute -right-10 -top-10 h-44 w-44 rounded-full bg-emerald-500/20 blur-3xl" />
-          <div className="pointer-events-none absolute -left-8 -bottom-10 h-32 w-32 rounded-full bg-sky-500/15 blur-2xl" />
+        <section className="rounded-2xl bg-gradient-to-br from-slate-950 via-navy-900 to-emerald-950 p-3.5 sm:p-4 text-white shadow-md border border-white/10 relative overflow-hidden space-y-2.5">
+          <div className="pointer-events-none absolute -right-8 -top-8 h-32 w-32 rounded-full bg-emerald-500/20 blur-2xl" />
 
-          <div className="relative flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="relative flex items-center justify-between gap-3">
             <Link
               to={`/teams/${myTeam.id}`}
               onClick={() => { if (showGuide) dismissGuide(); }}
-              className={`group flex items-center gap-3.5 min-w-0 flex-1 rounded-2xl transition ${
+              className={`group flex items-center gap-3 min-w-0 flex-1 rounded-xl transition ${
                 activeGuideId === 'team'
-                  ? 'ring-2 ring-sky-400 bg-sky-500/15 p-2 -m-2 shadow-lg shadow-sky-500/20'
+                  ? 'ring-2 ring-sky-400 bg-sky-500/15 p-1.5 -m-1.5 shadow-lg shadow-sky-500/20'
                   : ''
               }`}
               title="Open your Team & Edit Squad"
             >
-              <TeamLogo team={myTeam} size={56} className="rounded-2xl border-2 border-emerald-400/40 shadow-md shrink-0 group-hover:scale-105 transition" />
+              <TeamLogo team={myTeam} size={46} className="rounded-xl border border-emerald-400/40 shadow-sm shrink-0 group-hover:scale-105 transition" />
               <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <h2 className="text-lg sm:text-2xl font-black tracking-tight text-white truncate leading-tight group-hover:text-emerald-300 transition">
+                <div className="flex items-center gap-1.5">
+                  <h2 className="text-base sm:text-lg font-black tracking-tight text-white truncate leading-tight group-hover:text-emerald-300 transition">
                     {myTeam.name}
                   </h2>
-                  {!isViewer && (
-                    <span className="inline-flex items-center gap-1 rounded-full bg-white/10 px-2 py-0.5 text-[10.5px] font-bold text-slate-200 group-hover:bg-emerald-500/25 group-hover:text-emerald-200 transition">
-                      <Pencil className="h-3 w-3" /> Edit
-                    </span>
-                  )}
+                  {!isViewer && <Pencil className="h-3.5 w-3.5 text-slate-400 group-hover:text-emerald-300 shrink-0" />}
                 </div>
-                <div className="mt-1 flex items-center gap-2 flex-wrap text-xs text-slate-300">
-                  {myTeam.location && <span className="truncate max-w-[180px]">📍 {myTeam.location}</span>}
-                  {myTeam.ballType && (
-                    <span className="rounded-md bg-white/10 px-2 py-0.5 text-[10.5px] font-bold text-slate-200">
-                      {myTeam.ballType}
-                    </span>
-                  )}
-                  {!myTeam.location && !isViewer && (
-                    <span className="text-xs text-sky-300 font-semibold">Tap to manage team &amp; players</span>
+                <div className="mt-0.5 flex items-center gap-2 flex-wrap text-xs text-slate-300">
+                  {myTeam.location && <span className="truncate max-w-[150px]">📍 {myTeam.location}</span>}
+                  {myTeam.code && (
+                    <button
+                      type="button"
+                      onClick={(e) => { e.preventDefault(); e.stopPropagation(); copyCode(myTeam.code); }}
+                      className="inline-flex items-center gap-1 rounded bg-white/10 hover:bg-white/20 px-1.5 py-0.5 font-mono text-[11px] font-bold text-emerald-300"
+                      title="Copy Team Code"
+                    >
+                      <span>{myTeam.code}</span>
+                      {copied ? <Check className="h-3 w-3 text-emerald-400" /> : <Copy className="h-3 w-3 text-slate-300" />}
+                    </button>
                   )}
                 </div>
               </div>
             </Link>
 
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex items-center gap-1.5 shrink-0">
+              {myTeam.code && (
+                <button
+                  type="button"
+                  onClick={() => shareTeamCodeWhatsApp(myTeam)}
+                  className="hidden sm:inline-flex items-center gap-1 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 px-2.5 py-2 text-xs font-bold text-emerald-200 transition cursor-pointer"
+                  title="Share Team Code on WhatsApp"
+                >
+                  <Share2 className="h-3.5 w-3.5" />
+                  <span>Share</span>
+                </button>
+              )}
               {!isViewer && !liveMatch && data.can?.createMatch && (
                 <Link
                   to="/matches/new"
                   onClick={() => { if (showGuide) dismissGuide(); }}
-                  className={`w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 px-5 py-3 text-sm font-black text-white shadow-lg shadow-emerald-950/50 transition active:scale-95 ${
+                  className={`inline-flex items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 px-3.5 py-2 text-xs sm:text-sm font-black text-white shadow-sm transition active:scale-95 ${
                     activeGuideId === 'match' ? 'ring-4 ring-emerald-300/80 animate-pulse' : ''
                   }`}
                 >
-                  <Zap className="h-4 w-4" />
+                  <Zap className="h-3.5 w-3.5" />
                   <span>Start Match</span>
                 </Link>
               )}
-
               {!isViewer && liveMatch && (
                 <Link
                   to={`/matches/${liveMatch.id}`}
-                  className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 px-4 py-2.5 text-xs sm:text-sm font-black text-white shadow-md transition"
+                  className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 px-3 py-2 text-xs font-black text-white shadow-sm transition"
                 >
-                  <Radio className="h-4 w-4 animate-pulse" />
-                  <span>Resume Live Match</span>
+                  <Radio className="h-3.5 w-3.5 animate-pulse" />
+                  <span>Live Match</span>
                 </Link>
               )}
             </div>
           </div>
 
-          {/* 4-Column Scorecard Stats Strip */}
-          <div className="relative grid grid-cols-4 gap-2 sm:gap-3 rounded-2xl bg-white/8 border border-white/12 p-2 sm:p-2.5 text-center backdrop-blur-xs">
+          {/* Compact 4-Column Team Record Strip */}
+          <div className="relative grid grid-cols-4 gap-1.5 rounded-xl bg-white/8 border border-white/10 p-1.5 text-center">
             {[
               ['Matches', record.played || 0, 'text-white'],
               ['Won', record.won || 0, 'text-emerald-300'],
               ['Win %', `${record.winRate || 0}%`, 'text-amber-300'],
               ['Squad', record.playerCount || 11, 'text-sky-300'],
             ].map(([lbl, val, clr]) => (
-              <div key={lbl} className="rounded-xl bg-white/6 py-2 px-1.5">
-                <div className={`text-lg sm:text-2xl font-black leading-tight ${clr}`}>{val}</div>
-                <div className="text-[10.5px] sm:text-xs font-bold text-slate-300 uppercase tracking-wide mt-0.5">{lbl}</div>
+              <div key={lbl} className="rounded-lg bg-white/5 py-1.5 px-1">
+                <div className={`text-sm sm:text-base font-black leading-tight ${clr}`}>{val}</div>
+                <div className="text-[10px] font-bold text-slate-300 uppercase tracking-wide">{lbl}</div>
               </div>
             ))}
           </div>
-
-          {/* Team Code Copy + WhatsApp Share */}
-          {myTeam.code && (
-            <div className="relative flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-white/8 border border-white/10 px-3.5 py-2.5 text-xs">
-              <div className="flex items-center gap-2 min-w-0">
-                <span className="text-slate-300 font-semibold">Team Code:</span>
-                <button
-                  type="button"
-                  onClick={() => copyCode(myTeam.code)}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-white/10 hover:bg-white/20 px-2.5 py-1 font-mono font-black text-emerald-300 hover:text-white transition cursor-pointer"
-                  title="Copy team code"
-                >
-                  <span>{myTeam.code}</span>
-                  {copied ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5 text-slate-300" />}
-                </button>
-              </div>
-              <button
-                type="button"
-                onClick={() => shareTeamCodeWhatsApp(myTeam)}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/30 px-3 py-1 text-xs font-bold text-emerald-200 transition cursor-pointer"
-                title="Share Team Code on WhatsApp"
-              >
-                <Share2 className="h-3.5 w-3.5" />
-                <span>Share Code</span>
-              </button>
-            </div>
-          )}
         </section>
       ) : (
-        <section className="rounded-3xl bg-gradient-to-br from-slate-950 via-navy-900 to-emerald-950 p-5 sm:p-6 text-white shadow-md border border-white/10">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <section className="rounded-2xl bg-gradient-to-br from-slate-950 via-navy-900 to-emerald-950 p-4 text-white shadow-md border border-white/10">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
-              <h2 className="text-lg sm:text-2xl font-black tracking-tight">Welcome, {user?.name}!</h2>
-              <p className="text-xs sm:text-sm text-slate-300 mt-1">Create your team squad to start scoring live matches and tracking player stats.</p>
+              <h2 className="text-base sm:text-lg font-black tracking-tight">Welcome, {user?.name}!</h2>
+              <p className="text-xs text-slate-300 mt-0.5">Create your team squad to start scoring live matches.</p>
             </div>
             {data.can?.createTeam && (
-              <Link to="/teams/new" className="btn btn-green bg-emerald-500 hover:bg-emerald-600 text-white py-2.5 px-5 font-black shadow-md inline-flex items-center gap-2 text-sm rounded-2xl shrink-0">
+              <Link to="/teams/new" className="btn btn-green bg-emerald-500 hover:bg-emerald-600 text-white py-2 px-4 font-black shadow-sm inline-flex items-center gap-1.5 text-xs rounded-xl shrink-0">
                 <Plus className="h-4 w-4" /> Create Team
               </Link>
             )}
@@ -448,40 +430,40 @@ function UserHomeView({ data, user, myTeam, t, isViewer, reload, features, updat
 
       {/* ✨ 4–5 Module Highlight Guide (Auto-turns OFF in Settings after viewing) */}
       {showGuide && currentGuide && (
-        <section className={`rounded-2xl border-2 p-4 shadow-sm transition-all ${currentGuide.border}`}>
-          <div className="flex items-start justify-between gap-3">
-            <div className="flex items-start gap-3 min-w-0">
-              <div className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-white shadow-xs ${currentGuide.badge}`}>
-                <Sparkles className="h-4.5 w-4.5" />
+        <section className={`rounded-2xl border-2 p-3 shadow-sm transition-all ${currentGuide.border}`}>
+          <div className="flex items-start justify-between gap-2.5">
+            <div className="flex items-start gap-2.5 min-w-0">
+              <div className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-white shadow-xs ${currentGuide.badge}`}>
+                <Sparkles className="h-4 w-4" />
               </div>
               <div className="min-w-0">
                 <div className="flex items-center gap-2 flex-wrap">
-                  <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-black uppercase text-white ${currentGuide.badge}`}>
+                  <span className={`rounded-full px-2 py-0.5 text-[10px] font-black uppercase text-white ${currentGuide.badge}`}>
                     {safeStepIdx + 1} / {guideSteps.length}
                   </span>
-                  <h3 className="text-sm font-black text-slate-900">{currentGuide.title}</h3>
+                  <h3 className="text-xs sm:text-sm font-black text-slate-900">{currentGuide.title}</h3>
                 </div>
-                <p className="text-xs text-slate-700 mt-1 leading-relaxed">{currentGuide.desc}</p>
+                <p className="text-xs text-slate-700 mt-0.5 leading-snug">{currentGuide.desc}</p>
               </div>
             </div>
             <button
               type="button"
               onClick={dismissGuide}
-              className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-200/60 hover:text-slate-700 transition shrink-0"
+              className="rounded-lg p-1 text-slate-400 hover:bg-slate-200/60 hover:text-slate-700 transition shrink-0"
               aria-label="Close guide"
             >
               <X className="h-4 w-4" />
             </button>
           </div>
 
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-slate-200/70">
-            <div className="flex items-center gap-1.5">
+          <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200/70">
+            <div className="flex items-center gap-1">
               {guideSteps.map((st, idx) => (
                 <button
                   key={st.id}
                   type="button"
                   onClick={() => setGuideStep(idx)}
-                  className={`h-6 min-w-6 px-2 rounded-full text-[11px] font-black transition ${
+                  className={`h-5 min-w-5 px-1.5 rounded-full text-[10px] font-black transition ${
                     idx === safeStepIdx
                       ? `${st.badge} text-white shadow-2xs`
                       : 'bg-slate-200/80 text-slate-600 hover:bg-slate-300'
@@ -493,19 +475,19 @@ function UserHomeView({ data, user, myTeam, t, isViewer, reload, features, updat
               <Link
                 to={currentGuide.to}
                 onClick={dismissGuide}
-                className={`ml-1 inline-flex items-center gap-1 rounded-xl px-3 py-1.5 text-xs font-black text-white transition ${currentGuide.badge}`}
+                className={`ml-1 inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-black text-white transition ${currentGuide.badge}`}
               >
                 <span>{currentGuide.cta}</span>
-                <ArrowRight className="h-3.5 w-3.5" />
+                <ArrowRight className="h-3 w-3" />
               </Link>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5">
               {safeStepIdx > 0 && (
                 <button
                   type="button"
                   onClick={() => setGuideStep((s) => Math.max(0, s - 1))}
-                  className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50"
+                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-50"
                 >
                   Prev
                 </button>
@@ -514,18 +496,18 @@ function UserHomeView({ data, user, myTeam, t, isViewer, reload, features, updat
                 <button
                   type="button"
                   onClick={() => setGuideStep((s) => Math.min(guideSteps.length - 1, s + 1))}
-                  className="inline-flex items-center gap-1 rounded-xl bg-slate-900 hover:bg-slate-800 px-3 py-1.5 text-xs font-bold text-white transition"
+                  className="inline-flex items-center gap-1 rounded-lg bg-slate-900 hover:bg-slate-800 px-2.5 py-1 text-[11px] font-bold text-white transition"
                 >
                   <span>Next</span>
-                  <ArrowRight className="h-3.5 w-3.5" />
+                  <ArrowRight className="h-3 w-3" />
                 </button>
               ) : (
                 <button
                   type="button"
                   onClick={dismissGuide}
-                  className="inline-flex items-center gap-1 rounded-xl bg-slate-900 hover:bg-slate-800 px-3 py-1.5 text-xs font-bold text-white transition"
+                  className="inline-flex items-center gap-1 rounded-lg bg-slate-900 hover:bg-slate-800 px-2.5 py-1 text-[11px] font-bold text-white transition"
                 >
-                  <Check className="h-3.5 w-3.5" />
+                  <Check className="h-3 w-3" />
                   <span>Done</span>
                 </button>
               )}
@@ -538,97 +520,35 @@ function UserHomeView({ data, user, myTeam, t, isViewer, reload, features, updat
       {liveMatch && (
         <Link
           to={`/matches/${liveMatch.id}`}
-          className="block rounded-2xl border-2 border-amber-400 bg-gradient-to-r from-amber-50 via-white to-orange-50/50 p-3.5 sm:p-4 shadow-sm hover:shadow-md transition"
+          className="block rounded-2xl border-2 border-amber-400 bg-gradient-to-r from-amber-50 via-white to-orange-50/50 p-3 shadow-xs hover:shadow-sm transition"
         >
           <div className="flex items-center justify-between gap-2 mb-1">
-            <span className="inline-flex items-center gap-2 text-xs sm:text-sm font-black text-amber-950">
-              <span className="h-2.5 w-2.5 rounded-full bg-red-600 animate-ping" />
-              <span>LIVE MATCH · {liveMatch.name}</span>
+            <span className="inline-flex items-center gap-1.5 text-xs font-black text-amber-950">
+              <span className="h-2 w-2 rounded-full bg-red-600 animate-ping" />
+              <span>LIVE NOW · {liveMatch.name}</span>
             </span>
-            <span className="inline-flex items-center gap-1 rounded-xl bg-amber-500 px-3 py-1 text-xs font-black text-white shadow-2xs shrink-0">
-              <span>Score Now</span>
-              <ArrowRight className="h-3.5 w-3.5" />
+            <span className="inline-flex items-center gap-1 rounded-lg bg-amber-500 px-2.5 py-1 text-[11px] font-black text-white shadow-2xs shrink-0">
+              <span>Score</span>
+              <ArrowRight className="h-3 w-3" />
             </span>
           </div>
           <MatchScoreLine match={liveMatch} />
         </Link>
       )}
 
-      {/* ⚡ Quick Action Cards Grid */}
-      {myTeam && !isViewer && (
-        <div className={`grid gap-3 ${tournamentsEnabled ? 'grid-cols-1 sm:grid-cols-3' : 'grid-cols-1 sm:grid-cols-2'}`}>
-          <Link
-            to="/matches/new"
-            onClick={() => { if (showGuide) dismissGuide(); }}
-            className="card flex items-center justify-between gap-3 p-3.5 sm:p-4 border border-emerald-200 bg-gradient-to-br from-emerald-50/70 to-white hover:border-emerald-400 hover:shadow-md transition rounded-2xl"
-          >
-            <div className="flex items-center gap-3 min-w-0">
-              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-600 text-white shadow-xs">
-                <Zap className="h-5 w-5" />
-              </span>
-              <div className="min-w-0">
-                <div className="text-sm font-black text-slate-900 truncate">New Match</div>
-                <div className="text-xs text-slate-500 truncate">Start scoring live</div>
-              </div>
-            </div>
-            <ChevronRight className="h-4.5 w-4.5 text-emerald-600 shrink-0" />
-          </Link>
-
-          <Link
-            to={`/teams/${myTeam.id}`}
-            onClick={() => { if (showGuide) dismissGuide(); }}
-            className={`card flex items-center justify-between gap-3 p-3.5 sm:p-4 border hover:border-blue-400 hover:shadow-md transition rounded-2xl bg-gradient-to-br from-blue-50/50 to-white ${
-              activeGuideId === 'team' ? 'border-sky-400 ring-2 ring-sky-400 shadow-sm' : 'border-blue-200/80'
-            }`}
-          >
-            <div className="flex items-center gap-3 min-w-0">
-              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-600 text-white shadow-xs">
-                <Shield className="h-5 w-5" />
-              </span>
-              <div className="min-w-0">
-                <div className="text-sm font-black text-slate-900 truncate">My Squad &amp; Stats</div>
-                <div className="text-xs text-slate-500 truncate">{record.playerCount || 11} players</div>
-              </div>
-            </div>
-            <ChevronRight className="h-4.5 w-4.5 text-blue-600 shrink-0" />
-          </Link>
-
-          {tournamentsEnabled && (
-            <Link
-              to="/tournaments"
-              onClick={() => { if (showGuide) dismissGuide(); }}
-              className={`card flex items-center justify-between gap-3 p-3.5 sm:p-4 border hover:border-amber-400 hover:shadow-md transition rounded-2xl bg-gradient-to-br from-amber-50/60 to-white ${
-                activeGuideId === 'tournaments' ? 'border-purple-400 ring-2 ring-purple-400 shadow-sm' : 'border-amber-200/80'
-              }`}
-            >
-              <div className="flex items-center gap-3 min-w-0">
-                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-500 text-white shadow-xs">
-                  <Medal className="h-5 w-5" />
-                </span>
-                <div className="min-w-0">
-                  <div className="text-sm font-black text-slate-900 truncate">Tournaments</div>
-                  <div className="text-xs text-slate-500 truncate">Knockout &amp; Points cups</div>
-                </div>
-              </div>
-              <ChevronRight className="h-4.5 w-4.5 text-amber-600 shrink-0" />
-            </Link>
-          )}
-        </div>
-      )}
-
-      {/* 🏏 Recent Matches */}
-      <section className={`space-y-2.5 rounded-2xl transition ${activeGuideId === 'matches' ? 'ring-2 ring-amber-400 bg-amber-50/40 p-2.5 -m-2.5' : ''}`}>
+      {/* 🏏 Latest Matches (Capped to 2 matches to minimize scrolling) */}
+      <section className={`space-y-2 rounded-2xl transition ${activeGuideId === 'matches' ? 'ring-2 ring-amber-400 bg-amber-50/40 p-2 -m-2' : ''}`}>
         <div className="flex items-center justify-between gap-2">
           <button
             type="button"
             onClick={() => setRecentMatchesOpen((v) => !v)}
-            className="flex items-center gap-2 text-sm sm:text-base font-black text-slate-900 cursor-pointer"
+            className="flex items-center gap-1.5 text-xs sm:text-sm font-black text-slate-900 cursor-pointer"
           >
             <Trophy className="h-4 w-4 text-emerald-600" />
-            <span>Recent Matches</span>
-            {recentMatches.length > 0 && (
-              <span className="rounded-full bg-slate-200/80 px-2 py-0.5 text-[11px] font-bold text-slate-700">
-                {recentMatches.length}
+            <span>Latest Matches</span>
+            {allRecentMatches.length > 0 && (
+              <span className="rounded-full bg-slate-200/80 px-2 py-0.5 text-[10.5px] font-bold text-slate-700">
+                {allRecentMatches.length}
               </span>
             )}
             {recentMatchesOpen ? (
@@ -637,7 +557,7 @@ function UserHomeView({ data, user, myTeam, t, isViewer, reload, features, updat
               <ChevronDown className="h-4 w-4 text-slate-500" />
             )}
           </button>
-          <Link to="/matches" className="text-xs font-bold text-emerald-700 hover:text-emerald-900 flex items-center gap-1">
+          <Link to="/matches" className="text-xs font-bold text-emerald-700 hover:text-emerald-900 flex items-center gap-0.5">
             View All <ArrowRight className="h-3.5 w-3.5" />
           </Link>
         </div>
@@ -651,15 +571,15 @@ function UserHomeView({ data, user, myTeam, t, isViewer, reload, features, updat
               text="Start scoring a live match with your squad or opponent."
               action={
                 !isViewer && !liveMatch && data.can?.createMatch ? (
-                  <Link to="/matches/new" className="btn btn-green bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold shadow-xs">
-                    <Plus className="h-4 w-4 mr-1" /> Start First Match
+                  <Link to="/matches/new" className="btn btn-green bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs">
+                    <Plus className="h-3.5 w-3.5 mr-1" /> Start First Match
                   </Link>
                 ) : null
               }
             />
           )
         ) : (
-          <ul className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          <ul className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
             {recentMatches.map((m) => {
               const isLive = m.status === 'live';
               const isCompleted = m.status === 'completed';
@@ -674,19 +594,19 @@ function UserHomeView({ data, user, myTeam, t, isViewer, reload, features, updat
 
               return (
                 <li key={m.id}>
-                  <Link to={`/matches/${m.id}`} className={`card block p-3.5 sm:p-4 transition shadow-2xs hover:shadow-sm rounded-2xl ${borderAccent}`}>
+                  <Link to={`/matches/${m.id}`} className={`card block p-3 transition shadow-2xs hover:shadow-sm rounded-xl ${borderAccent}`}>
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-1.5 flex-wrap">
-                          <span className="text-sm font-extrabold text-slate-900 truncate">{m.name}</span>
+                          <span className="text-xs sm:text-sm font-extrabold text-slate-900 truncate">{m.name}</span>
                           {isTournament && (
-                            <span className="inline-flex items-center gap-0.5 rounded-md bg-indigo-600 text-white px-2 py-0.5 text-[10px] font-black uppercase">
-                              🏆 {m.tournamentRound || 'Tournament'}
+                            <span className="inline-flex items-center gap-0.5 rounded bg-indigo-600 text-white px-1.5 py-0.5 text-[9.5px] font-black uppercase">
+                              🏆 {m.tournamentRound || 'Cup'}
                             </span>
                           )}
                         </div>
                         {m.tournamentName && (
-                          <div className="text-xs font-semibold text-indigo-800 truncate mt-0.5">{m.tournamentName}</div>
+                          <div className="text-[11px] font-semibold text-indigo-800 truncate">{m.tournamentName}</div>
                         )}
                       </div>
                       <StatusBadge status={m.status} />
@@ -700,6 +620,87 @@ function UserHomeView({ data, user, myTeam, t, isViewer, reload, features, updat
         )
         )}
       </section>
+
+      {/* ⚡ Clean 4-Card 2×2 Quick Hub */}
+      {myTeam && !isViewer && (
+        <section className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+          <Link
+            to="/matches/new"
+            onClick={() => { if (showGuide) dismissGuide(); }}
+            className="card flex flex-col justify-between gap-2 p-3 border border-emerald-200 bg-gradient-to-br from-emerald-50 to-white hover:border-emerald-400 hover:shadow-sm transition rounded-2xl"
+          >
+            <div className="flex items-center justify-between">
+              <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-600 text-white shadow-xs">
+                <Zap className="h-4.5 w-4.5" />
+              </span>
+              <ChevronRight className="h-4 w-4 text-emerald-600" />
+            </div>
+            <div>
+              <div className="text-xs sm:text-sm font-black text-slate-900 truncate">New Match</div>
+              <div className="text-[11px] font-medium text-slate-500 truncate">Start scoring live</div>
+            </div>
+          </Link>
+
+          <Link
+            to={`/teams/${myTeam.id}`}
+            onClick={() => { if (showGuide) dismissGuide(); }}
+            className={`card flex flex-col justify-between gap-2 p-3 border hover:border-blue-400 hover:shadow-sm transition rounded-2xl bg-gradient-to-br from-blue-50 to-white ${
+              activeGuideId === 'team' ? 'border-sky-400 ring-2 ring-sky-400' : 'border-blue-200/80'
+            }`}
+          >
+            <div className="flex items-center justify-between">
+              <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-blue-600 text-white shadow-xs">
+                <Shield className="h-4.5 w-4.5" />
+              </span>
+              <ChevronRight className="h-4 w-4 text-blue-600" />
+            </div>
+            <div>
+              <div className="text-xs sm:text-sm font-black text-slate-900 truncate">My Squad</div>
+              <div className="text-[11px] font-medium text-slate-500 truncate">{record.playerCount || 11} players · Stats</div>
+            </div>
+          </Link>
+
+          <Link
+            to="/matches"
+            onClick={() => { if (showGuide) dismissGuide(); }}
+            className="card flex flex-col justify-between gap-2 p-3 border border-indigo-200/80 bg-gradient-to-br from-indigo-50 to-white hover:border-indigo-400 hover:shadow-sm transition rounded-2xl"
+          >
+            <div className="flex items-center justify-between">
+              <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-600 text-white shadow-xs">
+                <Trophy className="h-4.5 w-4.5" />
+              </span>
+              <ChevronRight className="h-4 w-4 text-indigo-600" />
+            </div>
+            <div>
+              <div className="text-xs sm:text-sm font-black text-slate-900 truncate">All Matches</div>
+              <div className="text-[11px] font-medium text-slate-500 truncate">{record.played || 0} played · Cards</div>
+            </div>
+          </Link>
+
+          <Link
+            to={tournamentsEnabled ? '/tournaments' : '/settings'}
+            onClick={() => { if (showGuide) dismissGuide(); }}
+            className={`card flex flex-col justify-between gap-2 p-3 border hover:border-amber-400 hover:shadow-sm transition rounded-2xl bg-gradient-to-br from-amber-50 to-white ${
+              activeGuideId === 'tournaments' ? 'border-purple-400 ring-2 ring-purple-400' : 'border-amber-200/80'
+            }`}
+          >
+            <div className="flex items-center justify-between">
+              <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-500 text-white shadow-xs">
+                <Medal className="h-4.5 w-4.5" />
+              </span>
+              <ChevronRight className="h-4 w-4 text-amber-600" />
+            </div>
+            <div>
+              <div className="text-xs sm:text-sm font-black text-slate-900 truncate">
+                {tournamentsEnabled ? 'Tournaments' : 'Settings'}
+              </div>
+              <div className="text-[11px] font-medium text-slate-500 truncate">
+                {tournamentsEnabled ? 'Knockout & Cups' : 'App preferences'}
+              </div>
+            </div>
+          </Link>
+        </section>
+      )}
 
       <AcceptMatchXiModal
         open={Boolean(acceptMatchModal)}
