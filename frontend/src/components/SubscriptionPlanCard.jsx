@@ -14,6 +14,7 @@ import {
   Coins,
   History,
   Calendar,
+  Zap,
 } from 'lucide-react';
 import { api } from '../api.js';
 import { useAuth } from '../context/AuthContext.jsx';
@@ -30,14 +31,14 @@ export function SubscriptionPlanCard({
   features,
   user,
   compact = false,
-  defaultTab = 'all',
+  defaultTab = 'matches',
   externalOpen,
   onExternalClose,
   onSubscribed,
 }) {
   const { updateUser } = useAuth();
   const [internalOpen, setInternalOpen] = useState(false);
-  const [activeTab, setActiveTab] = useState(defaultTab);
+  const [activeTab, setActiveTab] = useState(defaultTab === 'all' ? 'matches' : defaultTab);
   const [razorpayActive, setRazorpayActive] = useState(false);
   const [confirmCancelOpen, setConfirmCancelOpen] = useState(false);
   const [useCoinsOnPay, setUseCoinsOnPay] = useState(false);
@@ -51,16 +52,41 @@ export function SubscriptionPlanCard({
     { poll: 30000, useCache: false }
   );
 
+  const plans = Array.isArray(meData?.plans) && meData.plans.length
+    ? meData.plans
+    : (Array.isArray(features?.subscriptionPlans) ? features.subscriptionPlans : []);
+  const matchPacks = Array.isArray(meData?.matchPacks) && meData.matchPacks.length
+    ? meData.matchPacks
+    : (Array.isArray(features?.subscriptionMatchPacks) ? features.subscriptionMatchPacks : []);
+  const tournamentPacks = Array.isArray(meData?.tournamentPacks) && meData.tournamentPacks.length
+    ? meData.tournamentPacks
+    : (Array.isArray(features?.subscriptionTournamentPacks) ? features.subscriptionTournamentPacks : []);
+
+  const monthlyFreeEnabled = (meData?.monthlyFreeMatchesEnabled ?? features?.monthlyFreeMatchesEnabled) !== false;
+  const monthlyPlansEnabled = (meData?.monthlyPlansEnabled ?? features?.monthlyPlansEnabled) !== false;
+  const matchCreditsEnabled = (meData?.matchCreditsEnabled ?? features?.matchCreditsEnabled) !== false;
+  const tournamentPacksEnabled = (meData?.tournamentPacksEnabled ?? features?.tournamentPacksEnabled) !== false;
+
+  const visiblePacks = matchCreditsEnabled ? matchPacks.filter((p) => p.enabled) : [];
+  const visibleTrnPacks = tournamentPacksEnabled ? tournamentPacks.filter((p) => p.enabled) : [];
+
+  const resolveBestDefaultTab = (requested) => {
+    if (requested && requested !== 'all') return requested;
+    if (visiblePacks.length > 0) return 'matches';
+    if (visibleTrnPacks.length > 0) return 'tournaments';
+    return 'plans';
+  };
+
   const open = externalOpen !== undefined ? externalOpen : internalOpen;
   const setOpen = (v) => {
-    if (v) setActiveTab(defaultTab || 'all');
+    if (v) setActiveTab(resolveBestDefaultTab(defaultTab));
     if (externalOpen !== undefined && !v) onExternalClose?.();
     else setInternalOpen(v);
   };
 
   useEffect(() => {
     if (open && enabled && user) {
-      setActiveTab(defaultTab || 'all');
+      setActiveTab(resolveBestDefaultTab(defaultTab));
       reloadMe?.();
     }
     if (!open) {
@@ -71,25 +97,12 @@ export function SubscriptionPlanCard({
 
   if (!enabled) return null;
 
-  const plans = Array.isArray(meData?.plans) && meData.plans.length
-    ? meData.plans
-    : (Array.isArray(features?.subscriptionPlans) ? features.subscriptionPlans : []);
-  const matchPacks = Array.isArray(meData?.matchPacks) && meData.matchPacks.length
-    ? meData.matchPacks
-    : (Array.isArray(features?.subscriptionMatchPacks) ? features.subscriptionMatchPacks : []);
-  const tournamentPacks = Array.isArray(meData?.tournamentPacks) && meData.tournamentPacks.length
-    ? meData.tournamentPacks
-    : (Array.isArray(features?.subscriptionTournamentPacks) ? features.subscriptionTournamentPacks : []);
   const sub = meData?.subscription || user?.subscription || {};
   const quota = meData?.quota;
   const trnQuota = meData?.tournamentQuota;
   const usage = meData?.usage || { monthlyMatchesUsed: 0, monthlyTournamentsUsed: 0, totalTournamentsUsed: 0 };
   const history = Array.isArray(meData?.history) ? meData.history : [];
 
-  const monthlyFreeEnabled = (meData?.monthlyFreeMatchesEnabled ?? features?.monthlyFreeMatchesEnabled) !== false;
-  const monthlyPlansEnabled = (meData?.monthlyPlansEnabled ?? features?.monthlyPlansEnabled) !== false;
-  const matchCreditsEnabled = (meData?.matchCreditsEnabled ?? features?.matchCreditsEnabled) !== false;
-  const tournamentPacksEnabled = (meData?.tournamentPacksEnabled ?? features?.tournamentPacksEnabled) !== false;
   const welcomeBonusAvailable = Boolean(sub.welcomeBonusAvailable);
   const welcomeBonusCount = Number(meData?.welcomeFreeMatchesCount ?? sub.welcomeFreeMatchesCount ?? features?.welcomeFreeMatchesCount ?? 5);
   const offerBannerEnabled = Boolean(
@@ -105,8 +118,6 @@ export function SubscriptionPlanCard({
   const rawVisiblePlans = monthlyPlansEnabled
     ? plans.filter((p) => p.enabled)
     : plans.filter((p) => p.enabled && p.key === 'free');
-  const visiblePacks = matchCreditsEnabled ? matchPacks.filter((p) => p.enabled) : [];
-  const visibleTrnPacks = tournamentPacksEnabled ? tournamentPacks.filter((p) => p.enabled) : [];
   const enabledPaidPlans = rawVisiblePlans.filter((p) => p.key !== 'free');
   const freePlan = plans.find((p) => p.key === 'free');
   const defaultPlan = plans.find((p) => p.isDefault) || freePlan;
@@ -141,27 +152,25 @@ export function SubscriptionPlanCard({
   const yearlyFreeUsed = Math.max(0, Number(trnQuota?.totalCreated ?? usage?.yearlyFreeTournamentsUsed ?? 0));
   const configuredFreeLimit = Number(meData?.monthlyFreeMatchLimit ?? features?.monthlyFreeMatchLimit ?? freePlan?.monthlyMatchLimit ?? 5);
   const monthlyFreeCap = !sub.isProActive && !monthlyFreeEnabled ? 0 : (sub.monthlyMatchLimit ?? configuredFreeLimit);
-  const showMatchesSection = visiblePacks.length > 0 && (activeTab === 'all' || activeTab === 'matches');
-  const showTournamentsSection = visibleTrnPacks.length > 0 && (activeTab === 'all' || activeTab === 'tournaments');
-  const showPlansSection = activeTab === 'all' || activeTab === 'plans';
-  const showHistorySection = activeTab === 'history';
 
   const matchesUsed = usage.monthlyMatchesUsed || 0;
-  const matchBarPct = sub.unlimitedMatches
-    ? 100
-    : monthlyFreeCap > 0
-    ? Math.min(100, Math.round((matchesUsed / monthlyFreeCap) * 100))
-    : 0;
-
   const activeMatchLabel = sub.unlimitedMatches
     ? `${matchesUsed} / Unlimited`
-    : `${Math.min(matchesUsed, monthlyFreeCap)} / ${monthlyFreeCap} Free`;
+    : `${Math.min(matchesUsed, monthlyFreeCap)}/${monthlyFreeCap} Free`;
 
   const activeTrnLabel = sub.unlimitedTournaments
-    ? `${usage.totalTournamentsUsed || 0} / Unlimited`
+    ? 'Unlimited Trn'
     : freeLimit > 0
-    ? `${Math.min(yearlyFreeUsed, freeLimit)} / ${freeLimit} Free/Yr`
-    : `${tournamentCredits} Credits`;
+    ? `${Math.min(yearlyFreeUsed, freeLimit)}/${freeLimit} Free/Yr`
+    : `${tournamentCredits} Trn Cr`;
+
+  const filterTabs = [
+    ...(visiblePacks.length > 0 ? [{ key: 'matches', label: 'Matches', badge: `₹${perMatchPrice}+`, icon: Zap }] : []),
+    ...(visibleTrnPacks.length > 0 ? [{ key: 'tournaments', label: 'Tournaments', badge: `₹${visibleTrnPacks[0]?.price ?? 50}+`, icon: Trophy }] : []),
+    { key: 'plans', label: 'Plans', badge: sub.isProActive ? 'Active' : null, icon: Crown },
+    { key: 'history', label: 'History', badge: history.length > 0 ? String(history.length) : null, icon: History },
+  ];
+  const currentTab = filterTabs.some((t) => t.key === activeTab) ? activeTab : (filterTabs[0]?.key || 'plans');
 
   const calcEarnedCoins = (paidRupees) => {
     if (!rewardCoinsEnabled || rewardCoinPercent <= 0 || paidRupees <= 0) return 0;
@@ -182,10 +191,10 @@ export function SubscriptionPlanCard({
     return { payable, coinsUsed: used, fullyFreeByCoins: false };
   };
 
-  const openWithTab = (tab = 'all') => {
+  const openWithTab = (tab = 'matches') => {
     setError('');
     setSuccessMsg('');
-    setActiveTab(tab);
+    setActiveTab(resolveBestDefaultTab(tab));
     setOpen(true);
   };
 
@@ -391,128 +400,85 @@ export function SubscriptionPlanCard({
 
   return (
     <>
+      {/* ─── Compact Medium Summary Card ─── */}
       {externalOpen === undefined && (
         <section
-          className={`relative overflow-hidden rounded-3xl bg-gradient-to-br from-slate-950 via-navy-900 to-emerald-950 text-white border border-white/10 shadow-lg ${
-            compact ? 'p-4 sm:p-5' : 'p-5 sm:p-6'
+          className={`relative overflow-hidden rounded-2xl bg-gradient-to-r from-slate-950 via-navy-900 to-emerald-950 text-white border border-white/10 shadow-md ${
+            compact ? 'p-3 sm:p-3.5' : 'p-3.5 sm:p-4'
           }`}
         >
-          <div className="pointer-events-none absolute -right-10 -top-10 h-36 w-36 rounded-full bg-amber-400/15 blur-2xl" />
-          <div className="pointer-events-none absolute -left-8 -bottom-10 h-28 w-28 rounded-full bg-emerald-500/15 blur-2xl" />
+          <div className="pointer-events-none absolute -right-8 -top-8 h-24 w-24 rounded-full bg-amber-400/15 blur-2xl" />
 
-          <div className="relative space-y-3.5">
-            {/* Top Header Row: Plan Identity + Wallet Coins + Primary CTA */}
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div className="flex items-start gap-3 min-w-0 flex-1">
-                <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-amber-400 to-orange-500 text-slate-950 shadow-md">
-                  <Crown className="h-5 w-5" />
+          <div className="relative space-y-2">
+            {/* Row 1: Plan Name + Coins + History + Upgrade */}
+            <div className="flex items-center justify-between gap-2.5 flex-wrap">
+              <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-amber-400 to-orange-500 text-slate-950 shadow-xs">
+                  <Crown className="h-4.5 w-4.5" />
                 </div>
                 <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <h2 className="text-sm sm:text-base font-black text-white tracking-tight">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <h2 className="text-xs sm:text-sm font-black text-white truncate">
                       {sub.isProActive ? sub.planName : `${freePlan?.name || 'Free'} Pass`}
                     </h2>
                     {sub.isProActive ? (
-                      <span className="rounded-full bg-emerald-500/20 border border-emerald-400/40 px-2.5 py-0.5 text-[10.5px] font-black text-emerald-300">
-                        ACTIVE
+                      <span className="rounded-full bg-emerald-500/20 border border-emerald-400/40 px-2 py-0.5 text-[10px] font-black text-emerald-300">
+                        {sub.expiresAt ? `Until ${new Date(sub.expiresAt).toLocaleDateString()}` : 'ACTIVE'}
                       </span>
-                    ) : (
-                      <span className="rounded-full bg-white/10 border border-white/15 px-2.5 py-0.5 text-[10.5px] font-black text-slate-200">
-                        FREE TIER
-                      </span>
-                    )}
+                    ) : null}
                     {rewardCoinsEnabled && (
                       <button
                         type="button"
-                        onClick={() => openWithTab('all')}
-                        className="inline-flex items-center gap-1 rounded-full bg-amber-400/20 border border-amber-300/40 px-2.5 py-0.5 text-[10.5px] font-black text-amber-200 hover:bg-amber-400/30 transition cursor-pointer"
-                        title={`Earn ${rewardCoinPercent}% Reward Coins on every payment (1 Coin = ₹1)`}
+                        onClick={() => openWithTab('matches')}
+                        className="inline-flex items-center gap-1 rounded-full bg-amber-400/20 border border-amber-300/40 px-2 py-0.5 text-[10px] font-black text-amber-200 hover:bg-amber-400/30 transition cursor-pointer"
                       >
                         <Coins className="h-3 w-3 text-amber-300" />
                         <span>{formatCoinAmt(rewardCoins)} Coins</span>
-                        <span className="text-amber-300/80 font-bold">· {rewardCoinPercent}% Back</span>
                       </button>
                     )}
                   </div>
-
-                  {/* Active Subscription Start -> Expiry Dates */}
-                  {sub.isProActive && (sub.startedAt || sub.expiresAt) ? (
-                    <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] font-semibold text-emerald-200/90">
-                      {sub.startedAt && (
-                        <span>Started: <strong className="text-white">{new Date(sub.startedAt).toLocaleDateString()}</strong></span>
-                      )}
-                      {sub.expiresAt && (
-                        <span>Valid Until: <strong className="text-amber-300">{new Date(sub.expiresAt).toLocaleDateString()}</strong></span>
-                      )}
-                    </div>
-                  ) : (
-                    <p className="mt-1 text-[11px] text-slate-300 font-medium">
-                      {rewardCoinsEnabled && rewardCoinPercent > 0
-                        ? `Pay ₹${perMatchPrice}/match or upgrade & earn ${rewardCoinPercent}% Reward Coins (₹${perMatchPrice} → +${formatCoinAmt(calcEarnedCoins(perMatchPrice))} Coins)`
-                        : `Play ${monthlyFreeCap} free matches every month or unlock unlimited access`}
-                    </p>
-                  )}
+                  <div className="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] text-slate-300 font-semibold">
+                    <span><strong className="text-white">{activeMatchLabel}</strong></span>
+                    {matchCredits > 0 && <span className="text-emerald-300 font-bold">+{matchCredits} Cr</span>}
+                    <span>· {activeTrnLabel}</span>
+                    {sub.isProActive && sub.startedAt && (
+                      <span className="hidden sm:inline text-slate-400">· Since {new Date(sub.startedAt).toLocaleDateString()}</span>
+                    )}
+                  </div>
                 </div>
               </div>
 
-              <div className="flex items-center gap-2 shrink-0">
+              <div className="flex items-center gap-1.5 shrink-0">
                 {history.length > 0 && (
                   <button
                     type="button"
                     onClick={() => openWithTab('history')}
-                    className="inline-flex items-center gap-1 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 px-3 py-2 text-xs font-bold text-slate-100 transition cursor-pointer"
-                    title="View your past subscription & payment history"
+                    className="inline-flex items-center gap-1 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 px-2.5 py-1.5 text-[11px] font-bold text-slate-100 transition cursor-pointer"
+                    title="View subscription history"
                   >
                     <History className="h-3.5 w-3.5 text-amber-300" />
-                    <span>History ({history.length})</span>
+                    <span className="hidden sm:inline">History</span>
                   </button>
                 )}
                 <button
                   type="button"
-                  onClick={() => openWithTab('all')}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 px-3.5 py-2 text-xs sm:text-sm font-black text-white shadow-md transition cursor-pointer"
+                  onClick={() => openWithTab('matches')}
+                  className="inline-flex items-center gap-1 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 px-3 py-1.5 text-xs font-black text-white shadow-xs transition cursor-pointer"
                 >
-                  <span>{sub.isProActive ? 'Manage' : 'Buy / Upgrade'}</span>
-                  <ChevronRight className="h-4 w-4" />
+                  <span>{sub.isProActive ? 'Manage' : 'Upgrade'}</span>
+                  <ChevronRight className="h-3.5 w-3.5" />
                 </button>
               </div>
             </div>
 
-            {/* Quota + Credits Strip */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 rounded-2xl bg-white/8 border border-white/12 p-3 text-xs">
-              <div className="space-y-1">
-                <div className="flex items-center justify-between text-[11px] font-bold">
-                  <span className="text-slate-300">Monthly Free</span>
-                  <span className="text-white font-black">{activeMatchLabel}</span>
-                </div>
-                <div className="h-1.5 rounded-full bg-white/15 overflow-hidden">
-                  <div
-                    className="h-full rounded-full bg-gradient-to-r from-emerald-400 to-teal-300 transition-all"
-                    style={{ width: `${matchBarPct}%` }}
-                  />
-                </div>
-                <div className="text-[10px] text-slate-400">Resets 1st of month</div>
-              </div>
-
-              <div className="flex items-center justify-between sm:block rounded-xl bg-white/5 px-3 py-1.5 sm:py-1">
-                <div className="text-[10.5px] font-bold text-slate-300">Extra Match Credits</div>
-                <div className="text-sm font-black text-emerald-300 mt-0.5">{matchCredits} Matches</div>
-              </div>
-
-              <div className="flex items-center justify-between sm:block rounded-xl bg-white/5 px-3 py-1.5 sm:py-1">
-                <div className="text-[10.5px] font-bold text-slate-300">Tournaments</div>
-                <div className="text-sm font-black text-amber-300 mt-0.5">{activeTrnLabel}</div>
-              </div>
-            </div>
-
-            {/* Quick Category Pills + Welcome Gift */}
-            <div className="flex flex-wrap items-center justify-between gap-2">
+            {/* Row 2: Slim Quick Shortcuts */}
+            <div className="flex flex-wrap items-center justify-between gap-1.5 pt-1.5 border-t border-white/10 text-[10.5px]">
               <div className="flex flex-wrap items-center gap-1.5">
                 {visiblePacks.length > 0 && (
                   <button
                     type="button"
                     onClick={() => openWithTab('matches')}
-                    className="rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/35 px-2.5 py-1 text-[11px] font-black text-emerald-200 transition cursor-pointer"
+                    className="rounded-md bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/30 px-2 py-0.5 font-bold text-emerald-200 transition cursor-pointer"
                   >
                     Matches ₹{perMatchPrice}+
                   </button>
@@ -521,17 +487,17 @@ export function SubscriptionPlanCard({
                   <button
                     type="button"
                     onClick={() => openWithTab('tournaments')}
-                    className="rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/35 px-2.5 py-1 text-[11px] font-black text-amber-200 transition cursor-pointer"
+                    className="rounded-md bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/30 px-2 py-0.5 font-bold text-amber-200 transition cursor-pointer"
                   >
                     Tournaments ₹{visibleTrnPacks[0]?.price ?? 50}+
                   </button>
                 )}
-                {!sub.isProActive && enabledPaidPlans.map((p) => (
+                {!sub.isProActive && enabledPaidPlans.slice(0, 2).map((p) => (
                   <button
                     key={p.key}
                     type="button"
                     onClick={() => openWithTab('plans')}
-                    className="rounded-lg bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/35 px-2.5 py-1 text-[11px] font-black text-sky-200 transition cursor-pointer"
+                    className="rounded-md bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/30 px-2 py-0.5 font-bold text-sky-200 transition cursor-pointer"
                   >
                     {p.name} ₹{p.price}
                   </button>
@@ -543,10 +509,10 @@ export function SubscriptionPlanCard({
                   type="button"
                   disabled={Boolean(busyKey)}
                   onClick={handleClaimWelcome}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 px-3 py-1 text-xs font-black text-slate-950 shadow-sm transition cursor-pointer"
+                  className="inline-flex items-center gap-1 rounded-md bg-amber-400 hover:bg-amber-300 px-2 py-0.5 font-black text-slate-950 transition cursor-pointer"
                 >
-                  {busyKey === 'welcome_bonus' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Gift className="h-3.5 w-3.5" />}
-                  <span>Claim {welcomeBonusCount} Welcome Matches</span>
+                  {busyKey === 'welcome_bonus' ? <Loader2 className="h-3 w-3 animate-spin" /> : <Gift className="h-3 w-3" />}
+                  <span>+{welcomeBonusCount} Welcome Free</span>
                 </button>
               )}
             </div>
@@ -561,57 +527,42 @@ export function SubscriptionPlanCard({
         </div>
       )}
 
-      <Modal open={open && !razorpayActive} onClose={() => setOpen(false)} title="Subscriptions, Credits & Coins" wide>
-        <div className="space-y-3.5 text-xs sm:text-sm">
-          {/* Top Wallet + Reward Coin Cashback Banner */}
-          <div className="rounded-2xl bg-gradient-to-r from-slate-900 via-navy-900 to-emerald-950 text-white p-3.5 space-y-2.5 shadow-sm">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2 flex-wrap">
-                <Sparkles className="h-4 w-4 text-amber-400 shrink-0" />
-                <span className="text-xs font-black">
-                  {isRazorpayMode && razorpayConfigured
-                    ? 'UPI, Cards & NetBanking Secured'
-                    : isRazorpayMode
-                    ? 'Gateway keys awaiting server setup'
-                    : isTestMode
-                    ? 'Choose a plan or pack below'
-                    : 'Contact support to activate'}
-                </span>
-                {isRazorpayMode && razorpayConfigured && razorpayKeyMode === 'test' && (
-                  <span className="rounded-full bg-amber-400/20 border border-amber-300/40 px-2 py-0.5 text-[9.5px] font-black text-amber-200 uppercase">
-                    Test Mode
-                  </span>
-                )}
-              </div>
-              <div className="text-[11px] font-bold flex flex-wrap items-center gap-2">
-                <span className="text-emerald-300">{activeMatchLabel}</span>
-                {matchCredits > 0 && <span className="text-emerald-200">+{matchCredits} Cr</span>}
+      {/* ─── Short, Crisp Popup Modal ─── */}
+      <Modal open={open && !razorpayActive} onClose={() => setOpen(false)} title="Plans, Credits & Coins">
+        <div className="space-y-2.5 text-xs">
+          {/* Compact Top Wallet & Quota Strip */}
+          <div className="rounded-xl bg-gradient-to-r from-slate-900 to-navy-900 text-white p-2.5 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-1.5 text-[11px] font-bold">
+              <div className="flex items-center gap-1.5">
+                <Sparkles className="h-3.5 w-3.5 text-amber-400 shrink-0" />
+                <span>{activeMatchLabel}</span>
+                {matchCredits > 0 && <span className="text-emerald-300">+{matchCredits} Cr</span>}
                 <span className="text-white/40">·</span>
                 <span className="text-amber-300">{activeTrnLabel}</span>
               </div>
+              {isRazorpayMode && razorpayConfigured && razorpayKeyMode === 'test' && (
+                <span className="rounded-full bg-amber-400/20 px-1.5 py-0.2 text-[9px] font-black text-amber-200 uppercase">
+                  Test UPI
+                </span>
+              )}
             </div>
 
             {rewardCoinsEnabled && (
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-white/10 border border-white/15 px-3 py-2">
-                <div className="flex items-center gap-2 min-w-0">
-                  <Coins className="h-4 w-4 text-amber-300 shrink-0" />
-                  <div className="min-w-0">
-                    <div className="text-xs font-black text-amber-200">
-                      Reward Wallet: {formatCoinAmt(rewardCoins)} Coins (₹{formatCoinAmt(rewardCoins)})
-                    </div>
-                    <div className="text-[10.5px] text-slate-300">
-                      Earn <strong className="text-white">{rewardCoinPercent}%</strong> Coins on every payment (1 Coin = ₹1 discount)
-                    </div>
-                  </div>
+              <div className="flex items-center justify-between gap-2 rounded-lg bg-white/10 px-2.5 py-1.5">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <Coins className="h-3.5 w-3.5 text-amber-300 shrink-0" />
+                  <span className="text-[11px] font-black text-amber-200 truncate">
+                    {formatCoinAmt(rewardCoins)} Coins (₹{formatCoinAmt(rewardCoins)}) · Earn {rewardCoinPercent}%
+                  </span>
                 </div>
                 {rewardCoins > 0 && (
                   <button
                     type="button"
                     onClick={() => setUseCoinsOnPay((v) => !v)}
-                    className={`rounded-xl px-3 py-1.5 text-[11px] font-black transition cursor-pointer shrink-0 ${
+                    className={`rounded-lg px-2.5 py-1 text-[10.5px] font-black transition cursor-pointer shrink-0 ${
                       useCoinsOnPay
-                        ? 'bg-amber-400 text-slate-950 shadow-xs'
-                        : 'bg-white/15 text-white hover:bg-white/25 border border-white/20'
+                        ? 'bg-amber-400 text-slate-950'
+                        : 'bg-white/15 text-white hover:bg-white/25'
                     }`}
                   >
                     {useCoinsOnPay ? '✓ Using Coins' : 'Use Coins'}
@@ -622,113 +573,91 @@ export function SubscriptionPlanCard({
           </div>
 
           {sub.isProActive && (sub.startedAt || sub.expiresAt) && (
-            <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-[11px] font-bold text-emerald-900 flex flex-wrap items-center justify-between gap-2">
+            <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-[11px] font-bold text-emerald-900 flex flex-wrap items-center justify-between gap-1">
               <span>
-                Active: <strong>{sub.planName}</strong>
+                {sub.planName}
                 {sub.startedAt ? ` · Since ${new Date(sub.startedAt).toLocaleDateString()}` : ''}
-                {sub.expiresAt ? ` · Valid Until ${new Date(sub.expiresAt).toLocaleDateString()}` : ''}
+                {sub.expiresAt ? ` · Until ${new Date(sub.expiresAt).toLocaleDateString()}` : ''}
               </span>
-              {nextFreeTournamentAt && !sub.unlimitedTournaments && (
-                <span className="text-amber-700">
-                  Next free tournament: {new Date(nextFreeTournamentAt).toLocaleDateString()}
-                </span>
-              )}
-            </div>
-          )}
-          {!sub.isProActive && nextFreeTournamentAt && (
-            <div className="text-[11px] font-bold text-amber-800 px-1">
-              Yearly free tournament used · Next free tournament unlocks on {new Date(nextFreeTournamentAt).toLocaleDateString()}
             </div>
           )}
 
           {successMsg && (
-            <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-800 flex items-center gap-2">
-              <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
+            <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-[11px] font-bold text-emerald-800 flex items-center gap-1.5">
+              <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
               <span>{successMsg}</span>
             </div>
           )}
           <ErrorBox message={error} />
 
-          {/* Section Filter Tabs inside Modal */}
-          <div className="flex flex-wrap gap-1 rounded-xl bg-slate-100 p-1">
-            {[
-              ['all', 'All'],
-              ...(visiblePacks.length > 0 ? [['matches', `Matches (₹${perMatchPrice}+)`]] : []),
-              ...(visibleTrnPacks.length > 0 ? [['tournaments', `Tournaments`]] : []),
-              ['plans', 'Monthly Plans'],
-              ['history', `History${history.length ? ` (${history.length})` : ''}`],
-            ].map(([tabKey, tabLabel]) => (
-              <button
-                key={tabKey}
-                type="button"
-                onClick={() => setActiveTab(tabKey)}
-                className={`flex-1 min-w-[72px] rounded-lg px-2 py-1.5 text-[11px] font-black transition cursor-pointer ${
-                  activeTab === tabKey
-                    ? 'bg-white text-slate-900 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                {tabLabel}
-              </button>
-            ))}
+          {/* Best Segmented Filter Bar (No Giant All-Stack) */}
+          <div className="grid grid-cols-4 gap-1 rounded-xl bg-slate-100 p-1">
+            {filterTabs.map(({ key, label, badge, icon: TabIcon }) => {
+              const active = currentTab === key;
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setActiveTab(key)}
+                  className={`flex flex-col items-center justify-center rounded-lg px-1.5 py-1.5 text-[10.5px] font-black transition cursor-pointer ${
+                    active
+                      ? 'bg-slate-900 text-white shadow-xs'
+                      : 'text-slate-600 hover:bg-white/70 hover:text-slate-900'
+                  }`}
+                >
+                  <span className="inline-flex items-center gap-1">
+                    <TabIcon className={`h-3 w-3 ${active ? 'text-emerald-400' : 'text-slate-400'}`} />
+                    <span className="truncate">{label}</span>
+                  </span>
+                  {badge && (
+                    <span className={`text-[9px] font-bold mt-0.5 ${active ? 'text-amber-300' : 'text-slate-400'}`}>
+                      {badge}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
           </div>
 
-          {/* Offer Banner (Super Admin editable) */}
-          {!showHistorySection && offerBannerEnabled && offerBannerText && (
-            <div className="rounded-xl border border-rose-200 bg-gradient-to-r from-rose-500 via-orange-500 to-amber-500 px-3 py-2 text-xs font-black text-white shadow-xs flex items-center gap-2">
-              <Tag className="h-4 w-4 shrink-0" />
-              <span>{offerBannerText}</span>
+          {/* Slim Offer Line */}
+          {currentTab !== 'history' && offerBannerEnabled && offerBannerText && (
+            <div className="rounded-lg bg-gradient-to-r from-rose-500 to-amber-500 px-2.5 py-1 text-[10.5px] font-black text-white flex items-center gap-1.5">
+              <Tag className="h-3 w-3 shrink-0" />
+              <span className="truncate">{offerBannerText}</span>
             </div>
           )}
 
-          {/* First-Time Login Welcome 5 Free Matches Bonus */}
-          {!showHistorySection && welcomeBonusAvailable && (
-            <div className="rounded-2xl border-2 border-emerald-400 bg-gradient-to-r from-emerald-50 to-teal-50 p-3 flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-start gap-2.5 min-w-0 flex-1">
-                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-600 text-white shadow-xs">
-                  <Gift className="h-4.5 w-4.5" />
-                </div>
-                <div className="min-w-0">
-                  <div className="text-xs sm:text-sm font-black text-emerald-950">
-                    Welcome Bonus: {welcomeBonusCount} Free Matches!
-                  </div>
-                  <p className="text-[11px] text-emerald-800">
-                    First-time login gift (1-time claim). Valid for matches only; never expires.
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                disabled={Boolean(busyKey)}
-                onClick={handleClaimWelcome}
-                className="btn btn-green text-xs font-black !py-2 !px-3.5 shrink-0"
-              >
-                {busyKey === 'welcome_bonus' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Gift className="h-3.5 w-3.5" />}
-                <span>Claim {welcomeBonusCount} Free</span>
-              </button>
-            </div>
-          )}
-
-          {/* Pay-Per-Match Credit Packs (Never Expire) */}
-          {showMatchesSection && (
-            <div className="rounded-2xl border border-emerald-200 bg-emerald-50/40 p-3 space-y-2.5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h3 className="text-xs sm:text-sm font-black text-slate-900">
-                    Pay-Per-Match Credits (₹{perMatchPrice}/match)
-                  </h3>
-                  <p className="text-[11px] text-slate-600">
-                    {monthlyFreeEnabled
-                      ? `Free ${monthlyFreeCap} matches reset on the 1st of every month. Purchased credits never expire!`
-                      : 'Monthly free matches are OFF — buy credits per match or subscribe to Monthly Unlimited.'}
-                  </p>
-                </div>
-                <span className="rounded-full bg-emerald-600 px-2.5 py-0.5 text-[10px] font-black text-white shrink-0">
-                  Balance: {matchCredits} Credits
+          {/* TAB 1: Pay-Per-Match Credit Packs */}
+          {currentTab === 'matches' && (
+            <div className="space-y-2">
+              <div className="flex items-center justify-between text-[11px] px-0.5">
+                <span className="font-bold text-slate-600">
+                  {monthlyFreeEnabled ? `${monthlyFreeCap} Free/mo (resets 1st) · Credits never expire` : 'Buy matches anytime'}
+                </span>
+                <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-black text-emerald-800">
+                  Bal: {matchCredits} Matches
                 </span>
               </div>
 
-              <div className={`grid gap-2.5 ${visiblePacks.length === 1 ? 'grid-cols-1' : visiblePacks.length === 2 ? 'grid-cols-1 sm:grid-cols-2' : 'grid-cols-1 sm:grid-cols-3'}`}>
+              {welcomeBonusAvailable && (
+                <div className="rounded-xl border border-emerald-300 bg-emerald-50 px-2.5 py-2 flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="text-xs font-black text-emerald-950">Welcome Gift: {welcomeBonusCount} Free Matches</div>
+                    <div className="text-[10px] text-emerald-800">1st-time login bonus · Matches only</div>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={Boolean(busyKey)}
+                    onClick={handleClaimWelcome}
+                    className="btn btn-green text-[11px] font-black !py-1.5 !px-2.5 shrink-0"
+                  >
+                    {busyKey === 'welcome_bonus' ? <Loader2 className="h-3 w-3 animate-spin" /> : null}
+                    <span>Claim</span>
+                  </button>
+                </div>
+              )}
+
+              <div className="space-y-1.5">
                 {visiblePacks.map((pack) => {
                   const isBest = pack.matches >= 20;
                   const hasOfferPrice = Number(pack.originalPrice) > Number(pack.price);
@@ -738,32 +667,31 @@ export function SubscriptionPlanCard({
                   return (
                     <div
                       key={pack.key}
-                      className={`rounded-xl border p-3 flex items-center justify-between gap-2.5 bg-white ${
-                        isBest ? 'border-emerald-400 ring-1 ring-emerald-200' : 'border-slate-200'
+                      className={`rounded-xl border p-2.5 flex items-center justify-between gap-2 bg-white ${
+                        isBest ? 'border-emerald-400 bg-emerald-50/30' : 'border-slate-200'
                       }`}
                     >
-                      <div className="min-w-0">
+                      <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-1.5 flex-wrap">
-                          <span className="text-xs sm:text-sm font-black text-slate-900">
+                          <span className="text-xs font-black text-slate-900">
                             {pack.matches} {pack.matches === 1 ? 'Match' : 'Matches'}
                           </span>
                           {(pack.badge || savingsPct > 0) && (
-                            <span className={`rounded-full px-1.5 py-0.5 text-[9.5px] font-black ${
+                            <span className={`rounded-full px-1.5 py-0.2 text-[9.5px] font-black ${
                               isBest ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'
                             }`}>
                               {pack.badge || `${savingsPct}% OFF`}
                             </span>
                           )}
-                        </div>
-                        <p className="text-[10.5px] text-slate-500 mt-0.5">{pack.description}</p>
-                        <div className="mt-1 flex items-center gap-2 flex-wrap text-[10.5px]">
                           {hasOfferPrice && (
-                            <span className="line-through text-slate-400 font-semibold">MRP ₹{pack.originalPrice}</span>
+                            <span className="line-through text-[10px] text-slate-400 font-semibold">₹{pack.originalPrice}</span>
                           )}
+                        </div>
+                        <div className="flex items-center gap-2 mt-0.5 text-[10px] text-slate-500 flex-wrap">
+                          <span className="truncate">{pack.description}</span>
                           {earnCoins > 0 && (
-                            <span className="inline-flex items-center gap-0.5 font-black text-amber-700">
-                              <Coins className="h-3 w-3 text-amber-500" />
-                              +{formatCoinAmt(earnCoins)} Coins
+                            <span className="font-black text-amber-700 shrink-0">
+                              🪙 +{formatCoinAmt(earnCoins)}
                             </span>
                           )}
                         </div>
@@ -774,7 +702,7 @@ export function SubscriptionPlanCard({
                           type="button"
                           disabled={Boolean(busyKey)}
                           onClick={() => handleBuyPack(pack, false)}
-                          className={`btn shrink-0 text-xs font-black !py-2 !px-3 ${
+                          className={`btn shrink-0 text-xs font-black !py-1.5 !px-3 ${
                             preview.fullyFreeByCoins
                               ? 'bg-amber-500 hover:bg-amber-600 text-white'
                               : isBest
@@ -785,14 +713,14 @@ export function SubscriptionPlanCard({
                           {busyKey === pack.key ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
                           <span>
                             {preview.fullyFreeByCoins
-                              ? `Use ${formatCoinAmt(preview.coinsUsed)} Coins`
+                              ? `Use ${formatCoinAmt(preview.coinsUsed)}`
                               : isRazorpayMode
                               ? `Pay ₹${preview.payable}`
                               : `Buy ₹${preview.payable}`}
                           </span>
                         </button>
                       ) : (
-                        <span className="font-black text-sm text-emerald-700 shrink-0">₹{pack.price}</span>
+                        <span className="font-black text-xs text-emerald-700 shrink-0">₹{pack.price}</span>
                       )}
                     </div>
                   );
@@ -801,25 +729,23 @@ export function SubscriptionPlanCard({
             </div>
           )}
 
-          {/* Tournament Credit Packs */}
-          {showTournamentsSection && (
-            <div className="rounded-2xl border border-amber-200 bg-amber-50/40 p-3 space-y-2.5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h3 className="text-xs sm:text-sm font-black text-slate-900 flex items-center gap-1.5">
-                    <Trophy className="h-4 w-4 text-amber-600" />
-                    <span>Tournament Passes</span>
-                  </h3>
-                  <p className="text-[11px] text-slate-600">
-                    Organize Knockout, League or Open tournaments anytime (welcome bonus matches apply to normal matches only).
-                  </p>
-                </div>
-                <span className="rounded-full bg-amber-600 px-2.5 py-0.5 text-[10px] font-black text-white shrink-0">
-                  Balance: {tournamentCredits} Trn
+          {/* TAB 2: Tournament Credit Packs */}
+          {currentTab === 'tournaments' && (
+            <div className="space-y-2">
+              <div className="flex items-center justify-between text-[11px] px-0.5">
+                <span className="font-bold text-slate-600">
+                  {nextFreeTournamentAt
+                    ? `Yearly free unlocks ${new Date(nextFreeTournamentAt).toLocaleDateString()}`
+                    : freeLimit > 0
+                    ? `${freeLimit} Free Tournament / Year`
+                    : 'Buy tournament passes'}
+                </span>
+                <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-black text-amber-900">
+                  Bal: {tournamentCredits} Trn
                 </span>
               </div>
 
-              <div className={`grid gap-2.5 ${visibleTrnPacks.length === 1 ? 'grid-cols-1' : 'grid-cols-1 sm:grid-cols-2'}`}>
+              <div className="space-y-1.5">
                 {visibleTrnPacks.map((pack) => {
                   const isBulk = pack.tournaments >= 10;
                   const hasOfferPrice = Number(pack.originalPrice) > Number(pack.price);
@@ -829,32 +755,31 @@ export function SubscriptionPlanCard({
                   return (
                     <div
                       key={pack.key}
-                      className={`rounded-xl border p-3 flex items-center justify-between gap-3 bg-white ${
-                        isBulk ? 'border-amber-400 ring-1 ring-amber-200' : 'border-slate-200'
+                      className={`rounded-xl border p-2.5 flex items-center justify-between gap-2 bg-white ${
+                        isBulk ? 'border-amber-400 bg-amber-50/30' : 'border-slate-200'
                       }`}
                     >
-                      <div className="min-w-0">
+                      <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-1.5 flex-wrap">
-                          <span className="text-xs sm:text-sm font-black text-slate-900">
+                          <span className="text-xs font-black text-slate-900">
                             {pack.tournaments} {pack.tournaments === 1 ? 'Tournament' : 'Tournaments'}
                           </span>
                           {(pack.badge || savingsPct > 0) && (
-                            <span className={`rounded-full px-1.5 py-0.5 text-[9.5px] font-black ${
+                            <span className={`rounded-full px-1.5 py-0.2 text-[9.5px] font-black ${
                               isBulk ? 'bg-amber-100 text-amber-900' : 'bg-slate-100 text-slate-700'
                             }`}>
                               {pack.badge || `${savingsPct}% OFF`}
                             </span>
                           )}
-                        </div>
-                        <p className="text-[10.5px] text-slate-500 mt-0.5">{pack.description}</p>
-                        <div className="mt-1 flex items-center gap-2 flex-wrap text-[10.5px]">
                           {hasOfferPrice && (
-                            <span className="line-through text-slate-400 font-semibold">MRP ₹{pack.originalPrice}</span>
+                            <span className="line-through text-[10px] text-slate-400 font-semibold">₹{pack.originalPrice}</span>
                           )}
+                        </div>
+                        <div className="flex items-center gap-2 mt-0.5 text-[10px] text-slate-500 flex-wrap">
+                          <span className="truncate">{pack.description}</span>
                           {earnCoins > 0 && (
-                            <span className="inline-flex items-center gap-0.5 font-black text-amber-700">
-                              <Coins className="h-3 w-3 text-amber-500" />
-                              +{formatCoinAmt(earnCoins)} Coins
+                            <span className="font-black text-amber-700 shrink-0">
+                              🪙 +{formatCoinAmt(earnCoins)}
                             </span>
                           )}
                         </div>
@@ -865,7 +790,7 @@ export function SubscriptionPlanCard({
                           type="button"
                           disabled={Boolean(busyKey)}
                           onClick={() => handleBuyPack(pack, true)}
-                          className={`btn shrink-0 text-xs font-black !py-2 !px-3 ${
+                          className={`btn shrink-0 text-xs font-black !py-1.5 !px-3 ${
                             preview.fullyFreeByCoins || isBulk
                               ? 'bg-amber-500 hover:bg-amber-600 text-white'
                               : 'btn-outline'
@@ -874,14 +799,14 @@ export function SubscriptionPlanCard({
                           {busyKey === pack.key ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
                           <span>
                             {preview.fullyFreeByCoins
-                              ? `Use ${formatCoinAmt(preview.coinsUsed)} Coins`
+                              ? `Use ${formatCoinAmt(preview.coinsUsed)}`
                               : isRazorpayMode
                               ? `Pay ₹${preview.payable}`
                               : `Buy ₹${preview.payable}`}
                           </span>
                         </button>
                       ) : (
-                        <span className="font-black text-sm text-amber-700 shrink-0">₹{pack.price}</span>
+                        <span className="font-black text-xs text-amber-700 shrink-0">₹{pack.price}</span>
                       )}
                     </div>
                   );
@@ -890,263 +815,185 @@ export function SubscriptionPlanCard({
             </div>
           )}
 
-          {/* Monthly Plans */}
-          {showPlansSection && (visiblePlans.length === 0 ? (
+          {/* TAB 3: Monthly Plans */}
+          {currentTab === 'plans' && (visiblePlans.length === 0 ? (
             <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-center text-xs font-semibold text-slate-600">
-              No subscription plans are currently enabled. Unsubscribed accounts continue with standard limits.
+              No subscription plans are currently enabled.
             </div>
           ) : (
-            <div
-              className={`grid gap-3 ${
-                visiblePlans.length === 1
-                  ? 'grid-cols-1 max-w-md mx-auto'
-                  : visiblePlans.length === 2
-                  ? 'grid-cols-1 sm:grid-cols-2'
-                  : 'grid-cols-1 sm:grid-cols-3'
-              }`}
-            >
+            <div className="space-y-2">
               {visiblePlans.map((plan) => {
                 const isCurrent = activeKey === plan.key;
                 const isPro = plan.key === 'tournament_pro';
-                const isAdFree = plan.key === 'ad_free';
                 const preview = getPricePreview(plan.price);
                 const earnCoins = calcEarnedCoins(preview.payable);
                 const matchPerk = plan.unlimitedMatches
-                  ? 'Unlimited monthly matches (date-to-date)'
-                  : `${!monthlyFreeEnabled && plan.key === 'free' ? 0 : (plan.monthlyMatchLimit ?? 5)} free matches / month (resets 1st)`;
+                  ? 'Unlimited matches (date-to-date)'
+                  : `${!monthlyFreeEnabled && plan.key === 'free' ? 0 : (plan.monthlyMatchLimit ?? 5)} free/mo`;
                 const trnPerk = plan.unlimitedTournaments
                   ? 'Unlimited tournaments'
                   : freeLimit > 0
-                  ? `${freeLimit} free tournament / year · then ₹50+ packs`
-                  : 'Use Tournament Packs (₹50 / ₹500)';
+                  ? `${freeLimit} free trn/yr`
+                  : 'Tournament Packs';
 
                 return (
                   <div
                     key={plan.key}
-                    className={`rounded-2xl border p-3.5 flex flex-col justify-between gap-3 transition ${
+                    className={`rounded-xl border p-3 flex flex-wrap items-center justify-between gap-2.5 ${
                       isCurrent
-                        ? 'border-2 border-emerald-500 bg-emerald-50/40 shadow-sm'
+                        ? 'border-2 border-emerald-500 bg-emerald-50/40'
                         : isPro
-                        ? 'border-amber-300 bg-gradient-to-b from-amber-50/60 to-white shadow-xs'
-                        : isAdFree
-                        ? 'border-sky-200 bg-sky-50/30'
+                        ? 'border-amber-300 bg-amber-50/30'
                         : 'border-slate-200 bg-white'
                     }`}
                   >
-                    <div className="space-y-2">
-                      <div className="flex items-center justify-between gap-1.5">
-                        <span className="font-black text-slate-900 text-sm">{plan.name}</span>
-                        <div className="flex items-center gap-1">
-                          {plan.isDefault && !isCurrent && (
-                            <span className="rounded-full bg-slate-200 px-2 py-0.5 text-[9.5px] font-black text-slate-700 uppercase">
-                              Default
-                            </span>
-                          )}
-                          {isCurrent && (
-                            <span className="rounded-full bg-emerald-600 px-2 py-0.5 text-[9.5px] font-black text-white uppercase">
-                              Current
-                            </span>
-                          )}
-                        </div>
-                      </div>
-
-                      <div className="flex items-baseline gap-1.5 flex-wrap">
-                        <span className="text-2xl font-black text-slate-900">
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="font-black text-slate-900 text-xs sm:text-sm">{plan.name}</span>
+                        <span className="text-sm font-black text-emerald-700">
                           ₹{!isCurrent && plan.price > 0 ? preview.payable : plan.price}
+                          <span className="text-[10px] text-slate-400 font-semibold">
+                            {plan.price > 0 ? `/${plan.periodDays}d` : ''}
+                          </span>
                         </span>
                         {!isCurrent && preview.coinsUsed > 0 && (
-                          <span className="line-through text-xs text-slate-400 font-bold">₹{plan.price}</span>
+                          <span className="line-through text-[10px] text-slate-400">₹{plan.price}</span>
                         )}
-                        <span className="text-[11px] text-slate-500">
-                          {plan.price > 0 ? `/ ${plan.periodDays} days` : 'Free'}
-                        </span>
+                        {isCurrent && (
+                          <span className="rounded-full bg-emerald-600 px-2 py-0.2 text-[9px] font-black text-white uppercase">
+                            Active
+                          </span>
+                        )}
+                        {!isCurrent && earnCoins > 0 && (
+                          <span className="rounded-full bg-amber-100 px-1.5 py-0.2 text-[9.5px] font-black text-amber-800">
+                            🪙 +{formatCoinAmt(earnCoins)}
+                          </span>
+                        )}
                       </div>
-
-                      {!isCurrent && earnCoins > 0 && (
-                        <div className="inline-flex items-center gap-1 rounded-full bg-amber-100 border border-amber-200 px-2 py-0.5 text-[10px] font-black text-amber-800">
-                          <Coins className="h-3 w-3 text-amber-600" />
-                          <span>Earn +{formatCoinAmt(earnCoins)} Coins ({rewardCoinPercent}%)</span>
-                        </div>
-                      )}
-
-                      <p className="text-[11px] text-slate-600 leading-snug">{plan.description}</p>
-
-                      <ul className="space-y-1 pt-1 text-[11px] text-slate-700">
-                        <li className="flex items-center gap-1.5">
-                          <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
-                          <span className={plan.unlimitedMatches ? 'font-bold text-slate-900' : ''}>{matchPerk}</span>
-                        </li>
-                        <li className="flex items-center gap-1.5">
-                          <CheckCircle2 className={`h-3.5 w-3.5 shrink-0 ${plan.adFree ? 'text-emerald-600' : 'text-slate-300'}`} />
-                          <span className={plan.adFree ? 'font-semibold text-slate-900' : 'text-slate-400'}>
-                            {plan.adFree ? '100% Ad-Free App' : 'Standard Ads'}
-                          </span>
-                        </li>
-                        <li className="flex items-center gap-1.5">
-                          <CheckCircle2 className={`h-3.5 w-3.5 shrink-0 ${plan.allowTournaments ? 'text-emerald-600' : 'text-slate-300'}`} />
-                          <span className={plan.unlimitedTournaments ? 'font-bold text-slate-900' : plan.allowTournaments ? 'text-slate-700' : 'text-slate-400'}>
-                            {trnPerk}
-                          </span>
-                        </li>
-                      </ul>
+                      <div className="text-[10.5px] text-slate-600 flex flex-wrap items-center gap-x-2">
+                        <span>✓ {matchPerk}</span>
+                        <span>· {plan.adFree ? '✓ Ad-Free' : 'Ads'}</span>
+                        <span>· {trnPerk}</span>
+                      </div>
                     </div>
 
-                    {isCurrent ? (
-                      <div className="space-y-1.5">
-                        <div className="rounded-xl bg-emerald-100 text-emerald-800 font-bold text-xs py-2 text-center flex items-center justify-center gap-1">
-                          <ShieldCheck className="h-3.5 w-3.5" /> Active Plan
-                        </div>
-                        {sub.isProActive && (
+                    <div className="shrink-0">
+                      {isCurrent ? (
+                        sub.isProActive ? (
                           confirmCancelOpen ? (
-                            <div className="rounded-xl border border-rose-200 bg-rose-50 p-2 space-y-1.5 text-center">
-                              <p className="text-[10.5px] font-bold text-rose-800">Cancel {sub.planName} &amp; switch to Free?</p>
-                              <div className="flex gap-1.5">
-                                <button
-                                  type="button"
-                                  disabled={Boolean(busyKey)}
-                                  onClick={handleCancelPlan}
-                                  className="btn btn-danger flex-1 text-[11px] !py-1 !px-2 font-black"
-                                >
-                                  {busyKey === 'cancel_plan' ? <Loader2 className="h-3 w-3 animate-spin" /> : null}
-                                  <span>Yes, Cancel</span>
-                                </button>
-                                <button
-                                  type="button"
-                                  disabled={Boolean(busyKey)}
-                                  onClick={() => setConfirmCancelOpen(false)}
-                                  className="btn btn-outline flex-1 text-[11px] !py-1 !px-2 font-bold"
-                                >
-                                  Keep
-                                </button>
-                              </div>
+                            <div className="flex items-center gap-1">
+                              <button
+                                type="button"
+                                disabled={Boolean(busyKey)}
+                                onClick={handleCancelPlan}
+                                className="btn btn-danger text-[10.5px] !py-1 !px-2 font-black"
+                              >
+                                {busyKey === 'cancel_plan' ? <Loader2 className="h-3 w-3 animate-spin" /> : null}
+                                <span>Cancel</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmCancelOpen(false)}
+                                className="btn btn-outline text-[10.5px] !py-1 !px-2 font-bold"
+                              >
+                                Keep
+                              </button>
                             </div>
                           ) : (
                             <button
                               type="button"
                               onClick={() => setConfirmCancelOpen(true)}
-                              className="w-full inline-flex items-center justify-center gap-1 rounded-xl border border-rose-200 bg-white hover:bg-rose-50 py-1.5 text-[11px] font-bold text-rose-600 transition cursor-pointer"
+                              className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-white hover:bg-rose-50 px-2.5 py-1.5 text-[10.5px] font-bold text-rose-600 cursor-pointer"
                             >
-                              <XCircle className="h-3.5 w-3.5" />
-                              <span>Cancel Plan</span>
+                              <XCircle className="h-3 w-3" />
+                              <span>Cancel</span>
                             </button>
                           )
-                        )}
-                      </div>
-                    ) : canPayOnline && plan.price > 0 ? (
-                      <button
-                        type="button"
-                        disabled={Boolean(busyKey)}
-                        onClick={() => handleSelectPlan(plan)}
-                        className={`btn w-full text-xs font-black !py-2 ${
-                          preview.fullyFreeByCoins || isPro
-                            ? 'bg-amber-500 hover:bg-amber-600 text-white'
-                            : isAdFree || plan.price > 0
-                            ? 'btn-primary'
-                            : 'btn-outline'
-                        }`}
-                      >
-                        {busyKey === plan.key ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
-                        <span>
-                          {preview.fullyFreeByCoins
-                            ? `Use ${formatCoinAmt(preview.coinsUsed)} Coins`
-                            : sub.isProActive
-                            ? `Upgrade ₹${preview.payable}`
-                            : isRazorpayMode
-                            ? `Pay ₹${preview.payable}`
-                            : `Activate ₹${preview.payable}`}
-                        </span>
-                      </button>
-                    ) : plan.price === 0 ? null : (
-                      <div className="rounded-xl border border-slate-200 bg-slate-50 py-2 px-2 text-center text-[11px] font-semibold text-slate-600">
-                        Contact Support to Activate
-                      </div>
-                    )}
+                        ) : (
+                          <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-100 px-2.5 py-1 text-[10.5px] font-bold text-emerald-800">
+                            <ShieldCheck className="h-3 w-3" /> Current
+                          </span>
+                        )
+                      ) : canPayOnline && plan.price > 0 ? (
+                        <button
+                          type="button"
+                          disabled={Boolean(busyKey)}
+                          onClick={() => handleSelectPlan(plan)}
+                          className={`btn text-xs font-black !py-1.5 !px-3 ${
+                            preview.fullyFreeByCoins || isPro
+                              ? 'bg-amber-500 hover:bg-amber-600 text-white'
+                              : 'btn-primary'
+                          }`}
+                        >
+                          {busyKey === plan.key ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
+                          <span>
+                            {preview.fullyFreeByCoins
+                              ? `Use ${formatCoinAmt(preview.coinsUsed)}`
+                              : sub.isProActive
+                              ? `Upgrade ₹${preview.payable}`
+                              : isRazorpayMode
+                              ? `Pay ₹${preview.payable}`
+                              : `Activate ₹${preview.payable}`}
+                          </span>
+                        </button>
+                      ) : plan.price === 0 ? null : (
+                        <span className="text-[10.5px] font-semibold text-slate-500">Contact Support</span>
+                      )}
+                    </div>
                   </div>
                 );
               })}
             </div>
           ))}
 
-          {/* User Subscription & Payment History (Multi-Month Timeline) */}
-          {showHistorySection && (
-            <div className="space-y-2.5">
-              <div className="flex items-center justify-between gap-2 px-1">
-                <h3 className="text-xs sm:text-sm font-black text-slate-900 flex items-center gap-1.5">
-                  <History className="h-4 w-4 text-emerald-600" />
-                  <span>My Subscriptions &amp; Payments ({history.length})</span>
-                </h3>
-                {rewardCoinsEnabled && (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 border border-amber-200 px-2 py-0.5 text-[10px] font-black text-amber-800">
-                    <Coins className="h-3 w-3 text-amber-600" />
-                    {formatCoinAmt(rewardCoins)} Coins
-                  </span>
-                )}
-              </div>
-
+          {/* TAB 4: User Subscription & Payment History */}
+          {currentTab === 'history' && (
+            <div className="space-y-1.5">
               {history.length === 0 ? (
-                <div className="rounded-2xl border border-dashed border-slate-300 bg-slate-50 p-6 text-center text-xs text-slate-500">
-                  No subscription or credit pack purchases yet. Any plan or credit pack you buy will appear here with dates and Reward Coins earned.
+                <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 p-5 text-center text-xs text-slate-500">
+                  No subscription or credit pack purchases yet.
                 </div>
               ) : (
-                <div className="divide-y divide-slate-100 rounded-2xl border border-slate-200 bg-white overflow-hidden">
+                <div className="max-h-56 overflow-y-auto divide-y divide-slate-100 rounded-xl border border-slate-200 bg-white">
                   {history.map((item) => {
                     const statusClass =
                       item.status === 'active'
-                        ? 'bg-emerald-100 text-emerald-800 border-emerald-200'
+                        ? 'bg-emerald-100 text-emerald-800'
                         : item.status === 'expired'
-                        ? 'bg-amber-100 text-amber-800 border-amber-200'
-                        : 'bg-rose-100 text-rose-700 border-rose-200';
+                        ? 'bg-amber-100 text-amber-800'
+                        : 'bg-rose-100 text-rose-700';
                     return (
-                      <div key={item.id} className="p-3 flex flex-wrap items-start justify-between gap-2.5">
-                        <div className="min-w-0 flex-1 space-y-1">
+                      <div key={item.id} className="p-2.5 flex items-start justify-between gap-2">
+                        <div className="min-w-0 flex-1 space-y-0.5">
                           <div className="flex items-center gap-1.5 flex-wrap">
-                            <span className="font-black text-xs sm:text-sm text-slate-900">
-                              {item.planName}
-                            </span>
-                            {item.creditsAdded > 0 && (
-                              <span className="rounded-full bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[10px] font-black text-emerald-800">
-                                +{item.creditsAdded} {item.purchaseType === 'tournament_credits' ? 'Trn' : 'Matches'}
-                              </span>
-                            )}
-                            <span className={`rounded-full border px-2 py-0.5 text-[9.5px] font-black uppercase ${statusClass}`}>
+                            <span className="font-black text-xs text-slate-900">{item.planName}</span>
+                            <span className={`rounded-full px-1.5 py-0.2 text-[9px] font-black uppercase ${statusClass}`}>
                               {item.status}
                             </span>
-                            <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[9.5px] font-bold text-slate-600 uppercase">
-                              {item.source}
-                            </span>
-                          </div>
-
-                          <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-slate-500">
-                            <span className="inline-flex items-center gap-1">
-                              <Calendar className="h-3 w-3 text-slate-400" />
-                              Started: <strong className="text-slate-700">{fmtDate(item.subscribedAt)}</strong>
-                            </span>
-                            {item.expiresAt && (
-                              <span>
-                                Valid Until: <strong className="text-slate-700">{fmtDate(item.expiresAt)}</strong>
-                              </span>
-                            )}
-                          </div>
-
-                          <div className="flex flex-wrap items-center gap-2 text-[10px] text-slate-400 font-mono">
-                            <span>Ref: {item.paymentRef}</span>
                             {item.coinsEarned > 0 && (
-                              <span className="font-sans font-black text-amber-700 bg-amber-50 px-1.5 py-0.5 rounded">
-                                🪙 +{formatCoinAmt(item.coinsEarned)} Coins Earned
+                              <span className="text-[9.5px] font-black text-amber-700">
+                                🪙 +{formatCoinAmt(item.coinsEarned)}
                               </span>
                             )}
                             {item.coinsUsed > 0 && (
-                              <span className="font-sans font-black text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded">
-                                🪙 -{formatCoinAmt(item.coinsUsed)} Coins Used
+                              <span className="text-[9.5px] font-black text-emerald-700">
+                                🪙 -{formatCoinAmt(item.coinsUsed)}
                               </span>
                             )}
                           </div>
+                          <div className="flex flex-wrap items-center gap-x-2.5 text-[10px] text-slate-500">
+                            <span className="inline-flex items-center gap-1">
+                              <Calendar className="h-2.5 w-2.5" />
+                              {fmtDate(item.subscribedAt)}
+                            </span>
+                            {item.expiresAt && <span>Exp: {new Date(item.expiresAt).toLocaleDateString()}</span>}
+                            <span className="font-mono text-slate-400">{item.paymentRef}</span>
+                          </div>
                         </div>
-
                         <div className="text-right shrink-0">
-                          <div className="text-sm sm:text-base font-black text-emerald-700">₹{item.amount}</div>
+                          <div className="text-xs font-black text-emerald-700">₹{item.amount}</div>
                           {item.originalAmount > item.amount && (
-                            <div className="text-[10px] text-slate-400 line-through font-semibold">₹{item.originalAmount}</div>
+                            <div className="text-[9.5px] text-slate-400 line-through">₹{item.originalAmount}</div>
                           )}
                         </div>
                       </div>
@@ -1157,26 +1004,24 @@ export function SubscriptionPlanCard({
             </div>
           )}
 
-          {/* Trust & Fast WhatsApp Support Bar */}
-          <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 px-3 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
-            <div className="flex items-center gap-2 min-w-0">
-              <ShieldCheck className="h-4 w-4 text-emerald-700 shrink-0" />
-              <span className="text-[11px] font-bold text-emerald-950">
-                {isRazorpayMode && razorpayConfigured
-                  ? 'Razorpay UPI / Card secured · Credits never expire'
-                  : 'Instant activation · Match & tournament credits never expire'}
+          {/* Slim Support Footer */}
+          <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 px-2.5 py-2 flex items-center justify-between gap-2 text-[11px]">
+            <span className="font-bold text-emerald-950 flex items-center gap-1.5 truncate">
+              <ShieldCheck className="h-3.5 w-3.5 text-emerald-700 shrink-0" />
+              <span className="truncate">
+                {isRazorpayMode && razorpayConfigured ? 'Razorpay UPI/Card · Never expires' : 'Credits never expire'}
               </span>
-            </div>
+            </span>
             <a
               href={`https://wa.me/91${String(meData?.supportWhatsApp || features?.supportWhatsApp || '9363639612').replace(/\D/g, '').slice(-10)}?text=${encodeURIComponent(
                 `Hi Support, I need help with Subscription / Match Credits${user?.username ? ` (@${user.username})` : ''}.`
               )}`}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 px-2.5 py-1 text-[11px] font-black text-white shadow-2xs shrink-0"
+              className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 px-2 py-1 text-[10.5px] font-black text-white shrink-0"
             >
-              <MessageCircle className="h-3.5 w-3.5" />
-              <span>WhatsApp Help</span>
+              <MessageCircle className="h-3 w-3" />
+              <span>Help</span>
             </a>
           </div>
         </div>
