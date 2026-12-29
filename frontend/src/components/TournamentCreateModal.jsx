@@ -107,26 +107,27 @@ export function TournamentCreateModal({ open, onClose, onCreated, allowedFormats
     >
       <div className="flex max-h-[88dvh] flex-col overflow-hidden">
 
-        {/* Compact Gradient Header */}
-        <div className="relative bg-gradient-to-br from-amber-500 via-orange-500 to-red-500 px-4 py-3.5 sm:px-5 sm:py-4 text-white shrink-0">
-          <div className="pointer-events-none absolute -right-6 -top-6 h-24 w-24 rounded-full bg-white/10" />
+        {/* Compact Dark Stadium Gradient Header */}
+        <div className="relative bg-gradient-to-br from-slate-950 via-navy-900 to-slate-900 px-4 py-3.5 sm:px-5 sm:py-4 text-white shrink-0 border-b border-white/10">
+          <div className="pointer-events-none absolute -right-6 -top-6 h-28 w-28 rounded-full bg-amber-400/20 blur-xl" />
+          <div className="pointer-events-none absolute -left-6 -bottom-6 h-24 w-24 rounded-full bg-emerald-500/15 blur-xl" />
           <button
             type="button"
             onClick={onClose}
-            className="absolute right-3 top-3 p-1.5 rounded-xl text-white/80 hover:text-white hover:bg-white/20 transition active:scale-95"
+            className="absolute right-3 top-3 p-1.5 rounded-xl text-white/80 hover:text-white hover:bg-white/15 transition active:scale-95"
             aria-label="Close"
           >
             <X className="h-4 w-4" />
           </button>
 
           <div className="flex items-center gap-3 relative">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white/20 border border-white/30 backdrop-blur-sm shadow-sm">
-              <Trophy className="h-5 w-5 text-white" />
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-amber-400 to-orange-500 text-slate-950 shadow-md">
+              <Trophy className="h-5 w-5" />
             </div>
             <div>
               <h1 id={titleId} className="text-base sm:text-lg font-black text-white leading-tight">Create Tournament</h1>
-              <p className="text-[11px] sm:text-xs text-orange-100">
-                Knockout cup · Multi-ground · Village &amp; league bracket
+              <p className="text-[11px] sm:text-xs text-slate-300">
+                Knockout cup · Points Table · Multi-ground scoring
               </p>
             </div>
           </div>

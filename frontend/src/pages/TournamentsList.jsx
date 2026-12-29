@@ -103,46 +103,50 @@ export default function TournamentsList() {
 
   return (
     <div className="space-y-3 sm:space-y-4">
-      {/* ─── Hero Header ─── */}
-      <div className="relative overflow-hidden rounded-xl bg-gradient-to-br from-amber-500 via-orange-500 to-red-500 p-3.5 sm:p-5 shadow-md text-white">
-        <div className="pointer-events-none absolute -right-8 -top-8 h-32 w-32 rounded-full bg-white/10" />
-        <div className="pointer-events-none absolute -bottom-6 -left-4 h-20 w-20 rounded-full bg-white/10" />
+      {/* ─── Broadcast Arena Hero Header ─── */}
+      <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-slate-950 via-navy-900 to-slate-900 p-4 sm:p-5 shadow-lg border border-navy-800 text-white">
+        <div className="pointer-events-none absolute -right-10 -top-10 h-40 w-40 rounded-full bg-amber-400/15 blur-2xl" />
+        <div className="pointer-events-none absolute -bottom-8 -left-6 h-28 w-28 rounded-full bg-emerald-500/15 blur-2xl" />
 
-        <div className="relative flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3">
+        <div className="relative flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
-            <div className="flex items-center gap-2 mb-0.5">
-              <Trophy className="h-4 w-4 sm:h-5 sm:w-5 text-yellow-200" />
-              <h1 className="text-base sm:text-xl font-black tracking-tight">Cricket Tournaments</h1>
+            <div className="flex items-center gap-2 mb-1">
+              <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-gradient-to-br from-amber-400 to-orange-500 text-slate-950 shadow-sm shrink-0">
+                <Trophy className="h-4.5 w-4.5" />
+              </div>
+              <h1 className="text-lg sm:text-xl font-black tracking-tight text-white">Cricket Tournaments</h1>
             </div>
-            <p className="text-[10px] sm:text-xs text-orange-100">
-              Knockout cups · Multi-ground scoring · Village brackets
+            <p className="text-[11px] sm:text-xs text-slate-300">
+              Knockout cups · IPL-style Points Table · Multi-ground live scoring
             </p>
-            {statusCounts.live > 0 && (
-              <div className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-white/20 backdrop-blur-sm px-2.5 py-0.5 text-[10px] font-bold border border-white/30">
-                <span className="h-1.5 w-1.5 rounded-full bg-emerald-300 animate-ping inline-block" />
-                {statusCounts.live} LIVE right now
-              </div>
-            )}
-            {data?.subscriptionEnabled && user && user.role !== 'viewer' && !isSuper && !isAdmin && (
-              <div className="mt-2 ml-1.5 inline-flex items-center gap-1.5 rounded-full bg-black/25 backdrop-blur-sm px-2.5 py-0.5 text-[10px] font-bold border border-white/20">
-                {data?.unlimitedTournaments
-                  ? 'Tournaments: Unlimited (Monthly Plan)'
-                  : tournamentCredits > 0
-                  ? `Tournament Credits: ${tournamentCredits} Left`
-                  : data?.maxTournaments > 0
-                  ? `Free Trial: ${Math.min(myTournamentCount, data.maxTournaments)} / ${data.maxTournaments}`
-                  : 'Tournaments: ₹50 / Pack'}
-              </div>
-            )}
+            <div className="mt-2 flex flex-wrap items-center gap-1.5">
+              {statusCounts.live > 0 && (
+                <div className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/20 px-2.5 py-0.5 text-[10px] font-black text-emerald-300 border border-emerald-400/35">
+                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-ping inline-block" />
+                  {statusCounts.live} LIVE NOW
+                </div>
+              )}
+              {data?.subscriptionEnabled && user && user.role !== 'viewer' && !isSuper && !isAdmin && (
+                <div className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-2.5 py-0.5 text-[10px] font-bold text-amber-200 border border-white/15">
+                  {data?.unlimitedTournaments
+                    ? 'Tournaments: Unlimited (Monthly Plan)'
+                    : tournamentCredits > 0
+                    ? `Tournament Credits: ${tournamentCredits} Left`
+                    : data?.maxTournaments > 0
+                    ? `Free Trial: ${Math.min(myTournamentCount, data.maxTournaments)} / ${data.maxTournaments}`
+                    : 'Tournaments: ₹50 / Pack'}
+                </div>
+              )}
+            </div>
           </div>
 
           <div className="flex items-center gap-2 flex-wrap">
             <button
               onClick={() => setScorerOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-white/20 hover:bg-white/30 border border-white/30 backdrop-blur-sm min-h-[38px] px-3.5 py-2 text-xs sm:text-sm font-bold text-white transition shadow-2xs"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 backdrop-blur-sm min-h-[38px] px-3.5 py-2 text-xs sm:text-sm font-bold text-white transition"
               title="Log in to score a match"
             >
-              <KeyRound className="h-4 w-4" />
+              <KeyRound className="h-4 w-4 text-amber-300" />
               <span>Scorer PIN</span>
             </button>
 
@@ -155,23 +159,23 @@ export default function TournamentsList() {
                 disabled={hasReachedLimit && !requiresTournamentPlan}
                 title={
                   requiresTournamentPlan
-                    ? 'Upgrade to Tournament Pro to create more tournaments'
+                    ? 'Buy a Tournament Pack or upgrade to create more tournaments'
                     : hasReachedLimit
                     ? `Maximum ${maxTournaments} tournaments allowed per user (${myTournamentCount}/${maxTournaments})`
                     : 'Create a new tournament'
                 }
                 className={`inline-flex items-center gap-1.5 rounded-xl min-h-[38px] px-4 py-2 text-xs sm:text-sm font-black shadow-md transition ${
                   requiresTournamentPlan
-                    ? 'bg-amber-300 hover:bg-amber-200 text-slate-950'
+                    ? 'bg-gradient-to-r from-amber-400 to-orange-400 hover:from-amber-300 hover:to-orange-300 text-slate-950'
                     : hasReachedLimit
-                    ? 'bg-white/40 text-white/80 cursor-not-allowed border border-white/30'
-                    : 'bg-white text-orange-600 hover:bg-orange-50'
+                    ? 'bg-white/15 text-white/60 cursor-not-allowed border border-white/20'
+                    : 'bg-gradient-to-r from-emerald-500 to-emerald-600 hover:from-emerald-400 hover:to-emerald-500 text-white'
                 }`}
               >
                 <Plus className="h-4 w-4" />
                 <span>
                   {requiresTournamentPlan
-                    ? 'Upgrade to Create Tournament'
+                    ? 'Buy Pass / Upgrade'
                     : hasReachedLimit
                     ? `Limit Reached (${myTournamentCount}/${maxTournaments})`
                     : 'New Tournament'}
@@ -338,12 +342,21 @@ export default function TournamentsList() {
               </p>
               {user && user.role !== 'viewer' && (
                 <button
-                  onClick={() => !hasReachedLimit && setCreateOpen(true)}
-                  disabled={hasReachedLimit}
+                  onClick={() => {
+                    if (requiresTournamentPlan) setUpgradeOpen(true);
+                    else if (!hasReachedLimit) setCreateOpen(true);
+                  }}
+                  disabled={hasReachedLimit && !requiresTournamentPlan}
                   className="btn btn-green mt-5 text-xs flex items-center gap-1.5 shadow-sm disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   <Plus className="h-4 w-4" />
-                  <span>{hasReachedLimit ? `Max ${maxTournaments} Tournaments Reached` : 'Create Tournament'}</span>
+                  <span>
+                    {requiresTournamentPlan
+                      ? 'Buy Pass / Create Tournament'
+                      : hasReachedLimit
+                      ? `Max ${maxTournaments} Tournaments Reached`
+                      : 'Create Tournament'}
+                  </span>
                 </button>
               )}
             </div>

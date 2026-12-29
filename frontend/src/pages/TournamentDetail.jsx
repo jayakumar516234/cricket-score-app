@@ -3,7 +3,6 @@ import { useParams, Link, useNavigate } from 'react-router-dom';
 import {
   ArrowLeft,
   Medal,
-  MapPin,
   Users,
   Trophy,
   Plus,
@@ -97,7 +96,9 @@ export default function TournamentDetail() {
   const { user, isSuper, isAdmin } = useAuth();
   const { features } = useMenuConfig() ?? {};
   const [tab, setTab] = useState('fixtures'); // 'fixtures' | 'points' | 'teams' | 'scorers' | 'rules'
+  const [roundFilter, setRoundFilter] = useState('all');
   const [copied, setCopied] = useState(false);
+  const [copiedPin, setCopiedPin] = useState(null);
   const [scorerModalOpen, setScorerModalOpen] = useState(false);
 
   // Sub-modals for Organizer
@@ -631,9 +632,28 @@ export default function TournamentDetail() {
   const handleRemoveBye = async (teamId) => {
     try {
       await api.delete(`/tournaments/${id}/byes/${teamId}`);
+      setActionSuccess('Bye removed');
+      setTimeout(() => setActionSuccess(''), 2500);
       reload();
     } catch (err) {
       setActionError(err.message || 'Failed to remove Bye');
+    }
+  };
+
+  const handleRemoveScheduledMatch = async (match) => {
+    if (!match || match.status !== 'scheduled') return;
+    if (!window.confirm(`Remove scheduled match "${match.homeTeam?.name} vs ${match.awayTeam?.name}"?`)) return;
+    setActionLoading(true);
+    setActionError('');
+    try {
+      await api.delete(`/tournaments/${id}/matches/${match.id}`);
+      setActionSuccess('Scheduled match removed');
+      setTimeout(() => setActionSuccess(''), 2500);
+      reload();
+    } catch (err) {
+      setActionError(err.message || 'Failed to remove scheduled match');
+    } finally {
+      setActionLoading(false);
     }
   };
 
@@ -728,96 +748,91 @@ export default function TournamentDetail() {
     }
   };
 
-  // Group matches by Round
-  const roundOrder = TOURNAMENT_ROUND_OPTIONS;
-  const matchesByRound = matches.reduce((acc, m) => {
-    const r = m.round || 'Round 1';
-    if (!acc[r]) acc[r] = [];
-    acc[r].push(m);
-    return acc;
-  }, {});
+  // Available round filters & filtered matches
+  const roundFilters = Array.from(new Set(matches.map((m) => m.round || 'Round 1')));
+  const effectiveRoundFilter = roundFilter === 'all' || roundFilters.includes(roundFilter) ? roundFilter : 'all';
+  const filteredMatches = effectiveRoundFilter === 'all'
+    ? matches
+    : matches.filter((m) => (m.round || 'Round 1') === effectiveRoundFilter);
+  const completedCount = matches.filter((m) => m.status === 'completed').length;
+  const progressPct = matches.length > 0 ? Math.round((completedCount / matches.length) * 100) : 0;
 
   return (
-    <div className="space-y-5">
-      {/* ─── Back + Header ─── */}
+    <div className="space-y-4">
+      {/* ─── Back + Compact Breadcrumb ─── */}
       <div className="flex items-center gap-2">
         <Link to="/tournaments" className="btn btn-ghost !p-2" aria-label="Back to tournaments">
           <ArrowLeft className="h-5 w-5" />
         </Link>
         <div className="flex-1 min-w-0">
-          <h1 className="text-lg sm:text-xl font-black text-slate-900 truncate flex items-center gap-2">
-            <Medal className="h-5 w-5 text-amber-500 shrink-0" />
+          <h1 className="text-base sm:text-xl font-black text-slate-900 truncate flex items-center gap-2">
+            <Medal className="h-4.5 w-4.5 sm:h-5 sm:w-5 text-amber-500 shrink-0" />
             <span>{tournament.name}</span>
           </h1>
-          <p className="text-xs text-slate-500 truncate">
+          <p className="text-[11px] sm:text-xs text-slate-500 truncate">
             {tournament.venue ? `${tournament.venue} · ` : ''}{formatTournamentLabel(tournament.format)} · {teams.length}/{tournament.maxTeams || 16} Teams
           </p>
         </div>
       </div>
 
-      {/* ─── Hero Banner Card ─── */}
-      <section className="relative overflow-hidden rounded-2xl shadow-md">
-        {/* Gradient BG */}
-        <div className={`absolute inset-0 ${
-          tournament.status === 'live'
-            ? 'bg-gradient-to-br from-emerald-600 via-green-600 to-teal-700'
-            : tournament.status === 'completed'
-            ? 'bg-gradient-to-br from-slate-700 via-slate-600 to-slate-800'
-            : 'bg-gradient-to-br from-amber-500 via-orange-500 to-red-500'
+      {/* ─── Broadcast Stadium Hero Card ─── */}
+      <section className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-slate-950 via-navy-900 to-slate-900 shadow-lg border border-navy-800 text-white">
+        <div className={`pointer-events-none absolute -right-12 -top-12 h-48 w-48 rounded-full blur-2xl ${
+          tournament.status === 'live' ? 'bg-emerald-500/20' : tournament.status === 'completed' ? 'bg-amber-400/20' : 'bg-orange-500/20'
         }`} />
-        <div className="pointer-events-none absolute -right-10 -top-10 h-48 w-48 rounded-full bg-white/10" />
-        <div className="pointer-events-none absolute -bottom-8 -left-6 h-32 w-32 rounded-full bg-white/10" />
+        <div className="pointer-events-none absolute -bottom-10 -left-8 h-36 w-36 rounded-full bg-indigo-500/15 blur-2xl" />
 
-        <div className="relative p-4 sm:p-6 text-white space-y-3 sm:space-y-4">
+        <div className="relative p-4 sm:p-5 space-y-3.5">
           {/* Top row */}
           <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
-            <div className="flex items-center gap-2.5 sm:gap-3">
-              <div className="flex h-11 w-11 sm:h-14 sm:w-14 shrink-0 items-center justify-center rounded-xl sm:rounded-2xl bg-white/20 backdrop-blur-sm border border-white/30 shadow-md">
-                <Trophy className="h-5 w-5 sm:h-7 sm:w-7 text-white" />
+            <div className="flex items-center gap-3">
+              <div className={`flex h-12 w-12 sm:h-14 sm:w-14 shrink-0 items-center justify-center rounded-2xl shadow-md border ${
+                tournament.status === 'live'
+                  ? 'bg-gradient-to-br from-emerald-500 to-teal-600 border-emerald-300/40 text-white'
+                  : 'bg-gradient-to-br from-amber-400 to-orange-500 border-amber-300/40 text-slate-950'
+              }`}>
+                <Trophy className="h-6 w-6 sm:h-7 sm:w-7" />
               </div>
-              <div>
+              <div className="min-w-0">
                 <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
-                  <h2 className="text-base sm:text-xl font-black leading-tight">{tournament.name}</h2>
+                  <h2 className="text-base sm:text-xl font-black leading-tight text-white">{tournament.name}</h2>
                   <span
-                    className={`inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-0.5 rounded-full capitalize border ${
+                    className={`inline-flex items-center gap-1 text-[10.5px] font-black px-2.5 py-0.5 rounded-full uppercase border ${
                       tournament.status === 'live'
-                        ? 'bg-white/20 text-white border-white/40'
-                        : 'bg-white/20 text-white border-white/40'
+                        ? 'bg-emerald-500/20 text-emerald-300 border-emerald-400/40'
+                        : tournament.status === 'completed'
+                        ? 'bg-amber-400/20 text-amber-200 border-amber-400/40'
+                        : 'bg-orange-500/20 text-orange-200 border-orange-400/40'
                     }`}
                   >
                     {tournament.status === 'live' && (
-                      <span className="h-1.5 w-1.5 rounded-full bg-emerald-300 animate-ping" />
+                      <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-ping" />
                     )}
                     {tournament.status === 'live' ? 'LIVE' : tournament.status}
                   </span>
                   {tournament.visibility === 'invited' ? (
-                    <span className="inline-flex items-center gap-1 text-[10.5px] font-bold px-2 py-0.5 rounded-full bg-amber-400/20 text-amber-100 border border-amber-400/30">
+                    <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-white/10 text-amber-200 border border-white/15">
                       🔒 Invited Only
                     </span>
                   ) : (
-                    <span className="inline-flex items-center gap-1 text-[10.5px] font-bold px-2 py-0.5 rounded-full bg-emerald-400/20 text-emerald-100 border border-emerald-400/30">
+                    <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-white/10 text-sky-200 border border-white/15">
                       🌐 Public
                     </span>
                   )}
                 </div>
-                <p className="text-sm text-white/80 mt-0.5">
-                  By <strong className="text-white">{tournament.organizer?.name || 'Tournament Admin'}</strong>
+                <p className="text-xs text-slate-300 mt-0.5">
+                  Organizer: <strong className="text-white">{tournament.organizer?.name || 'Tournament Admin'}</strong>
+                  {tournament.venue ? ` · 📍 ${tournament.venue}` : ''}
                 </p>
-                {tournament.venue && (
-                  <p className="flex items-center gap-1 text-xs text-white/70 mt-1">
-                    <MapPin className="h-3 w-3" />
-                    {tournament.venue}
-                  </p>
-                )}
               </div>
             </div>
 
             {/* Action Buttons (Only visible to Tournament Organizer / Admin) */}
             {isOrganizer && (
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
                 <button
                   onClick={handleCopyCode}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-white/20 hover:bg-white/30 backdrop-blur-sm border border-white/30 px-3 py-1.5 text-xs font-mono font-bold text-white transition"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 px-3 py-1.5 text-xs font-mono font-black text-amber-300 transition"
                   title="Click to copy code"
                 >
                   <span>{tournament.code}</span>
@@ -826,7 +841,7 @@ export default function TournamentDetail() {
 
                 <button
                   onClick={handleShareWhatsApp}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-white/20 hover:bg-white/30 backdrop-blur-sm border border-white/30 px-3 py-1.5 text-xs font-bold text-white transition"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/35 px-3 py-1.5 text-xs font-bold text-emerald-200 transition"
                 >
                   <Share2 className="h-3.5 w-3.5" />
                   <span>Share</span>
@@ -834,15 +849,15 @@ export default function TournamentDetail() {
 
                 <button
                   onClick={() => setScorerModalOpen(true)}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-white text-orange-600 hover:bg-orange-50 px-3 py-1.5 text-xs font-black shadow-md transition"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-white hover:bg-slate-100 text-slate-900 px-3 py-1.5 text-xs font-black shadow-md transition"
                 >
-                  <KeyRound className="h-3.5 w-3.5" />
-                  <span>Scorer Mode</span>
+                  <KeyRound className="h-3.5 w-3.5 text-amber-600" />
+                  <span>Scorer PIN</span>
                 </button>
 
                 <button
                   onClick={openDeclareWinner}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-900 px-3 py-1.5 text-xs font-black shadow-md transition"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-amber-400 to-orange-400 hover:from-amber-300 hover:to-orange-300 text-slate-950 px-3 py-1.5 text-xs font-black shadow-md transition"
                   title="Mark tournament completed and choose Winning Team"
                 >
                   <Trophy className="h-3.5 w-3.5" />
@@ -851,17 +866,17 @@ export default function TournamentDetail() {
 
                 <button
                   onClick={openEditTournament}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-white/20 hover:bg-white/30 backdrop-blur-sm border border-white/40 px-3 py-1.5 text-xs font-black text-white shadow-sm transition"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 px-3 py-1.5 text-xs font-bold text-white transition"
                   title="Edit tournament details & settings"
                 >
                   <Pencil className="h-3.5 w-3.5" />
-                  <span>Edit Tournament</span>
+                  <span>Edit</span>
                 </button>
                 {canDeleteThis && (
                   <button
                     type="button"
                     onClick={() => setDelOpen(true)}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-red-600/80 hover:bg-red-600 border border-white/30 px-2.5 py-1.5 text-xs font-black text-white shadow-sm transition"
+                    className="inline-flex items-center gap-1 rounded-xl bg-rose-500/20 hover:bg-rose-500/35 border border-rose-400/40 px-2.5 py-1.5 text-xs font-black text-rose-200 transition"
                     title="Delete tournament"
                     aria-label="Delete tournament"
                   >
@@ -872,35 +887,50 @@ export default function TournamentDetail() {
             )}
           </div>
 
-          {/* Quick Stats */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-3 border-t border-white/20">
-            {[
-              {
-                label: 'Teams',
-                value: (tournament.teamMode || 'fixed') === 'open' ? `${teams.length} · Open` : `${teams.length} / ${tournament.maxTeams || 16}`,
-                isTeams: true,
-              },
-              { label: 'Overs', value: `${tournament.defaultOvers || 8} ov` },
-              { label: 'Byes', value: `${byes.length}` },
-              { label: 'Grounds', value: grounds.length > 1 ? `${grounds.length} Pitches` : grounds[0] || 'Ground 1' },
-            ].map(({ label, value, isTeams }) => (
-              <div key={label} className="rounded-xl bg-white/10 backdrop-blur-sm border border-white/20 p-2.5 text-center relative group">
-                <span className="text-[10px] text-white/60 font-bold uppercase block mb-0.5">{label}</span>
-                <span className="font-extrabold text-white text-sm">{value}</span>
-                {isTeams && isOrganizer && (
-                  <button
-                    onClick={() => {
-                      setCustomMaxTeams(tournament.maxTeams || 16);
-                      setEditLimitOpen(true);
-                    }}
-                    className="mt-1 block mx-auto text-[10px] bg-white/20 hover:bg-white/30 text-white font-bold px-1.5 py-0.5 rounded transition"
-                    title="Change team limit"
-                  >
-                    ✏️ Edit Limit
-                  </button>
-                )}
+          {/* Glass Metrics Strip + Progress Bar */}
+          <div className="space-y-2.5 pt-2.5 border-t border-white/10">
+            <div className="grid grid-cols-4 gap-1.5 sm:gap-2">
+              {[
+                {
+                  label: 'Teams',
+                  value: (tournament.teamMode || 'fixed') === 'open' ? `${teams.length} · Open` : `${teams.length}/${tournament.maxTeams || 16}`,
+                  isTeams: true,
+                },
+                { label: 'Overs', value: `${tournament.defaultOvers || 8} ov` },
+                { label: 'Matches', value: `${completedCount}/${matches.length}` },
+                { label: 'Grounds', value: grounds.length > 1 ? `${grounds.length}` : grounds[0] || 'G1' },
+              ].map(({ label, value, isTeams }) => (
+                <div key={label} className="rounded-xl bg-white/8 border border-white/10 p-2 text-center">
+                  <span className="text-[9.5px] text-slate-400 font-bold uppercase block">{label}</span>
+                  <span className="font-black text-white text-xs sm:text-sm truncate block">{value}</span>
+                  {isTeams && isOrganizer && (
+                    <button
+                      onClick={() => {
+                        setCustomMaxTeams(tournament.maxTeams || 16);
+                        setEditLimitOpen(true);
+                      }}
+                      className="mt-0.5 inline-block text-[9.5px] text-amber-300 hover:text-amber-200 font-bold transition"
+                      title="Change team limit"
+                    >
+                      Edit Limit
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+
+            {matches.length > 0 && (
+              <div className="flex items-center gap-2 text-[10.5px]">
+                <span className="text-slate-400 font-bold shrink-0">Progress</span>
+                <div className="flex-1 h-1.5 rounded-full bg-white/10 overflow-hidden">
+                  <div
+                    className="h-full rounded-full bg-gradient-to-r from-emerald-400 to-amber-400 transition-all duration-300"
+                    style={{ width: `${progressPct}%` }}
+                  />
+                </div>
+                <span className="font-mono font-black text-emerald-300 shrink-0">{progressPct}%</span>
               </div>
-            ))}
+            )}
           </div>
         </div>
       </section>
@@ -924,7 +954,7 @@ export default function TournamentDetail() {
             </div>
             {isOrganizer && (
               <button
-                onClick={openEditTournament}
+                onClick={openDeclareWinner}
                 className="inline-flex items-center gap-1.5 rounded-xl bg-white hover:bg-amber-100 border border-amber-300 px-3 py-1.5 text-xs font-bold text-amber-900 transition shadow-2xs"
               >
                 <Pencil className="h-3.5 w-3.5" />
@@ -939,10 +969,10 @@ export default function TournamentDetail() {
         <section className="rounded-2xl border border-amber-300 bg-amber-50/80 p-3.5 flex items-center justify-between gap-3 flex-wrap">
           <div className="flex items-center gap-2.5 text-xs text-amber-900 font-bold">
             <Trophy className="h-4 w-4 text-amber-600 shrink-0" />
-            <span>Tournament completed! Edit tournament to select the Winning Team.</span>
+            <span>Tournament completed! Select the Winning Team to award the trophy.</span>
           </div>
           <button
-            onClick={openEditTournament}
+            onClick={openDeclareWinner}
             className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 hover:bg-amber-600 px-3 py-1.5 text-xs font-black text-white shadow-xs transition"
           >
             <Trophy className="h-3.5 w-3.5" />
@@ -1191,22 +1221,68 @@ export default function TournamentDetail() {
             </div>
           )}
 
-          {/* Byes Banner (if any teams received a Bye into Round 2) */}
+          {/* Byes Banner (with optional 1-click Bye removal for organizer) */}
           {byes.length > 0 && (
-            <div className="card p-3 border-amber-200 bg-amber-50/60">
-              <span className="text-xs font-bold text-amber-900 block mb-1">
+            <div className="card p-3 border-amber-200 bg-amber-50/70">
+              <span className="text-xs font-bold text-amber-900 block mb-1.5">
                 ⭐ Teams Advancing with Byes:
               </span>
               <div className="flex flex-wrap gap-2">
                 {byes.map((b, i) => (
                   <span
-                    key={i}
-                    className="badge bg-white border border-amber-300 text-amber-800 text-xs px-2 py-1 rounded-lg font-bold shadow-2xs"
+                    key={`${b.teamId || b.teamName}-${i}`}
+                    className="inline-flex items-center gap-1.5 bg-white border border-amber-300 text-amber-900 text-xs px-2.5 py-1 rounded-lg font-bold shadow-2xs"
                   >
-                    {b.teamName} <span className="font-normal text-amber-600">({b.round} Bye)</span>
+                    <span>{b.teamName} <span className="font-normal text-amber-600">({b.round})</span></span>
+                    {isOrganizer && b.teamId && (
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveBye(b.teamId)}
+                        className="text-amber-500 hover:text-rose-600 font-black px-0.5 transition"
+                        title={`Remove Bye for ${b.teamName}`}
+                        aria-label={`Remove Bye for ${b.teamName}`}
+                      >
+                        ×
+                      </button>
+                    )}
                   </span>
                 ))}
               </div>
+            </div>
+          )}
+
+          {/* Round Filter Chips */}
+          {roundFilters.length > 1 && (
+            <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+              <button
+                type="button"
+                onClick={() => setRoundFilter('all')}
+                className={`shrink-0 rounded-full px-3 py-1 text-xs font-black border transition ${
+                  effectiveRoundFilter === 'all'
+                    ? 'bg-slate-900 text-white border-slate-900 shadow-xs'
+                    : 'bg-white text-slate-600 border-slate-200 hover:border-slate-300'
+                }`}
+              >
+                All ({matches.length})
+              </button>
+              {roundFilters.map((rf) => {
+                const cnt = matches.filter((m) => (m.round || 'Round 1') === rf).length;
+                const active = effectiveRoundFilter === rf;
+                return (
+                  <button
+                    key={rf}
+                    type="button"
+                    onClick={() => setRoundFilter(rf)}
+                    className={`shrink-0 rounded-full px-3 py-1 text-xs font-bold border transition ${
+                      active
+                        ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                        : 'bg-white text-slate-600 border-slate-200 hover:border-slate-300'
+                    }`}
+                  >
+                    {rf} ({cnt})
+                  </button>
+                );
+              })}
             </div>
           )}
 
@@ -1225,15 +1301,15 @@ export default function TournamentDetail() {
             <div className="space-y-3">
               <div className="flex items-center justify-between px-1">
                 <span className="text-xs font-black uppercase tracking-wider text-slate-500">
-                  Tournament Matches ({matches.length}) · Sequential Order
+                  {effectiveRoundFilter === 'all' ? `Tournament Matches (${filteredMatches.length})` : `${effectiveRoundFilter} (${filteredMatches.length})`}
                 </span>
                 <span className="text-[11px] text-slate-400">
-                  {matches.filter((m) => m.status === 'completed').length} completed · {matches.filter((m) => m.status === 'live').length} live
+                  {completedCount} completed · {matches.filter((m) => m.status === 'live').length} live
                 </span>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {matches.map((m, mIdx) => (
+                {filteredMatches.map((m, mIdx) => (
                   <div
                     key={m.id}
                     className={`relative overflow-hidden rounded-2xl border bg-white shadow-sm hover:shadow-md transition-all flex flex-col justify-between ${
@@ -1248,11 +1324,11 @@ export default function TournamentDetail() {
                       <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-red-500 via-amber-500 to-red-500 animate-pulse" />
                     )}
                     <div className="p-4">
-                      {/* Match Top Bar: Match Number + Round + Status */}
+                      {/* Match Top Bar: Match Number + Round + Status + Remove unstarted match */}
                       <div className="flex items-center justify-between text-[11px] mb-3 flex-wrap gap-1">
                         <div className="flex items-center gap-1.5">
                           <span className="flex h-5 items-center justify-center rounded-md bg-slate-900 text-white font-mono font-black text-[10px] px-2 shadow-2xs">
-                            Match #{mIdx + 1}
+                            Match #{matches.findIndex((x) => x.id === m.id) + 1 || mIdx + 1}
                           </span>
                           <span className="rounded-md bg-slate-100 px-2 py-0.5 font-bold text-slate-700 text-[10px]">
                             {m.round || 'Round 1'}
@@ -1271,28 +1347,55 @@ export default function TournamentDetail() {
                           ) : (
                             <span className="text-slate-500 bg-slate-100 px-2 py-0.5 rounded-full text-[10px] font-bold">{m.overs} Overs</span>
                           )}
+                          {isOrganizer && m.status === 'scheduled' && (
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveScheduledMatch(m)}
+                              className="p-1 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition"
+                              title="Remove scheduled match"
+                              aria-label="Remove scheduled match"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          )}
                         </div>
                       </div>
 
-                      {/* Teams vs block */}
+                      {/* Teams vs block with Winner Highlight */}
                       <div className="space-y-2">
                         {[
                           { team: m.homeTeam, label: 'Home' },
                           { team: m.awayTeam, label: 'Away' },
-                        ].map(({ team, label }, ti) => {
+                        ].map(({ team }, ti) => {
                           const sc = m.scores.find((s) => s.team === team.id);
                           const hasScore = sc?.runs != null;
+                          const isMatchWinner = m.status === 'completed' && m.winnerId && m.winnerId === team.id;
                           return (
-                            <div key={team.id} className="flex items-center justify-between gap-2 p-1.5 rounded-xl bg-slate-50/80 border border-slate-100">
+                            <div
+                              key={team.id}
+                              className={`flex items-center justify-between gap-2 p-2 rounded-xl border ${
+                                isMatchWinner
+                                  ? 'bg-emerald-50/70 border-emerald-200'
+                                  : 'bg-slate-50/80 border-slate-100'
+                              }`}
+                            >
                               <div className="flex items-center gap-2 min-w-0">
                                 <span className={`h-5 w-5 shrink-0 rounded-full flex items-center justify-center text-[10px] font-black ${
-                                  ti === 0 ? 'bg-pitch-100 text-pitch-700' : 'bg-amber-100 text-amber-700'
+                                  isMatchWinner
+                                    ? 'bg-emerald-600 text-white'
+                                    : ti === 0
+                                    ? 'bg-pitch-100 text-pitch-700'
+                                    : 'bg-amber-100 text-amber-700'
                                 }`}>
-                                  {ti === 0 ? 'H' : 'A'}
+                                  {isMatchWinner ? '🏆' : (team.name || '?')[0].toUpperCase()}
                                 </span>
-                                <span className="font-bold text-slate-900 text-xs sm:text-sm truncate">{team.name}</span>
+                                <span className={`text-xs sm:text-sm truncate ${isMatchWinner ? 'font-black text-slate-950' : 'font-bold text-slate-800'}`}>
+                                  {team.name}
+                                </span>
                               </div>
-                              <span className={`font-mono font-black text-sm shrink-0 ${hasScore ? 'text-slate-900' : 'text-slate-300'}`}>
+                              <span className={`font-mono font-black text-sm shrink-0 ${
+                                isMatchWinner ? 'text-emerald-800' : hasScore ? 'text-slate-900' : 'text-slate-300'
+                              }`}>
                                 {hasScore ? `${sc.runs}/${sc.wickets} (${sc.overs} ov)` : '–'}
                               </span>
                             </div>
@@ -1610,7 +1713,17 @@ export default function TournamentDetail() {
 
                           {teamBye && (
                             <span className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-700 bg-amber-100 border border-amber-200 px-2 py-0.5 rounded-full" title={teamBye.reason}>
-                              ⭐ Bye ({teamBye.round})
+                              <span>⭐ Bye ({teamBye.round})</span>
+                              {isOrganizer && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleRemoveBye(t.id)}
+                                  className="hover:text-rose-700 font-black ml-0.5"
+                                  title="Remove Bye"
+                                >
+                                  ×
+                                </button>
+                              )}
                             </span>
                           )}
                         </div>
@@ -1790,11 +1903,25 @@ export default function TournamentDetail() {
                     <Trash2 className="h-3.5 w-3.5" />
                   </button>
                 </div>
-                <div className="flex items-center justify-between bg-white rounded-xl p-3 border-2 border-amber-200 shadow-inner">
+                <div className="flex items-center justify-between bg-white rounded-xl p-3 border-2 border-amber-200 shadow-inner gap-2">
                   <span className="text-xs text-slate-500 font-bold uppercase tracking-wide">Scorer PIN</span>
-                  <span className="font-mono text-xl font-black text-amber-700 tracking-[0.3em]">
-                    {s.pin}
-                  </span>
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono text-xl font-black text-amber-700 tracking-[0.25em]">
+                      {s.pin}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.clipboard?.writeText(`${tournament.code} / PIN: ${s.pin}`);
+                        setCopiedPin(s.pin);
+                        setTimeout(() => setCopiedPin(null), 2000);
+                      }}
+                      className="rounded-lg border border-amber-200 bg-amber-50 hover:bg-amber-100 px-2 py-1 text-[10px] font-black text-amber-800 transition"
+                      title="Copy Tournament Code & PIN"
+                    >
+                      {copiedPin === s.pin ? 'Copied' : 'Copy'}
+                    </button>
+                  </div>
                 </div>
               </div>
             ))}

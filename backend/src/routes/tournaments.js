@@ -1281,6 +1281,37 @@ router.post('/:id/matches', requireAuth, wrap(async (req, res) => {
 }));
 
 // ========================
+// 10.1 Remove Unstarted Scheduled Match Inside Tournament
+// ========================
+router.delete('/:id/matches/:matchId', requireAuth, wrap(async (req, res) => {
+  assertValidOid(req.params.id, 'Tournament not found');
+  assertValidOid(req.params.matchId, 'Match not found');
+  const tournament = await Tournament.findById(req.params.id);
+  if (!tournament) throw new HttpError(404, 'Tournament not found');
+  if (!canManageTournament(req.user, tournament)) {
+    throw new HttpError(403, 'Only organizer can remove scheduled tournament matches');
+  }
+
+  const match = await Match.findOne({ _id: req.params.matchId, tournament: tournament._id });
+  if (!match) throw new HttpError(404, 'Tournament match not found');
+  if (match.status !== 'scheduled') {
+    throw new HttpError(400, 'Only unstarted scheduled matches can be removed here');
+  }
+  const hasDeliveries = await Delivery.exists({ match: match._id });
+  if (hasDeliveries) {
+    throw new HttpError(400, 'Cannot remove a match that already has balls recorded');
+  }
+
+  await Promise.all([
+    Innings.deleteMany({ match: match._id }),
+    Scorecard.deleteMany({ match: match._id }),
+    match.deleteOne(),
+  ]);
+
+  res.json({ ok: true, message: 'Scheduled match removed from tournament' });
+}));
+
+// ========================
 // 11. Add / Remove Scorer PIN
 // ========================
 router.post('/:id/scorers', requireAuth, wrap(async (req, res) => {
