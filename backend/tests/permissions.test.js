@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { canManageMatch, buildMatchListScope } from '../src/utils/permissions.js';
 import { resolveUserSubscription, evaluateMatchQuota, evaluateTournamentQuota, computePlanExpiry } from '../src/middleware/auth.js';
+import { config as appConfig } from '../src/config.js';
+import { isRazorpayReady, getRazorpayKeyMode, verifyCheckoutSignature, verifyWebhookSignature } from '../src/utils/razorpay.js';
 import { DEFAULT_FEATURE_FLAGS, DEFAULT_SUBSCRIPTION_PLANS, DEFAULT_MATCH_CREDIT_PACKS, DEFAULT_TOURNAMENT_CREDIT_PACKS, normalizeBallSyncInterval, normalizeSubscriptionPlans, normalizeMatchCreditPacks, normalizeTournamentCreditPacks } from '../src/models/AppConfig.js';
 
 const u1 = { _id: 'user1', role: 'user' };
@@ -472,5 +474,38 @@ test('database backup sanitizer strips auth secrets and prunes expired archives'
     assert.equal(fs.existsSync(unrelatedFile), true);
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('razorpay crypto helpers validate checkout & webhook HMAC signatures and key mode', async () => {
+  const crypto = (await import('crypto')).default;
+  const prevId = appConfig.razorpayKeyId;
+  const prevSecret = appConfig.razorpayKeySecret;
+  const prevWh = appConfig.razorpayWebhookSecret;
+
+  try {
+    appConfig.razorpayKeyId = 'rzp_test_unit_key';
+    appConfig.razorpayKeySecret = 'unit_secret_123';
+    appConfig.razorpayWebhookSecret = 'wh_secret_123';
+
+    assert.equal(isRazorpayReady(), true);
+    assert.equal(getRazorpayKeyMode(), 'test');
+
+    appConfig.razorpayKeyId = 'rzp_live_unit_key';
+    assert.equal(getRazorpayKeyMode(), 'live');
+
+    const sig = crypto.createHmac('sha256', 'unit_secret_123').update('order_1|pay_1').digest('hex');
+    assert.equal(verifyCheckoutSignature({ orderId: 'order_1', paymentId: 'pay_1', signature: sig }), true);
+    assert.equal(verifyCheckoutSignature({ orderId: 'order_1', paymentId: 'pay_2', signature: sig }), false);
+    assert.equal(verifyCheckoutSignature({ orderId: 'order_1', paymentId: 'pay_1', signature: 'bad' }), false);
+
+    const raw = Buffer.from('{"event":"payment.captured"}');
+    const whSig = crypto.createHmac('sha256', 'wh_secret_123').update(raw).digest('hex');
+    assert.equal(verifyWebhookSignature({ rawBody: raw, signature: whSig }), true);
+    assert.equal(verifyWebhookSignature({ rawBody: raw, signature: '0'.repeat(64) }), false);
+  } finally {
+    appConfig.razorpayKeyId = prevId;
+    appConfig.razorpayKeySecret = prevSecret;
+    appConfig.razorpayWebhookSecret = prevWh;
   }
 });

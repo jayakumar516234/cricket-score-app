@@ -502,7 +502,7 @@ export default function SuperAdminSubscriptions() {
       <div className="card p-4 bg-gradient-to-br from-slate-900 to-navy-950 text-white border border-navy-800 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 flex-wrap">
               <Sparkles className="h-4 w-4 text-amber-400" />
               <span className="text-sm font-black">Master Subscription Switch</span>
               <span className={`rounded-full px-2 py-0.5 text-[10px] font-black uppercase ${
@@ -510,10 +510,25 @@ export default function SuperAdminSubscriptions() {
               }`}>
                 {features?.subscriptionEnabled ? 'ON · Paid Plans Active' : 'OFF · Everything Free'}
               </span>
+              {features && (
+                <span className={`rounded-full px-2 py-0.5 text-[10px] font-black uppercase ${
+                  features.razorpayConfigured
+                    ? features.razorpayKeyMode === 'live'
+                      ? 'bg-emerald-400/20 text-emerald-200 border border-emerald-300/40'
+                      : 'bg-sky-400/20 text-sky-200 border border-sky-300/40'
+                    : 'bg-rose-400/20 text-rose-200 border border-rose-300/40'
+                }`}>
+                  {features.razorpayConfigured
+                    ? features.razorpayKeyMode === 'live'
+                      ? 'Razorpay LIVE Keys Ready'
+                      : 'Razorpay TEST Keys Ready'
+                    : 'Razorpay Keys Not Set (.env)'}
+                </span>
+              )}
             </div>
             <p className="text-[11px] text-slate-300 mt-1">
               {features?.subscriptionEnabled
-                ? `Active (${features.subscriptionMode === 'admin_only' ? 'Super Admin Assign Only' : 'In-App Test Mode'}). Free tournaments allowed before ₹${plans.find((p) => p.key === 'tournament_pro')?.price ?? 50} Pro: ${features.subscriptionFreeTournamentLimit ?? 1}.`
+                ? `Active (${features.subscriptionMode === 'razorpay' ? 'Razorpay UPI/Card Gateway' : features.subscriptionMode === 'admin_only' ? 'Super Admin Assign Only' : 'In-App Test Mode'}). Free tournaments allowed before ₹${plans.find((p) => p.key === 'tournament_pro')?.price ?? 50} Pro: ${features.subscriptionFreeTournamentLimit ?? 1}.`
                 : 'When OFF, all users get unlimited matches, tournaments, and normal free access.'}
             </p>
           </div>
@@ -863,6 +878,12 @@ export default function SuperAdminSubscriptions() {
                       onChange={setModeDraft}
                       options={[
                         { value: 'test', label: 'In-App Test Checkout (1-Click)' },
+                        {
+                          value: 'razorpay',
+                          label: features?.razorpayConfigured
+                            ? `Razorpay Gateway (UPI / Cards · ${features.razorpayKeyMode === 'live' ? 'LIVE' : 'TEST'})`
+                            : 'Razorpay Gateway (Add Keys in .env first)',
+                        },
                         { value: 'admin_only', label: 'Super Admin Assign Only' },
                       ]}
                     />
@@ -1772,6 +1793,14 @@ export default function SuperAdminSubscriptions() {
                 <div className="text-[10px] font-bold uppercase text-slate-400">Reference ID</div>
                 <div className="font-mono font-bold text-slate-800">{detailSub.paymentRef}</div>
               </div>
+              {detailSub.razorpayOrderId && (
+                <div className="col-span-2">
+                  <div className="text-[10px] font-bold uppercase text-slate-400">Razorpay Order / Payment ID</div>
+                  <div className="font-mono text-[11px] font-bold text-slate-700 break-all">
+                    {detailSub.razorpayOrderId}{detailSub.razorpayPaymentId ? ` · ${detailSub.razorpayPaymentId}` : ''}
+                  </div>
+                </div>
+              )}
               <div>
                 <div className="text-[10px] font-bold uppercase text-slate-400">User Account</div>
                 <div className="font-bold text-slate-800">{detailSub.userName} (@{detailSub.username})</div>

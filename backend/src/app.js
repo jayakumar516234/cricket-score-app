@@ -18,7 +18,14 @@ export function createApp() {
   const app = express();
   app.use(helmet());
   app.use(cors({ origin: true, credentials: false }));
-  app.use(express.json({ limit: '6mb' })); // team save sends 11 small player photos
+  app.use(express.json({
+    limit: '6mb', // team save sends 11 small player photos
+    verify: (req, _res, buf) => {
+      if (req.originalUrl && req.originalUrl.startsWith('/api/subscriptions/razorpay/webhook')) {
+        req.rawBody = buf;
+      }
+    },
+  }));
 
   // Global rate limiter to protect against scraping, flooding and DoS
   const globalLimiter = rateLimit({

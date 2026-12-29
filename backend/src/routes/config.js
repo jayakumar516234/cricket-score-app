@@ -4,6 +4,15 @@ import { wrap } from '../utils/http.js';
 import { AppConfig, DEFAULT_MENU_VISIBILITY, ALL_MENU_KEYS, getFeatureFlags, normalizeSubscriptionPlans, normalizeMatchCreditPacks, normalizeTournamentCreditPacks, normalizeBallSyncInterval, normalizeTournamentFormatsConfig } from '../models/AppConfig.js';
 import { audit } from '../utils/audit.js';
 import { buildDatabaseSnapshot } from '../utils/backup.js';
+import { isRazorpayReady, getRazorpayKeyMode } from '../utils/razorpay.js';
+
+function withGatewayMeta(features) {
+  return {
+    ...features,
+    razorpayConfigured: isRazorpayReady(),
+    razorpayKeyMode: getRazorpayKeyMode(),
+  };
+}
 
 const router = Router();
 
@@ -74,7 +83,7 @@ router.get('/menu-visibility/public', requireAuth, wrap(async (req, res) => {
 // GET /api/config/features — get feature flags (Super Admin)
 router.get('/features', requireAuth, requireRole('superadmin'), wrap(async (req, res) => {
   const features = await getFeatureFlags();
-  res.json({ features });
+  res.json({ features: withGatewayMeta(features) });
 }));
 
 // PUT /api/config/features — update feature flags (Super Admin only)
@@ -196,7 +205,7 @@ router.put('/features', requireAuth, requireRole('superadmin'), wrap(async (req,
     defaultPlayingXiMode: nextDefaultMode,
     subscriptionEnabled: typeof subscriptionEnabled === 'boolean' ? subscriptionEnabled : (current.subscriptionEnabled ?? false),
     subscriptionFreeTournamentLimit: nextFreeLimit,
-    subscriptionMode: subscriptionMode === 'admin_only' || subscriptionMode === 'test'
+    subscriptionMode: subscriptionMode === 'admin_only' || subscriptionMode === 'razorpay' || subscriptionMode === 'test'
       ? subscriptionMode
       : (current.subscriptionMode || 'test'),
     monthlyFreeMatchesEnabled: typeof monthlyFreeMatchesEnabled === 'boolean' ? monthlyFreeMatchesEnabled : (current.monthlyFreeMatchesEnabled ?? true),
@@ -236,7 +245,7 @@ router.put('/features', requireAuth, requireRole('superadmin'), wrap(async (req,
     { upsert: true, new: true }
   );
   await audit(req.user, 'config.features.update', 'AppConfig', null, { features: updated });
-  res.json({ ok: true, features: updated });
+  res.json({ ok: true, features: withGatewayMeta(updated) });
 }));
 
 // GET /api/config/backup — download full JSON database snapshot (Super Admin only; auth secrets stripped)
@@ -252,7 +261,7 @@ router.get('/backup', requireAuth, requireRole('superadmin'), wrap(async (req, r
 // GET /api/config/features/public — any user or spectator (no login required)
 router.get('/features/public', wrap(async (req, res) => {
   const features = await getFeatureFlags();
-  res.json({ features });
+  res.json({ features: withGatewayMeta(features) });
 }));
 
 export default router;

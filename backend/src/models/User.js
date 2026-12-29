@@ -33,7 +33,7 @@ const userSchema = new mongoose.Schema(
       expiresAt: { type: Date, default: null },
       lastSubscriptionId: { type: mongoose.Schema.Types.ObjectId, ref: 'Subscription', default: null },
       lastPaymentRef: { type: String, default: '' },
-      source: { type: String, enum: ['test', 'admin', 'manual', 'free'], default: 'free' },
+      source: { type: String, enum: ['test', 'razorpay', 'admin', 'manual', 'free'], default: 'free' },
     },
     matchCredits: { type: Number, default: 0, min: 0 }, // Purchased/welcome match credits (₹5/match or packs); never expire monthly
     tournamentCredits: { type: Number, default: 0, min: 0 }, // Purchased tournament credits (₹50/1 or ₹500/12); never expire monthly

@@ -17,4 +17,7 @@ export const config = {
   jwtExpires: process.env.JWT_EXPIRES || '7d',
   maxTeamsPerUser: Number(process.env.MAX_TEAMS_PER_USER) || 1,
   clientOrigin: process.env.CLIENT_ORIGIN || 'http://localhost:5173',
+  razorpayKeyId: (process.env.RAZORPAY_KEY_ID || '').trim(),
+  razorpayKeySecret: (process.env.RAZORPAY_KEY_SECRET || '').trim(),
+  razorpayWebhookSecret: (process.env.RAZORPAY_WEBHOOK_SECRET || '').trim(),
 };

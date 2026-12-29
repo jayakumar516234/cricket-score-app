@@ -3,11 +3,20 @@ import crypto from 'crypto';
 import mongoose from 'mongoose';
 import { z } from 'zod';
 import { Subscription } from '../models/Subscription.js';
+import { PaymentOrder } from '../models/PaymentOrder.js';
 import { User } from '../models/User.js';
 import { Team } from '../models/Team.js';
 import { Match } from '../models/Match.js';
 import { Tournament } from '../models/Tournament.js';
 import { getFeatureFlags } from '../models/AppConfig.js';
+import { config } from '../config.js';
+import {
+  isRazorpayReady,
+  getRazorpayKeyMode,
+  createRazorpayOrder,
+  verifyCheckoutSignature,
+  verifyWebhookSignature,
+} from '../utils/razorpay.js';
 import { requireAuth, requireRole, publicUser, resolveUserSubscription, evaluateMatchQuota, evaluateTournamentQuota, computePlanExpiry } from '../middleware/auth.js';
 import { HttpError, wrap, parse, sid, escapeRegex, pageParams } from '../utils/http.js';
 import { audit } from '../utils/audit.js';
@@ -22,6 +31,17 @@ const subscribeSchema = z.object({
 const buyCreditsSchema = z.object({
   packKey: z.string().trim().min(1).max(60),
   notes: z.string().trim().max(200).optional().default(''),
+});
+
+const createOrderSchema = z.object({
+  purchaseKind: z.enum(['plan', 'credits', 'tournament_credits']),
+  itemKey: z.string().trim().min(1).max(60),
+});
+
+const verifyPaymentSchema = z.object({
+  razorpay_order_id: z.string().trim().min(5).max(80),
+  razorpay_payment_id: z.string().trim().min(5).max(80),
+  razorpay_signature: z.string().trim().min(16).max(200),
 });
 
 const adminCreditsSchema = z.object({
@@ -72,6 +92,8 @@ function formatSubDoc(doc) {
     status: effectiveExpired ? 'expired' : doc.status,
     source: doc.source || 'test',
     paymentRef: doc.paymentRef,
+    razorpayOrderId: doc.razorpayOrderId || '',
+    razorpayPaymentId: doc.razorpayPaymentId || '',
     periodDays: doc.periodDays || 30,
     subscribedAt: doc.subscribedAt || doc.createdAt,
     expiresAt: doc.expiresAt,
@@ -82,9 +104,21 @@ function formatSubDoc(doc) {
   };
 }
 
-async function applyPlanToUser({ targetUser, teamDoc, plan, amount, periodDays, source, notes, actorUser }) {
+async function applyPlanToUser({
+  targetUser,
+  teamDoc,
+  plan,
+  amount,
+  periodDays,
+  source,
+  notes,
+  actorUser,
+  paymentRef: explicitPaymentRef = '',
+  razorpayOrderId = '',
+  razorpayPaymentId = '',
+}) {
   const now = new Date();
-  const paymentRef = `SUB-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
+  const paymentRef = explicitPaymentRef || `SUB-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
 
   if (plan.key === 'free') {
     await Subscription.updateMany(
@@ -135,6 +169,8 @@ async function applyPlanToUser({ targetUser, teamDoc, plan, amount, periodDays, 
     status: 'active',
     source,
     paymentRef,
+    razorpayOrderId,
+    razorpayPaymentId,
     periodDays: days,
     subscribedAt: now,
     expiresAt,
@@ -160,6 +196,196 @@ async function applyPlanToUser({ targetUser, teamDoc, plan, amount, periodDays, 
   return subDoc;
 }
 
+function resolvePurchasableItem({ purchaseKind, itemKey, features }) {
+  if (purchaseKind === 'plan') {
+    if (itemKey !== 'free' && features.monthlyPlansEnabled === false) {
+      throw new HttpError(400, 'Monthly subscription plans are currently turned OFF by Super Admin');
+    }
+    const plan = (features.subscriptionPlans || []).find((p) => p.key === itemKey);
+    if (!plan || !plan.enabled) {
+      throw new HttpError(400, 'Selected subscription plan is not currently available');
+    }
+    return {
+      itemKey: plan.key,
+      itemName: plan.name,
+      amount: Number(plan.price || 0),
+      creditsCount: 0,
+      periodDays: plan.periodDays || 30,
+      plan,
+    };
+  }
+
+  if (purchaseKind === 'credits') {
+    if (features.matchCreditsEnabled === false) {
+      throw new HttpError(400, 'Pay-per-match packs are currently turned OFF by Super Admin');
+    }
+    const pack = (features.subscriptionMatchPacks || []).find((p) => p.key === itemKey);
+    if (!pack || !pack.enabled) {
+      throw new HttpError(400, 'Selected match pack is not currently available');
+    }
+    return {
+      itemKey: pack.key,
+      itemName: pack.name,
+      amount: Number(pack.price || 0),
+      creditsCount: Number(pack.matches || 0),
+      periodDays: 0,
+      pack,
+    };
+  }
+
+  if (purchaseKind === 'tournament_credits') {
+    if (features.tournamentPacksEnabled === false) {
+      throw new HttpError(400, 'Tournament packs are currently turned OFF by Super Admin');
+    }
+    const pack = (features.subscriptionTournamentPacks || []).find((p) => p.key === itemKey);
+    if (!pack || !pack.enabled) {
+      throw new HttpError(400, 'Selected tournament pack is not currently available');
+    }
+    return {
+      itemKey: pack.key,
+      itemName: pack.name,
+      amount: Number(pack.price || 0),
+      creditsCount: Number(pack.tournaments || 0),
+      periodDays: 0,
+      pack,
+    };
+  }
+
+  throw new HttpError(400, 'Unsupported purchase type');
+}
+
+async function fulfillPaidOrder(claimedOrder, { paymentId, actorUser }) {
+  const [targetUser, features] = await Promise.all([
+    User.findById(claimedOrder.user),
+    getFeatureFlags(),
+  ]);
+  if (!targetUser) {
+    throw new HttpError(404, 'User account for this payment order no longer exists');
+  }
+
+  const teamDoc = claimedOrder.team
+    ? await Team.findById(claimedOrder.team).select('_id name code').lean()
+    : await Team.findOne({ createdBy: targetUser._id, isGuest: { $ne: true }, isOpponent: { $ne: true } })
+        .select('_id name code')
+        .lean();
+
+  let subDoc = null;
+  let updatedUser = targetUser;
+  let message = `${claimedOrder.itemName} activated!`;
+
+  if (claimedOrder.purchaseKind === 'plan') {
+    const plan = (features.subscriptionPlans || []).find((p) => p.key === claimedOrder.itemKey) || {
+      key: claimedOrder.itemKey,
+      name: claimedOrder.itemName,
+      price: claimedOrder.amount,
+      periodDays: claimedOrder.periodDays || 30,
+      adFree: claimedOrder.itemKey !== 'free',
+      allowTournaments: true,
+    };
+    subDoc = await applyPlanToUser({
+      targetUser,
+      teamDoc,
+      plan,
+      amount: claimedOrder.amount,
+      periodDays: claimedOrder.periodDays || plan.periodDays || 30,
+      source: 'razorpay',
+      notes: `Paid online via Razorpay (${paymentId})`,
+      actorUser: actorUser || targetUser,
+      paymentRef: paymentId,
+      razorpayOrderId: claimedOrder.orderId,
+      razorpayPaymentId: paymentId,
+    });
+    updatedUser = targetUser;
+    message = `${plan.name} activated successfully!`;
+    await audit(actorUser || targetUser, 'subscription.razorpay.plan', 'Subscription', subDoc?._id || targetUser._id, {
+      orderId: claimedOrder.orderId,
+      paymentId,
+      planKey: claimedOrder.itemKey,
+      amount: claimedOrder.amount,
+    });
+  } else if (claimedOrder.purchaseKind === 'credits') {
+    const matchesToAdd = Math.max(1, Number(claimedOrder.creditsCount || 1));
+    [updatedUser, subDoc] = await Promise.all([
+      User.findByIdAndUpdate(targetUser._id, { $inc: { matchCredits: matchesToAdd } }, { new: true }),
+      Subscription.create({
+        user: targetUser._id,
+        team: teamDoc?._id || null,
+        teamName: teamDoc?.name || '',
+        teamCode: teamDoc?.code || '',
+        userName: targetUser.name || '',
+        username: targetUser.username || '',
+        planKey: claimedOrder.itemKey,
+        planName: claimedOrder.itemName,
+        purchaseType: 'credits',
+        creditsAdded: matchesToAdd,
+        amount: claimedOrder.amount,
+        currency: claimedOrder.currency || 'INR',
+        status: 'active',
+        source: 'razorpay',
+        paymentRef: paymentId,
+        razorpayOrderId: claimedOrder.orderId,
+        razorpayPaymentId: paymentId,
+        periodDays: 0,
+        subscribedAt: new Date(),
+        expiresAt: null,
+        notes: `Paid via Razorpay (${paymentId}) · +${matchesToAdd} match credits`,
+        createdBy: actorUser?._id || targetUser._id,
+      }),
+    ]);
+    message = `${matchesToAdd} match credit${matchesToAdd > 1 ? 's' : ''} added! Balance: ${updatedUser?.matchCredits ?? matchesToAdd} matches.`;
+    await audit(actorUser || targetUser, 'subscription.razorpay.credits', 'Subscription', subDoc._id, {
+      orderId: claimedOrder.orderId,
+      paymentId,
+      packKey: claimedOrder.itemKey,
+      matches: matchesToAdd,
+      amount: claimedOrder.amount,
+    });
+  } else if (claimedOrder.purchaseKind === 'tournament_credits') {
+    const trnToAdd = Math.max(1, Number(claimedOrder.creditsCount || 1));
+    [updatedUser, subDoc] = await Promise.all([
+      User.findByIdAndUpdate(targetUser._id, { $inc: { tournamentCredits: trnToAdd } }, { new: true }),
+      Subscription.create({
+        user: targetUser._id,
+        team: teamDoc?._id || null,
+        teamName: teamDoc?.name || '',
+        teamCode: teamDoc?.code || '',
+        userName: targetUser.name || '',
+        username: targetUser.username || '',
+        planKey: claimedOrder.itemKey,
+        planName: claimedOrder.itemName,
+        purchaseType: 'tournament_credits',
+        creditsAdded: trnToAdd,
+        amount: claimedOrder.amount,
+        currency: claimedOrder.currency || 'INR',
+        status: 'active',
+        source: 'razorpay',
+        paymentRef: paymentId,
+        razorpayOrderId: claimedOrder.orderId,
+        razorpayPaymentId: paymentId,
+        periodDays: 0,
+        subscribedAt: new Date(),
+        expiresAt: null,
+        notes: `Paid via Razorpay (${paymentId}) · +${trnToAdd} tournament credits`,
+        createdBy: actorUser?._id || targetUser._id,
+      }),
+    ]);
+    message = `${trnToAdd} tournament credit${trnToAdd > 1 ? 's' : ''} added! Balance: ${updatedUser?.tournamentCredits ?? trnToAdd}.`;
+    await audit(actorUser || targetUser, 'subscription.razorpay.tournament_credits', 'Subscription', subDoc._id, {
+      orderId: claimedOrder.orderId,
+      paymentId,
+      packKey: claimedOrder.itemKey,
+      tournaments: trnToAdd,
+      amount: claimedOrder.amount,
+    });
+  }
+
+  if (subDoc?._id) {
+    await PaymentOrder.updateOne({ _id: claimedOrder._id }, { $set: { subscriptionId: subDoc._id } });
+  }
+
+  return { message, subDoc, updatedUser, features };
+}
+
 export async function getMonthlyUsage(userId) {
   const now = new Date();
   const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
@@ -183,6 +409,9 @@ router.get('/plans', requireAuth, wrap(async (req, res) => {
   res.json({
     enabled: Boolean(features.subscriptionEnabled),
     mode: features.subscriptionMode || 'test',
+    razorpayConfigured: isRazorpayReady(),
+    razorpayKeyMode: getRazorpayKeyMode(),
+    razorpayKeyId: isRazorpayReady() ? config.razorpayKeyId : '',
     monthlyFreeMatchesEnabled: features.monthlyFreeMatchesEnabled !== false,
     monthlyPlansEnabled: features.monthlyPlansEnabled !== false,
     matchCreditsEnabled: features.matchCreditsEnabled !== false,
@@ -219,6 +448,9 @@ router.get('/me', requireAuth, wrap(async (req, res) => {
   res.json({
     enabled: Boolean(features.subscriptionEnabled),
     mode: features.subscriptionMode || 'test',
+    razorpayConfigured: isRazorpayReady(),
+    razorpayKeyMode: getRazorpayKeyMode(),
+    razorpayKeyId: isRazorpayReady() ? config.razorpayKeyId : '',
     monthlyFreeMatchesEnabled: features.monthlyFreeMatchesEnabled !== false,
     monthlyPlansEnabled: features.monthlyPlansEnabled !== false,
     matchCreditsEnabled: features.matchCreditsEnabled !== false,
@@ -334,6 +566,9 @@ router.post('/subscribe', requireAuth, wrap(async (req, res) => {
   if (!plan || !plan.enabled) {
     throw new HttpError(400, 'Selected subscription plan is not currently available');
   }
+  if (features.subscriptionMode === 'razorpay' && Number(plan.price) > 0 && req.user.role !== 'superadmin') {
+    throw new HttpError(400, 'Please complete payment via Razorpay Checkout to activate this plan');
+  }
 
   const primaryTeam = await Team.findOne({
     createdBy: req.user._id,
@@ -384,6 +619,9 @@ router.post('/buy-credits', requireAuth, wrap(async (req, res) => {
   const pack = (features.subscriptionMatchPacks || []).find((p) => p.key === packKey);
   if (!pack || !pack.enabled) {
     throw new HttpError(400, 'Selected match pack is not currently available');
+  }
+  if (features.subscriptionMode === 'razorpay' && Number(pack.price) > 0 && req.user.role !== 'superadmin') {
+    throw new HttpError(400, 'Please complete payment via Razorpay Checkout to buy match credits');
   }
 
   const primaryTeam = await Team.findOne({
@@ -461,6 +699,9 @@ router.post('/buy-tournament-credits', requireAuth, wrap(async (req, res) => {
   if (!pack || !pack.enabled) {
     throw new HttpError(400, 'Selected tournament pack is not currently available');
   }
+  if (features.subscriptionMode === 'razorpay' && Number(pack.price) > 0 && req.user.role !== 'superadmin') {
+    throw new HttpError(400, 'Please complete payment via Razorpay Checkout to buy tournament packs');
+  }
 
   const primaryTeam = await Team.findOne({
     createdBy: req.user._id,
@@ -514,6 +755,190 @@ router.post('/buy-tournament-credits', requireAuth, wrap(async (req, res) => {
     subscription: formatSubDoc(subDoc),
     user: publicUser(updatedUser || req.user, features),
   });
+}));
+
+// ======================================================
+// RAZORPAY ONLINE CHECKOUT & WEBHOOK VERIFICATION
+// ======================================================
+
+// POST /api/subscriptions/razorpay/create-order — creates a Razorpay Order for plan/match/tournament pack
+router.post('/razorpay/create-order', requireAuth, wrap(async (req, res) => {
+  if (req.user.role === 'viewer' || req.user.role === 'scorer') {
+    throw new HttpError(403, 'Viewer or scorer accounts cannot make purchases');
+  }
+  if (!isRazorpayReady()) {
+    throw new HttpError(503, 'Online payment gateway is not configured yet. Please contact support.');
+  }
+
+  const features = await getFeatureFlags();
+  if (!features.subscriptionEnabled) {
+    throw new HttpError(400, 'Subscription mode is currently OFF — all features are free');
+  }
+  if (features.subscriptionMode === 'admin_only' && req.user.role !== 'superadmin') {
+    throw new HttpError(403, 'Online checkout is disabled — please contact support to activate');
+  }
+
+  const { purchaseKind, itemKey } = parse(createOrderSchema, req.body);
+  const item = resolvePurchasableItem({ purchaseKind, itemKey, features });
+  if (!item.amount || item.amount <= 0) {
+    throw new HttpError(400, 'Free items do not require payment — activate directly');
+  }
+
+  const amountPaise = Math.round(item.amount * 100);
+  if (amountPaise < 100) {
+    throw new HttpError(400, 'Minimum online payment amount is ₹1');
+  }
+
+  const primaryTeam = await Team.findOne({
+    createdBy: req.user._id,
+    isGuest: { $ne: true },
+    isOpponent: { $ne: true },
+  }).select('_id name code').lean();
+
+  const receipt = `CRK-${Date.now().toString(36).toUpperCase()}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`;
+  const order = await createRazorpayOrder({
+    amountPaise,
+    currency: 'INR',
+    receipt,
+    notes: {
+      userId: sid(req.user._id),
+      username: req.user.username || '',
+      teamName: primaryTeam?.name || '',
+      purchaseKind,
+      itemKey: item.itemKey,
+      itemName: item.itemName,
+    },
+  });
+
+  await PaymentOrder.create({
+    orderId: order.id,
+    receipt,
+    user: req.user._id,
+    team: primaryTeam?._id || null,
+    purchaseKind,
+    itemKey: item.itemKey,
+    itemName: item.itemName,
+    amount: item.amount,
+    amountPaise,
+    currency: order.currency || 'INR',
+    creditsCount: item.creditsCount,
+    periodDays: item.periodDays,
+    status: 'created',
+  });
+
+  res.status(201).json({
+    ok: true,
+    keyId: config.razorpayKeyId,
+    keyMode: getRazorpayKeyMode(),
+    orderId: order.id,
+    amountPaise,
+    amount: item.amount,
+    currency: order.currency || 'INR',
+    purchaseKind,
+    itemKey: item.itemKey,
+    itemName: item.itemName,
+    prefill: {
+      name: primaryTeam?.name || req.user.name || '',
+      contact: req.user.phone || '',
+    },
+  });
+}));
+
+// POST /api/subscriptions/razorpay/verify — verifies Razorpay checkout signature and activates order
+router.post('/razorpay/verify', requireAuth, wrap(async (req, res) => {
+  if (!isRazorpayReady()) {
+    throw new HttpError(503, 'Razorpay payment gateway is not configured');
+  }
+  const { razorpay_order_id, razorpay_payment_id, razorpay_signature } = parse(verifyPaymentSchema, req.body);
+
+  if (!verifyCheckoutSignature({
+    orderId: razorpay_order_id,
+    paymentId: razorpay_payment_id,
+    signature: razorpay_signature,
+  })) {
+    throw new HttpError(400, 'Payment verification failed (invalid signature)');
+  }
+
+  const existingOrder = await PaymentOrder.findOne({ orderId: razorpay_order_id, user: req.user._id });
+  if (!existingOrder) {
+    throw new HttpError(404, 'Payment order not found for your account');
+  }
+
+  const claimedOrder = await PaymentOrder.findOneAndUpdate(
+    { _id: existingOrder._id, status: { $ne: 'paid' } },
+    { $set: { status: 'paid', paymentId: razorpay_payment_id, paidVia: 'checkout', paidAt: new Date() } },
+    { new: true }
+  );
+
+  if (!claimedOrder) {
+    const [freshUser, features, existingSub] = await Promise.all([
+      User.findById(req.user._id),
+      getFeatureFlags(),
+      existingOrder.subscriptionId ? Subscription.findById(existingOrder.subscriptionId).lean() : null,
+    ]);
+    return res.json({
+      ok: true,
+      alreadyProcessed: true,
+      message: `${existingOrder.itemName} is already activated!`,
+      subscription: existingSub ? formatSubDoc(existingSub) : null,
+      user: publicUser(freshUser || req.user, features),
+    });
+  }
+
+  const { message, subDoc, updatedUser, features } = await fulfillPaidOrder(claimedOrder, {
+    paymentId: razorpay_payment_id,
+    actorUser: req.user,
+  });
+
+  res.status(201).json({
+    ok: true,
+    message,
+    subscription: subDoc ? formatSubDoc(subDoc) : null,
+    user: publicUser(updatedUser || req.user, features),
+  });
+}));
+
+// POST /api/subscriptions/razorpay/webhook — backup server-to-server fulfillment for UPI/delayed captures
+router.post('/razorpay/webhook', wrap(async (req, res) => {
+  if (!config.razorpayWebhookSecret) {
+    return res.status(503).json({ error: 'Razorpay webhook secret not configured' });
+  }
+  const signature = String(req.headers['x-razorpay-signature'] || '');
+  const rawBody = req.rawBody || Buffer.from(JSON.stringify(req.body || {}));
+  if (!verifyWebhookSignature({ rawBody, signature })) {
+    return res.status(400).json({ error: 'Invalid webhook signature' });
+  }
+
+  const event = req.body?.event || '';
+  const paymentEntity = req.body?.payload?.payment?.entity;
+  const orderEntity = req.body?.payload?.order?.entity;
+  const orderId = paymentEntity?.order_id || orderEntity?.id || '';
+  const paymentId = paymentEntity?.id || '';
+
+  if (event === 'payment.failed' && orderId) {
+    await PaymentOrder.updateOne(
+      { orderId, status: 'created' },
+      { $set: { status: 'failed', paymentId } }
+    );
+    return res.json({ ok: true, handled: 'payment.failed' });
+  }
+
+  if ((event === 'payment.captured' || event === 'order.paid') && orderId && paymentId) {
+    const claimedOrder = await PaymentOrder.findOneAndUpdate(
+      { orderId, status: { $ne: 'paid' } },
+      { $set: { status: 'paid', paymentId, paidVia: 'webhook', paidAt: new Date() } },
+      { new: true }
+    );
+    if (claimedOrder) {
+      try {
+        await fulfillPaidOrder(claimedOrder, { paymentId, actorUser: null });
+      } catch (err) {
+        console.error('[razorpay webhook] fulfill failed:', err?.message || err);
+      }
+    }
+  }
+
+  res.json({ ok: true });
 }));
 
 // ======================================================

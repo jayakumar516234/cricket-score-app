@@ -3,6 +3,7 @@ import { Crown, ChevronRight, CheckCircle2, Sparkles, ShieldCheck, Loader2, Gift
 import { api } from '../api.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import { invalidateCache, useFetch } from '../useFetch.js';
+import { openRazorpayCheckout } from '../utils/razorpay.js';
 import { ErrorBox, Modal, fmtDate } from './ui.jsx';
 
 export function SubscriptionPlanCard({
@@ -72,7 +73,12 @@ export function SubscriptionPlanCard({
   const tournamentCredits = Math.max(0, Number(trnQuota?.tournamentCredits ?? sub.tournamentCredits ?? 0));
   const perMatchPrice = Number(meData?.perMatchPrice ?? features?.perMatchPrice ?? sub.perMatchPrice ?? 5);
 
-  const isTestMode = (meData?.mode || features?.subscriptionMode || 'test') === 'test';
+  const mode = meData?.mode || features?.subscriptionMode || 'test';
+  const isTestMode = mode === 'test';
+  const isRazorpayMode = mode === 'razorpay';
+  const razorpayConfigured = Boolean(meData?.razorpayConfigured ?? features?.razorpayConfigured);
+  const razorpayKeyMode = meData?.razorpayKeyMode || features?.razorpayKeyMode || 'unconfigured';
+  const canPayOnline = isTestMode || (isRazorpayMode && razorpayConfigured);
   const freeLimit = Number(features?.subscriptionFreeTournamentLimit ?? 1);
   const monthlyFreeCap = !sub.isProActive && !monthlyFreeEnabled ? 0 : (sub.monthlyMatchLimit ?? freePlan?.monthlyMatchLimit ?? 5);
 
@@ -86,7 +92,72 @@ export function SubscriptionPlanCard({
     ? `${Math.min(usage.totalTournamentsUsed || 0, freeLimit)} / ${freeLimit} Trial`
     : `${tournamentCredits} Credits`;
 
-  const handleSelectPlan = async (planKey) => {
+  const runRazorpayPurchase = async ({ purchaseKind, itemKey, description, busyId, fallbackMsg }) => {
+    setBusyKey(busyId);
+    setError('');
+    setSuccessMsg('');
+    try {
+      const orderRes = await api('/subscriptions/razorpay/create-order', {
+        method: 'POST',
+        body: { purchaseKind, itemKey },
+      });
+      await openRazorpayCheckout({
+        keyId: orderRes.keyId,
+        orderId: orderRes.orderId,
+        amountPaise: orderRes.amountPaise,
+        currency: orderRes.currency || 'INR',
+        name: 'Cricket Score App',
+        description: description || orderRes.itemName,
+        prefill: orderRes.prefill || {},
+        onSuccess: async (paymentResp) => {
+          try {
+            const verifyRes = await api('/subscriptions/razorpay/verify', {
+              method: 'POST',
+              body: {
+                razorpay_order_id: paymentResp.razorpay_order_id,
+                razorpay_payment_id: paymentResp.razorpay_payment_id,
+                razorpay_signature: paymentResp.razorpay_signature,
+              },
+            });
+            if (verifyRes?.user) updateUser(verifyRes.user);
+            invalidateCache(['/subscriptions/me', '/matches', '/tournaments', '/stats', '/config/features/public']);
+            reloadMe();
+            setSuccessMsg(verifyRes?.message || fallbackMsg || 'Payment verified & activated!');
+            onSubscribed?.(verifyRes);
+          } catch (verifyErr) {
+            setError(verifyErr.message || 'Payment verification failed. Contact WhatsApp support with your Payment ID.');
+          } finally {
+            setBusyKey('');
+          }
+        },
+        onFailure: (payErr) => {
+          setError(payErr?.message || 'Payment failed or declined. Please try again.');
+          setBusyKey('');
+        },
+        onDismiss: () => {
+          setBusyKey('');
+        },
+      });
+    } catch (err) {
+      setError(err.message || 'Could not start online checkout');
+      setBusyKey('');
+    }
+  };
+
+  const handleSelectPlan = async (plan) => {
+    const planKey = typeof plan === 'string' ? plan : plan.key;
+    const planPrice = typeof plan === 'object' ? Number(plan.price || 0) : 0;
+    if (isRazorpayMode && planPrice > 0) {
+      await runRazorpayPurchase({
+        purchaseKind: 'plan',
+        itemKey: planKey,
+        description: `${plan.name || planKey} · ₹${planPrice}`,
+        busyId: planKey,
+        fallbackMsg: `${plan.name || 'Plan'} activated!`,
+      });
+      return;
+    }
+
     setBusyKey(planKey);
     setError('');
     setSuccessMsg('');
@@ -125,7 +196,20 @@ export function SubscriptionPlanCard({
     }
   };
 
-  const handleBuyPack = async (packKey, isTournament = false) => {
+  const handleBuyPack = async (pack, isTournament = false) => {
+    const packKey = typeof pack === 'string' ? pack : pack.key;
+    const packPrice = typeof pack === 'object' ? Number(pack.price || 0) : 0;
+    if (isRazorpayMode && packPrice > 0) {
+      await runRazorpayPurchase({
+        purchaseKind: isTournament ? 'tournament_credits' : 'credits',
+        itemKey: packKey,
+        description: `${pack.name || packKey} · ₹${packPrice}`,
+        busyId: packKey,
+        fallbackMsg: 'Credits added!',
+      });
+      return;
+    }
+
     setBusyKey(packKey);
     setError('');
     setSuccessMsg('');
@@ -225,13 +309,22 @@ export function SubscriptionPlanCard({
       <Modal open={open} onClose={() => setOpen(false)} title="Subscription Plans & Monthly Usage" wide>
         <div className="space-y-3.5 text-xs sm:text-sm">
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50/70 px-3 py-2 text-xs">
-            <div className="flex items-center gap-1.5 font-bold text-amber-950">
+            <div className="flex items-center gap-1.5 font-bold text-amber-950 flex-wrap">
               <Sparkles className="h-4 w-4 text-amber-600 shrink-0" />
               <span>
-                {isTestMode
+                {isRazorpayMode && razorpayConfigured
+                  ? 'Pay securely via UPI (GPay, PhonePe, Paytm), Cards or NetBanking.'
+                  : isRazorpayMode
+                  ? 'Online payment gateway is awaiting server keys. Contact support to activate.'
+                  : isTestMode
                   ? 'Choose a plan to activate instantly.'
                   : 'Contact support to activate your selected plan.'}
               </span>
+              {isRazorpayMode && razorpayConfigured && razorpayKeyMode === 'test' && (
+                <span className="rounded-full bg-amber-200 px-2 py-0.5 text-[9.5px] font-black text-amber-950 uppercase">
+                  Test Gateway
+                </span>
+              )}
             </div>
             <div className="text-[11px] font-bold text-slate-700 flex flex-wrap items-center gap-2">
               <span className="text-emerald-700">{activeMatchLabel} matches</span>
@@ -347,17 +440,17 @@ export function SubscriptionPlanCard({
                         )}
                       </div>
 
-                      {isTestMode ? (
+                      {canPayOnline ? (
                         <button
                           type="button"
                           disabled={Boolean(busyKey)}
-                          onClick={() => handleBuyPack(pack.key, false)}
+                          onClick={() => handleBuyPack(pack, false)}
                           className={`btn shrink-0 text-xs font-black !py-2 !px-3 ${
                             isBest ? 'btn-green' : 'btn-primary'
                           }`}
                         >
                           {busyKey === pack.key ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
-                          <span>Buy ₹{pack.price}</span>
+                          <span>{isRazorpayMode ? `Pay ₹${pack.price}` : `Buy ₹${pack.price}`}</span>
                         </button>
                       ) : (
                         <span className="font-black text-sm text-emerald-700 shrink-0">₹{pack.price}</span>
@@ -420,17 +513,17 @@ export function SubscriptionPlanCard({
                         )}
                       </div>
 
-                      {isTestMode ? (
+                      {canPayOnline ? (
                         <button
                           type="button"
                           disabled={Boolean(busyKey)}
-                          onClick={() => handleBuyPack(pack.key, true)}
+                          onClick={() => handleBuyPack(pack, true)}
                           className={`btn shrink-0 text-xs font-black !py-2 !px-3 ${
                             isBulk ? 'bg-amber-500 hover:bg-amber-600 text-white' : 'btn-outline'
                           }`}
                         >
                           {busyKey === pack.key ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
-                          <span>Buy ₹{pack.price}</span>
+                          <span>{isRazorpayMode ? `Pay ₹${pack.price}` : `Buy ₹${pack.price}`}</span>
                         </button>
                       ) : (
                         <span className="font-black text-sm text-amber-700 shrink-0">₹{pack.price}</span>
@@ -532,11 +625,11 @@ export function SubscriptionPlanCard({
                       <div className="rounded-xl bg-emerald-100 text-emerald-800 font-bold text-xs py-2 text-center flex items-center justify-center gap-1">
                         <ShieldCheck className="h-3.5 w-3.5" /> Active Plan
                       </div>
-                    ) : isTestMode ? (
+                    ) : canPayOnline || plan.price === 0 ? (
                       <button
                         type="button"
                         disabled={Boolean(busyKey)}
-                        onClick={() => handleSelectPlan(plan.key)}
+                        onClick={() => handleSelectPlan(plan)}
                         className={`btn w-full text-xs font-black !py-2 ${
                           isPro
                             ? 'bg-amber-500 hover:bg-amber-600 text-white'
@@ -546,7 +639,13 @@ export function SubscriptionPlanCard({
                         }`}
                       >
                         {busyKey === plan.key ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
-                        <span>{plan.price === 0 ? `Switch to ${plan.name}` : `Activate ₹${plan.price}`}</span>
+                        <span>
+                          {plan.price === 0
+                            ? `Switch to ${plan.name}`
+                            : isRazorpayMode
+                            ? `Pay ₹${plan.price}`
+                            : `Activate ₹${plan.price}`}
+                        </span>
                       </button>
                     ) : (
                       <div className="rounded-xl border border-slate-200 bg-slate-50 py-2 px-2 text-center text-[11px] font-semibold text-slate-600">
@@ -564,7 +663,9 @@ export function SubscriptionPlanCard({
             <div className="flex items-center gap-2 min-w-0">
               <ShieldCheck className="h-4 w-4 text-emerald-700 shrink-0" />
               <span className="text-[11px] font-bold text-emerald-950">
-                Instant activation · Match &amp; tournament credits never expire
+                {isRazorpayMode && razorpayConfigured
+                  ? 'Razorpay UPI / Card secured · Credits never expire'
+                  : 'Instant activation · Match & tournament credits never expire'}
               </span>
             </div>
             <a
