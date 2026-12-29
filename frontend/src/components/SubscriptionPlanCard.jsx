@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { Crown, ChevronRight, CheckCircle2, Sparkles, ShieldCheck, Loader2, Gift, Tag, Trophy, MessageCircle } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Crown, ChevronRight, CheckCircle2, Sparkles, ShieldCheck, Loader2, Gift, Tag, Trophy, MessageCircle, XCircle } from 'lucide-react';
 import { api } from '../api.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import { invalidateCache, useFetch } from '../useFetch.js';
@@ -16,6 +16,8 @@ export function SubscriptionPlanCard({
 }) {
   const { updateUser } = useAuth();
   const [internalOpen, setInternalOpen] = useState(false);
+  const [razorpayActive, setRazorpayActive] = useState(false);
+  const [confirmCancelOpen, setConfirmCancelOpen] = useState(false);
   const [busyKey, setBusyKey] = useState('');
   const [error, setError] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
@@ -31,6 +33,15 @@ export function SubscriptionPlanCard({
     if (externalOpen !== undefined && !v) onExternalClose?.();
     else setInternalOpen(v);
   };
+
+  useEffect(() => {
+    if (open && enabled && user) {
+      reloadMe?.();
+    }
+    if (!open) {
+      setConfirmCancelOpen(false);
+    }
+  }, [open, enabled]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!enabled) return null;
 
@@ -60,15 +71,22 @@ export function SubscriptionPlanCard({
   );
   const offerBannerText = meData?.offerBannerText || features?.subscriptionOfferBannerText || '';
 
-  const visiblePlans = monthlyPlansEnabled
+  const rawVisiblePlans = monthlyPlansEnabled
     ? plans.filter((p) => p.enabled)
     : plans.filter((p) => p.enabled && p.key === 'free');
   const visiblePacks = matchCreditsEnabled ? matchPacks.filter((p) => p.enabled) : [];
   const visibleTrnPacks = tournamentPacksEnabled ? tournamentPacks.filter((p) => p.enabled) : [];
-  const enabledPaidPlans = visiblePlans.filter((p) => p.key !== 'free');
+  const enabledPaidPlans = rawVisiblePlans.filter((p) => p.key !== 'free');
   const freePlan = plans.find((p) => p.key === 'free');
   const defaultPlan = plans.find((p) => p.isDefault) || freePlan;
   const activeKey = sub.isProActive ? sub.planKey : (defaultPlan?.key || 'free');
+  const activePlanObj = plans.find((p) => p.key === activeKey);
+  const activePlanPrice = Number(sub.isProActive ? (activePlanObj?.price ?? sub.amount ?? 0) : 0);
+
+  // When a paid plan is active, hide Free (₹0) and lower/equal-tier plans; keep only Active Plan + higher upgrades
+  const visiblePlans = sub.isProActive
+    ? rawVisiblePlans.filter((p) => p.key === activeKey || Number(p.price || 0) > activePlanPrice)
+    : rawVisiblePlans;
   const matchCredits = Math.max(0, Number(quota?.matchCredits ?? sub.matchCredits ?? 0));
   const tournamentCredits = Math.max(0, Number(trnQuota?.tournamentCredits ?? sub.tournamentCredits ?? 0));
   const perMatchPrice = Number(meData?.perMatchPrice ?? features?.perMatchPrice ?? sub.perMatchPrice ?? 5);
@@ -80,6 +98,8 @@ export function SubscriptionPlanCard({
   const razorpayKeyMode = meData?.razorpayKeyMode || features?.razorpayKeyMode || 'unconfigured';
   const canPayOnline = isTestMode || (isRazorpayMode && razorpayConfigured);
   const freeLimit = Number(features?.subscriptionFreeTournamentLimit ?? 1);
+  const nextFreeTournamentAt = trnQuota?.nextFreeTournamentAt || usage?.nextFreeTournamentAt || null;
+  const yearlyFreeUsed = Math.max(0, Number(trnQuota?.totalCreated ?? usage?.yearlyFreeTournamentsUsed ?? 0));
   const monthlyFreeCap = !sub.isProActive && !monthlyFreeEnabled ? 0 : (sub.monthlyMatchLimit ?? freePlan?.monthlyMatchLimit ?? 5);
 
   const activeMatchLabel = sub.unlimitedMatches
@@ -89,7 +109,7 @@ export function SubscriptionPlanCard({
   const activeTrnLabel = sub.unlimitedTournaments
     ? `${usage.totalTournamentsUsed || 0} / Unlimited`
     : freeLimit > 0
-    ? `${Math.min(usage.totalTournamentsUsed || 0, freeLimit)} / ${freeLimit} Trial`
+    ? `${Math.min(yearlyFreeUsed, freeLimit)} / ${freeLimit} Free/Yr`
     : `${tournamentCredits} Credits`;
 
   const runRazorpayPurchase = async ({ purchaseKind, itemKey, description, busyId, fallbackMsg }) => {
@@ -101,6 +121,8 @@ export function SubscriptionPlanCard({
         method: 'POST',
         body: { purchaseKind, itemKey },
       });
+      // Suspend native <dialog> top-layer so Razorpay Checkout iframe renders and receives clicks cleanly
+      setRazorpayActive(true);
       await openRazorpayCheckout({
         keyId: orderRes.keyId,
         orderId: orderRes.orderId,
@@ -127,19 +149,42 @@ export function SubscriptionPlanCard({
           } catch (verifyErr) {
             setError(verifyErr.message || 'Payment verification failed. Contact WhatsApp support with your Payment ID.');
           } finally {
+            setRazorpayActive(false);
             setBusyKey('');
           }
         },
         onFailure: (payErr) => {
+          setRazorpayActive(false);
           setError(payErr?.message || 'Payment failed or declined. Please try again.');
           setBusyKey('');
         },
         onDismiss: () => {
+          setRazorpayActive(false);
           setBusyKey('');
         },
       });
     } catch (err) {
+      setRazorpayActive(false);
       setError(err.message || 'Could not start online checkout');
+      setBusyKey('');
+    }
+  };
+
+  const handleCancelPlan = async () => {
+    setBusyKey('cancel_plan');
+    setError('');
+    setSuccessMsg('');
+    try {
+      const res = await api('/subscriptions/cancel', { method: 'POST', body: {} });
+      if (res?.user) updateUser(res.user);
+      invalidateCache(['/subscriptions/me', '/matches', '/tournaments', '/stats', '/config/features/public']);
+      reloadMe();
+      setConfirmCancelOpen(false);
+      setSuccessMsg(res?.message || 'Active plan cancelled.');
+      onSubscribed?.(res);
+    } catch (err) {
+      setError(err.message || 'Could not cancel plan');
+    } finally {
       setBusyKey('');
     }
   };
@@ -233,40 +278,40 @@ export function SubscriptionPlanCard({
   return (
     <>
       {externalOpen === undefined && (
-        <section className={`card border border-amber-300 bg-gradient-to-r from-amber-50 via-yellow-50 to-orange-50 shadow-xs ${compact ? 'p-3' : 'p-3.5 sm:p-4'}`}>
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-start gap-2.5 min-w-0 flex-1">
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-500 text-white shadow-xs">
-                <Crown className="h-4.5 w-4.5" />
+        <section className={`card border border-amber-300/90 bg-gradient-to-r from-amber-50 via-yellow-50/80 to-orange-50 shadow-sm ${compact ? 'p-4' : 'p-4 sm:p-5'}`}>
+          <div className="flex flex-wrap items-center justify-between gap-3.5">
+            <div className="flex items-start gap-3 min-w-0 flex-1">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-500 text-white shadow-sm">
+                <Crown className="h-5 w-5" />
               </div>
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-2 flex-wrap">
-                  <h2 className="text-xs sm:text-sm font-black text-slate-900">
+                  <h2 className="text-sm sm:text-base font-black text-slate-900">
                     {sub.isProActive ? sub.planName : `${freePlan?.name || 'Free'} Plan`}
                   </h2>
                   {sub.isProActive ? (
-                    <span className="rounded-full bg-emerald-100 border border-emerald-200 px-2 py-0.5 text-[10px] font-black text-emerald-800">
+                    <span className="rounded-full bg-emerald-100 border border-emerald-200 px-2.5 py-0.5 text-[11px] font-black text-emerald-800">
                       ACTIVE{sub.expiresAt ? ` · Until ${new Date(sub.expiresAt).toLocaleDateString()}` : ''}
                     </span>
                   ) : enabledPaidPlans.length > 0 ? (
-                    <span className="rounded-full bg-amber-200/80 px-2 py-0.5 text-[10px] font-black text-amber-900">
+                    <span className="rounded-full bg-amber-200/80 px-2.5 py-0.5 text-[11px] font-black text-amber-900">
                       {enabledPaidPlans.map((p) => `${p.name} ₹${p.price}`).join(' · ')}
                     </span>
                   ) : (
-                    <span className="rounded-full bg-emerald-100 border border-emerald-200 px-2 py-0.5 text-[10px] font-black text-emerald-800">
+                    <span className="rounded-full bg-emerald-100 border border-emerald-200 px-2.5 py-0.5 text-[11px] font-black text-emerald-800">
                       DEFAULT FREE
                     </span>
                   )}
                 </div>
-                <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-slate-700 font-semibold">
+                <div className="mt-1.5 flex flex-wrap items-center gap-x-3.5 gap-y-1 text-xs text-slate-700 font-semibold">
                   <span>Monthly Quota: <strong>{activeMatchLabel}</strong></span>
                   {matchCredits > 0 && (
-                    <span className="rounded-full bg-emerald-100 border border-emerald-200 px-2 py-0.5 text-[10px] font-black text-emerald-800">
+                    <span className="rounded-full bg-emerald-100 border border-emerald-200 px-2 py-0.5 text-[11px] font-black text-emerald-800">
                       {matchCredits} Match Credits
                     </span>
                   )}
                   {tournamentCredits > 0 && (
-                    <span className="rounded-full bg-amber-100 border border-amber-200 px-2 py-0.5 text-[10px] font-black text-amber-900">
+                    <span className="rounded-full bg-amber-100 border border-amber-200 px-2 py-0.5 text-[11px] font-black text-amber-900">
                       {tournamentCredits} Tournament Credits
                     </span>
                   )}
@@ -276,8 +321,8 @@ export function SubscriptionPlanCard({
                   </span>
                 </div>
                 {welcomeBonusAvailable && (
-                  <div className="mt-1.5 flex flex-wrap items-center gap-2">
-                    <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-100 border border-emerald-300 px-2 py-0.5 text-[10.5px] font-black text-emerald-900">
+                  <div className="mt-2 flex flex-wrap items-center gap-2">
+                    <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-100 border border-emerald-300 px-2.5 py-1 text-xs font-black text-emerald-900">
                       <Gift className="h-3.5 w-3.5 text-emerald-700" />
                       <span>Welcome Gift: {welcomeBonusCount} Free Matches</span>
                     </span>
@@ -285,9 +330,9 @@ export function SubscriptionPlanCard({
                       type="button"
                       disabled={Boolean(busyKey)}
                       onClick={handleClaimWelcome}
-                      className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 px-2.5 py-0.5 text-[10.5px] font-black text-white shadow-2xs transition cursor-pointer"
+                      className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 px-3 py-1 text-xs font-black text-white shadow-2xs transition cursor-pointer"
                     >
-                      {busyKey === 'welcome_bonus' ? <Loader2 className="h-3 w-3 animate-spin" /> : null}
+                      {busyKey === 'welcome_bonus' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
                       <span>Claim Now</span>
                     </button>
                   </div>
@@ -297,16 +342,16 @@ export function SubscriptionPlanCard({
             <button
               type="button"
               onClick={() => { setError(''); setSuccessMsg(''); setOpen(true); }}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 px-3 py-2 text-xs font-bold text-white shadow-xs transition shrink-0"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 px-4 py-2.5 text-xs sm:text-sm font-bold text-white shadow-sm transition shrink-0"
             >
               <span>{sub.isProActive ? 'Manage Plan' : 'Upgrade Plan'}</span>
-              <ChevronRight className="h-3.5 w-3.5" />
+              <ChevronRight className="h-4 w-4" />
             </button>
           </div>
         </section>
       )}
 
-      <Modal open={open} onClose={() => setOpen(false)} title="Subscription Plans & Monthly Usage" wide>
+      <Modal open={open && !razorpayActive} onClose={() => setOpen(false)} title="Subscription Plans & Monthly Usage" wide>
         <div className="space-y-3.5 text-xs sm:text-sm">
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50/70 px-3 py-2 text-xs">
             <div className="flex items-center gap-1.5 font-bold text-amber-950 flex-wrap">
@@ -339,8 +384,18 @@ export function SubscriptionPlanCard({
           </div>
 
           {sub.isProActive && sub.expiresAt && (
-            <div className="text-[11px] font-bold text-emerald-700 px-1">
-              Current Plan ({sub.planName}) expires on {fmtDate(sub.expiresAt)}
+            <div className="text-[11px] font-bold text-emerald-700 px-1 flex flex-wrap items-center justify-between gap-2">
+              <span>Current Plan ({sub.planName}) expires on {fmtDate(sub.expiresAt)}</span>
+              {nextFreeTournamentAt && !sub.unlimitedTournaments && (
+                <span className="text-amber-700">
+                  Next free tournament: {new Date(nextFreeTournamentAt).toLocaleDateString()}
+                </span>
+              )}
+            </div>
+          )}
+          {!sub.isProActive && nextFreeTournamentAt && (
+            <div className="text-[11px] font-bold text-amber-800 px-1">
+              Yearly free tournament used · Next free tournament unlocks on {new Date(nextFreeTournamentAt).toLocaleDateString()}
             </div>
           )}
 
@@ -559,7 +614,7 @@ export function SubscriptionPlanCard({
                 const trnPerk = plan.unlimitedTournaments
                   ? 'Unlimited tournaments'
                   : freeLimit > 0
-                  ? `${freeLimit} free trial tournament · then ₹50+ packs`
+                  ? `${freeLimit} free tournament / year · then ₹50+ packs`
                   : 'Use Tournament Packs (₹50 / ₹500)';
 
                 return (
@@ -622,10 +677,47 @@ export function SubscriptionPlanCard({
                     </div>
 
                     {isCurrent ? (
-                      <div className="rounded-xl bg-emerald-100 text-emerald-800 font-bold text-xs py-2 text-center flex items-center justify-center gap-1">
-                        <ShieldCheck className="h-3.5 w-3.5" /> Active Plan
+                      <div className="space-y-1.5">
+                        <div className="rounded-xl bg-emerald-100 text-emerald-800 font-bold text-xs py-2 text-center flex items-center justify-center gap-1">
+                          <ShieldCheck className="h-3.5 w-3.5" /> Active Plan
+                        </div>
+                        {sub.isProActive && (
+                          confirmCancelOpen ? (
+                            <div className="rounded-xl border border-rose-200 bg-rose-50 p-2 space-y-1.5 text-center">
+                              <p className="text-[10.5px] font-bold text-rose-800">Cancel {sub.planName} &amp; switch to Free?</p>
+                              <div className="flex gap-1.5">
+                                <button
+                                  type="button"
+                                  disabled={Boolean(busyKey)}
+                                  onClick={handleCancelPlan}
+                                  className="btn btn-danger flex-1 text-[11px] !py-1 !px-2 font-black"
+                                >
+                                  {busyKey === 'cancel_plan' ? <Loader2 className="h-3 w-3 animate-spin" /> : null}
+                                  <span>Yes, Cancel</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={Boolean(busyKey)}
+                                  onClick={() => setConfirmCancelOpen(false)}
+                                  className="btn btn-outline flex-1 text-[11px] !py-1 !px-2 font-bold"
+                                >
+                                  Keep
+                                </button>
+                              </div>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setConfirmCancelOpen(true)}
+                              className="w-full inline-flex items-center justify-center gap-1 rounded-xl border border-rose-200 bg-white hover:bg-rose-50 py-1.5 text-[11px] font-bold text-rose-600 transition cursor-pointer"
+                            >
+                              <XCircle className="h-3.5 w-3.5" />
+                              <span>Cancel Plan</span>
+                            </button>
+                          )
+                        )}
                       </div>
-                    ) : canPayOnline || plan.price === 0 ? (
+                    ) : canPayOnline && plan.price > 0 ? (
                       <button
                         type="button"
                         disabled={Boolean(busyKey)}
@@ -640,14 +732,14 @@ export function SubscriptionPlanCard({
                       >
                         {busyKey === plan.key ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
                         <span>
-                          {plan.price === 0
-                            ? `Switch to ${plan.name}`
+                          {sub.isProActive
+                            ? `Upgrade ₹${plan.price}`
                             : isRazorpayMode
                             ? `Pay ₹${plan.price}`
                             : `Activate ₹${plan.price}`}
                         </span>
                       </button>
-                    ) : (
+                    ) : plan.price === 0 ? null : (
                       <div className="rounded-xl border border-slate-200 bg-slate-50 py-2 px-2 text-center text-[11px] font-semibold text-slate-600">
                         Contact Support to Activate
                       </div>

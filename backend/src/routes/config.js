@@ -93,6 +93,7 @@ router.put('/features', requireAuth, requireRole('superadmin'), wrap(async (req,
     liveBallSyncInterval,
     liveChatEnabled,
     tournamentsEnabled,
+    allowPublicTournaments,
     tournamentFormats,
     allowUserDeleteTeams,
     allowUserDeleteMatches,
@@ -190,6 +191,7 @@ router.put('/features', requireAuth, requireRole('superadmin'), wrap(async (req,
       : normalizeBallSyncInterval(current.liveBallSyncInterval),
     liveChatEnabled: typeof liveChatEnabled === 'boolean' ? liveChatEnabled : current.liveChatEnabled,
     tournamentsEnabled: typeof tournamentsEnabled === 'boolean' ? tournamentsEnabled : (current.tournamentsEnabled ?? true),
+    allowPublicTournaments: typeof allowPublicTournaments === 'boolean' ? allowPublicTournaments : Boolean(current.allowPublicTournaments),
     tournamentFormats: tournamentFormats !== undefined
       ? normalizeTournamentFormatsConfig(tournamentFormats)
       : normalizeTournamentFormatsConfig(current.tournamentFormats),
@@ -227,7 +229,7 @@ router.put('/features', requireAuth, requireRole('superadmin'), wrap(async (req,
       : (primaryPaidPlan?.name || current.subscriptionTitle || 'Monthly Unlimited (All Access)'),
     subscriptionPrice: subscriptionPrice !== undefined
       ? String(subscriptionPrice).trim().slice(0, 40)
-      : (`₹${primaryPaidPlan?.price ?? 59} / month`),
+      : (`₹${primaryPaidPlan?.price ?? 49} / month`),
     subscriptionDescription: subscriptionDescription !== undefined
       ? String(subscriptionDescription).trim().slice(0, 200)
       : (primaryPaidPlan?.description || current.subscriptionDescription || ''),

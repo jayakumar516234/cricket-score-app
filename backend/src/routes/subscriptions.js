@@ -17,7 +17,7 @@ import {
   verifyCheckoutSignature,
   verifyWebhookSignature,
 } from '../utils/razorpay.js';
-import { requireAuth, requireRole, publicUser, resolveUserSubscription, evaluateMatchQuota, evaluateTournamentQuota, computePlanExpiry } from '../middleware/auth.js';
+import { requireAuth, requireRole, publicUser, resolveUserSubscription, evaluateMatchQuota, evaluateTournamentQuota, computePlanExpiry, addCalendarYears } from '../middleware/auth.js';
 import { HttpError, wrap, parse, sid, escapeRegex, pageParams } from '../utils/http.js';
 import { audit } from '../utils/audit.js';
 
@@ -390,7 +390,7 @@ export async function getMonthlyUsage(userId) {
   const now = new Date();
   const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
   const nextMonthStart = new Date(now.getFullYear(), now.getMonth() + 1, 1);
-  const [monthlyMatchesUsed, monthlyTournamentsUsed, totalTournamentsUsed] = await Promise.all([
+  const [monthlyMatchesUsed, monthlyTournamentsUsed, totalTournamentsUsed, nonCreditTournaments] = await Promise.all([
     Match.countDocuments({
       createdBy: userId,
       $or: [{ tournament: null }, { tournament: { $exists: false } }],
@@ -398,8 +398,34 @@ export async function getMonthlyUsage(userId) {
     }),
     Tournament.countDocuments({ organizer: userId, createdAt: { $gte: monthStart } }),
     Tournament.countDocuments({ organizer: userId }),
+    Tournament.find({ organizer: userId, usedCredit: { $ne: true } })
+      .select('createdAt')
+      .sort({ createdAt: 1 })
+      .lean(),
   ]);
-  return { monthlyMatchesUsed, monthlyTournamentsUsed, totalTournamentsUsed, monthStart, nextMonthStart };
+
+  let yearlyFreeTournamentsUsed = 0;
+  let nextFreeTournamentAt = null;
+  for (const t of nonCreditTournaments) {
+    if (!t?.createdAt) continue;
+    const d = new Date(t.createdAt);
+    const dayStart = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+    const unlockAt = addCalendarYears(dayStart, 1);
+    if (unlockAt.getTime() > now.getTime()) {
+      yearlyFreeTournamentsUsed += 1;
+      if (!nextFreeTournamentAt) nextFreeTournamentAt = unlockAt;
+    }
+  }
+
+  return {
+    monthlyMatchesUsed,
+    monthlyTournamentsUsed,
+    totalTournamentsUsed,
+    yearlyFreeTournamentsUsed,
+    nextFreeTournamentAt,
+    monthStart,
+    nextMonthStart,
+  };
 }
 
 // GET /api/subscriptions/plans — configured plans & toggle status
@@ -428,7 +454,7 @@ router.get('/plans', requireAuth, wrap(async (req, res) => {
     tournamentPacks: features.subscriptionTournamentPacks || [],
     current,
     quota: evaluateMatchQuota(current, usage.monthlyMatchesUsed),
-    tournamentQuota: evaluateTournamentQuota(current, usage.totalTournamentsUsed, features),
+    tournamentQuota: evaluateTournamentQuota(current, usage.yearlyFreeTournamentsUsed, features, usage.nextFreeTournamentAt),
     usage,
   });
 }));
@@ -467,7 +493,7 @@ router.get('/me', requireAuth, wrap(async (req, res) => {
     tournamentPacks: features.subscriptionTournamentPacks || [],
     subscription,
     quota: evaluateMatchQuota(subscription, usage.monthlyMatchesUsed),
-    tournamentQuota: evaluateTournamentQuota(subscription, usage.totalTournamentsUsed, features),
+    tournamentQuota: evaluateTournamentQuota(subscription, usage.yearlyFreeTournamentsUsed, features, usage.nextFreeTournamentAt),
     usage,
     history: history.map(formatSubDoc),
   });
@@ -542,6 +568,41 @@ router.post('/claim-welcome', requireAuth, wrap(async (req, res) => {
     message: `Welcome gift claimed! ${bonusCount} free matches added to your account.`,
     subscription: formatSubDoc(subDoc),
     user: publicUser(claimedUser, features),
+  });
+}));
+
+// POST /api/subscriptions/cancel — cancels active paid monthly plan and reverts to Free (credits stay intact)
+router.post('/cancel', requireAuth, wrap(async (req, res) => {
+  if (req.user.role === 'viewer' || req.user.role === 'scorer') {
+    throw new HttpError(403, 'Viewer or scorer accounts cannot manage subscriptions');
+  }
+  const features = await getFeatureFlags();
+  const plans = features.subscriptionPlans || [];
+  const freePlan = plans.find((p) => p.key === 'free') || { key: 'free', name: 'Free', price: 0 };
+
+  const primaryTeam = await Team.findOne({
+    createdBy: req.user._id,
+    isGuest: { $ne: true },
+    isOpponent: { $ne: true },
+  }).select('_id name code').lean();
+
+  await applyPlanToUser({
+    targetUser: req.user,
+    teamDoc: primaryTeam,
+    plan: freePlan,
+    source: 'manual',
+    notes: 'Plan cancelled by user',
+    actorUser: req.user,
+  });
+
+  await audit(req.user, 'subscription.cancel', 'Subscription', req.user._id, {
+    team: primaryTeam?.name || '',
+  });
+
+  res.json({
+    ok: true,
+    message: 'Active subscription cancelled. Switched back to Free Plan.',
+    user: publicUser(req.user, features),
   });
 }));
 

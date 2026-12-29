@@ -39,7 +39,7 @@ export const DEFAULT_SUBSCRIPTION_PLANS = [
     monthlyMatchLimit: 5,
     unlimitedTournaments: false,
     monthlyTournamentLimit: 1,
-    description: '5 free matches every month (resets 1st) · 1 tournament/month',
+    description: '5 free matches/month (resets 1st) · 1 free tournament/year',
   },
   {
     key: 'ad_free',
@@ -55,12 +55,12 @@ export const DEFAULT_SUBSCRIPTION_PLANS = [
     monthlyMatchLimit: 5,
     unlimitedTournaments: false,
     monthlyTournamentLimit: 1,
-    description: '100% Ad-Free · 5 free matches/month · 1 tournament/month',
+    description: '100% Ad-Free · 5 free matches/month · 1 free tournament/year',
   },
   {
     key: 'tournament_pro',
     name: 'Monthly Unlimited',
-    price: 59,
+    price: 49,
     periodDays: 30,
     enabled: false,
     isDefault: false,
@@ -402,6 +402,7 @@ export const DEFAULT_FEATURE_FLAGS = {
   liveBallSyncInterval: 1,      // Sync DB every N balls (1..6, default 1) when live sync is active
   liveChatEnabled: true,        // Master switch for live match fan chat & reactions
   tournamentsEnabled: true,     // Master switch for Tournaments module
+  allowPublicTournaments: false, // Master switch: when false (default), hide open/public tournaments from general list (Invited Only)
   tournamentFormats: { ...DEFAULT_TOURNAMENT_FORMATS }, // Super Admin controls which tournament formats are enabled globally
   allowUserDeleteTeams: false,  // Super Admin permission: allow team owners to delete teams
   allowUserDeleteMatches: false, // Super Admin permission: allow match managers to delete matches
@@ -429,7 +430,7 @@ export const DEFAULT_FEATURE_FLAGS = {
   subscriptionTournamentPacks: DEFAULT_TOURNAMENT_CREDIT_PACKS,
   subscriptionPlans: DEFAULT_SUBSCRIPTION_PLANS,
   subscriptionTitle: 'Monthly Unlimited (All Access)',
-  subscriptionPrice: '₹59 / month',
+  subscriptionPrice: '₹49 / month',
   subscriptionDescription: 'Ad-Free + Unlimited matches & tournaments + All Access',
   adBannerEnabled: false,       // Master switch: when true & adBannerImage set, banner ad shows in app
   adBannerImage: '',            // 1200x200 (6:1) banner data URL or https image URL
@@ -518,6 +519,9 @@ export async function getFeatureFlags() {
   merged.subscriptionMatchPacks = normalizeMatchCreditPacks(doc?.value?.subscriptionMatchPacks);
   merged.subscriptionTournamentPacks = normalizeTournamentCreditPacks(doc?.value?.subscriptionTournamentPacks);
   merged.tournamentFormats = normalizeTournamentFormatsConfig(doc?.value?.tournamentFormats);
+  merged.allowPublicTournaments = typeof doc?.value?.allowPublicTournaments === 'boolean'
+    ? doc.value.allowPublicTournaments
+    : DEFAULT_FEATURE_FLAGS.allowPublicTournaments;
   return merged;
 }
 

@@ -525,6 +525,32 @@ export default function SuperAdminSubscriptions() {
                     : 'Razorpay Keys Not Set (.env)'}
                 </span>
               )}
+              {features?.razorpayConfigured && features.subscriptionMode !== 'razorpay' && (
+                <button
+                  type="button"
+                  disabled={savingConfig}
+                  onClick={async () => {
+                    setSavingConfig(true);
+                    setActionError('');
+                    try {
+                      const res = await api('/config/features', {
+                        method: 'PUT',
+                        body: { subscriptionMode: 'razorpay' },
+                      });
+                      setFeatures(res.features);
+                      invalidateCache(['/config/features/public', '/subscriptions/me', '/matches', '/tournaments']);
+                      notify('Switched Activation Mode to Razorpay Gateway!');
+                    } catch (err) {
+                      setActionError(err.message || 'Failed to switch to Razorpay mode');
+                    } finally {
+                      setSavingConfig(false);
+                    }
+                  }}
+                  className="rounded-full bg-amber-400 hover:bg-amber-300 text-slate-950 px-2.5 py-0.5 text-[10px] font-black transition cursor-pointer"
+                >
+                  Switch to Razorpay Checkout
+                </button>
+              )}
             </div>
             <p className="text-[11px] text-slate-300 mt-1">
               {features?.subscriptionEnabled
@@ -860,14 +886,14 @@ export default function SuperAdminSubscriptions() {
         <form onSubmit={handleSavePlans} className="space-y-4 text-xs sm:text-sm">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3">
                   <div>
-                    <label className="label font-bold">Free Trial Tournaments (1st Experience)</label>
+                    <label className="label font-bold">Free Tournaments (Yearly Renewal)</label>
                     <DropdownSelect
                       value={String(freeLimitDraft)}
                       onChange={(v) => setFreeLimitDraft(Number(v))}
                       options={[
                         { value: '0', label: '0 (Paid Only · ₹50/pack required from 1st)' },
-                        { value: '1', label: '1 Free Trial Tournament (Recommended · 2nd Paid)' },
-                        { value: '2', label: '2 Free Trial Tournaments' },
+                        { value: '1', label: '1 Free Tournament / Year (Anniversary Reset)' },
+                        { value: '2', label: '2 Free Tournaments / Year' },
                       ]}
                     />
                   </div>

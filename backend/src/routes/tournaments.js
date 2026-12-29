@@ -173,8 +173,8 @@ router.get('/', optionalAuth, wrap(async (req, res) => {
     myTournamentCount = await Tournament.countDocuments({ organizer: req.user._id });
     if (subscriptionEnabled && req.user.role !== 'superadmin' && req.user.role !== 'admin') {
       const [sub, usage] = [resolveUserSubscription(req.user, features), await getMonthlyUsage(req.user._id)];
-      myMonthlyTournamentCount = usage.monthlyTournamentsUsed;
-      tournamentQuota = evaluateTournamentQuota(sub, myTournamentCount, features);
+      myMonthlyTournamentCount = usage.yearlyFreeTournamentsUsed;
+      tournamentQuota = evaluateTournamentQuota(sub, usage.yearlyFreeTournamentsUsed, features, usage.nextFreeTournamentAt);
       maxTournaments = tournamentQuota.freeLimit;
       unlimitedTournaments = tournamentQuota.unlimited;
       requiresTournamentPlan = !tournamentQuota.allowed;
@@ -210,18 +210,21 @@ router.get('/', optionalAuth, wrap(async (req, res) => {
   }
 
   const isSuperOrAdmin = Boolean(req.user && (req.user.role === 'superadmin' || req.user.role === 'admin'));
+  const allowPublicTournaments = Boolean(features.allowPublicTournaments);
 
-  // Filter by visibility: 'invited' tournaments are only visible to organizer and invited teams
+  // Filter visibility: when Open/Public tournaments are OFF in Super Admin (or for 'invited' tournaments),
+  // only show tournaments organized by or involving the user's teams.
   const visibleTournaments = tournaments.filter((t) => {
-    if (t.visibility === 'invited') {
-      if (isSuperOrAdmin) return true;
+    if (isSuperOrAdmin) return true;
+    const isInvitedOnly = t.visibility === 'invited' || !allowPublicTournaments;
+    if (isInvitedOnly) {
       if (!req.user) return false;
       const isOrganizer = String(t.organizer?._id || t.organizer) === String(req.user._id);
       if (isOrganizer) return true;
       const hasTeam = t.teams.some((entry) => myTeamIds.includes(String(entry.team)));
       return hasTeam;
     }
-    return true; // public
+    return true; // public when allowPublicTournaments is enabled
   });
 
   // Sort user's own created tournaments at the top
@@ -289,13 +292,12 @@ router.post('/', requireAuth, wrap(async (req, res) => {
   let shouldConsumeTournamentCredit = false;
   if (!isSuperOrAdmin) {
     if (features.subscriptionEnabled) {
-      const totalCount = await Tournament.countDocuments({ organizer: req.user._id });
-      const sub = resolveUserSubscription(req.user, features);
-      const quota = evaluateTournamentQuota(sub, totalCount, features);
+      const [usage, sub] = [await getMonthlyUsage(req.user._id), resolveUserSubscription(req.user, features)];
+      const quota = evaluateTournamentQuota(sub, usage.yearlyFreeTournamentsUsed, features, usage.nextFreeTournamentAt);
       if (!quota.allowed) {
         throw new HttpError(
           403,
-          `No free tournament quota left. Buy a Single Tournament (₹50) or 12 Tournaments Pack (₹500), or subscribe to Monthly Unlimited!`
+          `Your yearly free tournament is already used. Buy a Single Tournament (₹50) or 12 Tournaments Pack (₹500), or subscribe to Monthly Unlimited!`
         );
       }
       shouldConsumeTournamentCredit = quota.consumesCredit;
@@ -345,7 +347,8 @@ router.post('/', requireAuth, wrap(async (req, res) => {
       teamMode: d.teamMode || 'fixed',
       maxTeams: d.teamMode === 'open' ? 128 : d.maxTeams,
       defaultOvers: d.defaultOvers,
-      visibility: d.visibility || 'public',
+      visibility: !isSuperOrAdmin && !features.allowPublicTournaments ? 'invited' : (d.visibility || 'invited'),
+      usedCredit: Boolean(shouldConsumeTournamentCredit),
       startDate: d.startDate && !Number.isNaN(Date.parse(d.startDate)) ? new Date(d.startDate) : undefined,
       endDate: d.endDate && !Number.isNaN(Date.parse(d.endDate)) ? new Date(d.endDate) : undefined,
       rules: d.rules,

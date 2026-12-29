@@ -132,8 +132,10 @@ export default function TournamentsList() {
                     ? 'Tournaments: Unlimited (Monthly Plan)'
                     : tournamentCredits > 0
                     ? `Tournament Credits: ${tournamentCredits} Left`
+                    : data?.tournamentQuota?.nextFreeTournamentAt
+                    ? `Yearly Free Used · Next Free: ${new Date(data.tournamentQuota.nextFreeTournamentAt).toLocaleDateString()}`
                     : data?.maxTournaments > 0
-                    ? `Free Trial: ${Math.min(myTournamentCount, data.maxTournaments)} / ${data.maxTournaments}`
+                    ? `Yearly Free: ${Math.min(data?.myMonthlyTournamentCount ?? 0, data.maxTournaments)} / ${data.maxTournaments}`
                     : 'Tournaments: ₹50 / Pack'}
                 </div>
               )}
@@ -403,7 +405,7 @@ export default function TournamentsList() {
                             </span>
                           )}
 
-                          {t.visibility === 'invited' ? (
+                          {t.visibility === 'invited' || !features?.allowPublicTournaments ? (
                             <span className="inline-flex items-center gap-0.5 text-[9.5px] font-bold px-1.5 py-0.2 rounded-full bg-amber-50 text-amber-800 border border-amber-300" title="Only organizer and participating teams can see">
                               🔒 Invited Only
                             </span>

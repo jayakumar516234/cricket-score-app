@@ -447,32 +447,61 @@ export default function SuperAdminConfig() {
           </div>
 
           {/* Tournaments Module Master Switch */}
-          <div className="rounded-xl bg-white/5 border border-white/10 p-3 flex items-center justify-between gap-3 sm:col-span-3">
-            <div>
-              <div className="flex items-center gap-2">
-                <Trophy className="h-4 w-4 text-amber-400" />
-                <span className="text-xs sm:text-sm font-bold text-white">Tournaments</span>
+          <div className="rounded-xl bg-white/5 border border-white/10 p-3 flex flex-col gap-2.5 sm:col-span-3">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <div className="flex items-center gap-2">
+                  <Trophy className="h-4 w-4 text-amber-400" />
+                  <span className="text-xs sm:text-sm font-bold text-white">Tournaments</span>
+                </div>
+                <p className="text-[10px] text-slate-300 mt-0.5">
+                  {features.tournamentsEnabled !== false ? 'Active: Module enabled' : 'Disabled: Module paused'}
+                </p>
               </div>
-              <p className="text-[10px] text-slate-300 mt-0.5">
-                {features.tournamentsEnabled !== false ? 'Active: Module enabled' : 'Disabled: Module paused'}
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => {
-                setFeatures((prev) => ({ ...prev, tournamentsEnabled: prev.tournamentsEnabled === false }));
-                setSaved(false);
-              }}
-              className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
-                features.tournamentsEnabled !== false ? 'bg-amber-500' : 'bg-slate-700'
-              }`}
-            >
-              <span
-                className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-sm ring-0 transition duration-200 ease-in-out ${
-                  features.tournamentsEnabled !== false ? 'translate-x-5' : 'translate-x-0'
+              <button
+                type="button"
+                onClick={() => {
+                  setFeatures((prev) => ({ ...prev, tournamentsEnabled: prev.tournamentsEnabled === false }));
+                  setSaved(false);
+                }}
+                className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
+                  features.tournamentsEnabled !== false ? 'bg-amber-500' : 'bg-slate-700'
                 }`}
-              />
-            </button>
+              >
+                <span
+                  className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-sm ring-0 transition duration-200 ease-in-out ${
+                    features.tournamentsEnabled !== false ? 'translate-x-5' : 'translate-x-0'
+                  }`}
+                />
+              </button>
+            </div>
+
+            <div className="flex items-center justify-between gap-3 pt-2.5 border-t border-white/10">
+              <div>
+                <span className="text-xs font-bold text-white block">Public / Open Tournaments (Show to All Users)</span>
+                <p className="text-[10px] text-slate-300 mt-0.5">
+                  {features.allowPublicTournaments
+                    ? 'ON: Organizers can publish Public tournaments visible to every user.'
+                    : 'OFF (Default): Hidden — tournaments are Invited Only (visible only to organizer & participating teams).'}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setFeatures((prev) => ({ ...prev, allowPublicTournaments: !prev.allowPublicTournaments }));
+                  setSaved(false);
+                }}
+                className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
+                  features.allowPublicTournaments ? 'bg-emerald-500' : 'bg-slate-700'
+                }`}
+              >
+                <span
+                  className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-sm ring-0 transition duration-200 ease-in-out ${
+                    features.allowPublicTournaments ? 'translate-x-5' : 'translate-x-0'
+                  }`}
+                />
+              </button>
+            </div>
           </div>
 
           {/* All Users Online Scoring Permission Switch */}

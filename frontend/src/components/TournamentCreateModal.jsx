@@ -28,7 +28,8 @@ export function TournamentCreateModal({ open, onClose, onCreated, allowedFormats
   const [format, setFormat] = useState(() => formatOptions[0]?.key || 'knockout');
   const [winPoints, setWinPoints] = useState(2);
   const [qualifiersCount, setQualifiersCount] = useState(4);
-  const [visibility, setVisibility] = useState('public'); // 'public' | 'invited'
+  const allowPublicTournaments = Boolean(features?.allowPublicTournaments);
+  const [visibility, setVisibility] = useState(() => (allowPublicTournaments ? 'public' : 'invited')); // 'public' | 'invited'
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
   const [rules, setRules] = useState('');
@@ -36,10 +37,15 @@ export function TournamentCreateModal({ open, onClose, onCreated, allowedFormats
   const [error, setError] = useState('');
 
   useEffect(() => {
-    if (open && formatOptions.length > 0 && !formatOptions.some((f) => f.key === format)) {
-      setFormat(formatOptions[0].key);
+    if (open) {
+      if (!allowPublicTournaments && visibility !== 'invited') {
+        setVisibility('invited');
+      }
+      if (formatOptions.length > 0 && !formatOptions.some((f) => f.key === format)) {
+        setFormat(formatOptions[0].key);
+      }
     }
-  }, [open, formatOptions, format]);
+  }, [open, allowPublicTournaments, visibility, formatOptions, format]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -293,39 +299,41 @@ export function TournamentCreateModal({ open, onClose, onCreated, allowedFormats
               </div>
             </div>
 
-            {/* 3. Visibility Control (Compact) */}
-            <div>
-              <label className="label font-bold text-slate-800 text-xs mb-1">
-                👁️ Visibility
-              </label>
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() => setVisibility('public')}
-                  className={`px-3 py-2 rounded-xl border text-left transition ${
-                    visibility === 'public'
-                      ? 'bg-emerald-50 border-emerald-400 ring-1 ring-emerald-500/20'
-                      : 'bg-white border-slate-200 hover:border-slate-300'
-                  }`}
-                >
-                  <div className="font-bold text-xs text-slate-900">🌐 Public</div>
-                  <p className="text-[10px] text-slate-500 leading-tight mt-0.5">All users can view</p>
-                </button>
+            {/* 3. Visibility Control (Shown only when Public/Open tournaments enabled by Super Admin) */}
+            {allowPublicTournaments && (
+              <div>
+                <label className="label font-bold text-slate-800 text-xs mb-1">
+                  👁️ Visibility
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setVisibility('public')}
+                    className={`px-3 py-2 rounded-xl border text-left transition ${
+                      visibility === 'public'
+                        ? 'bg-emerald-50 border-emerald-400 ring-1 ring-emerald-500/20'
+                        : 'bg-white border-slate-200 hover:border-slate-300'
+                    }`}
+                  >
+                    <div className="font-bold text-xs text-slate-900">🌐 Public</div>
+                    <p className="text-[10px] text-slate-500 leading-tight mt-0.5">All users can view</p>
+                  </button>
 
-                <button
-                  type="button"
-                  onClick={() => setVisibility('invited')}
-                  className={`px-3 py-2 rounded-xl border text-left transition ${
-                    visibility === 'invited'
-                      ? 'bg-amber-50 border-amber-400 ring-1 ring-amber-500/20'
-                      : 'bg-white border-slate-200 hover:border-slate-300'
-                  }`}
-                >
-                  <div className="font-bold text-xs text-slate-900">🔒 Invited Only</div>
-                  <p className="text-[10px] text-slate-500 leading-tight mt-0.5">Only invited teams</p>
-                </button>
+                  <button
+                    type="button"
+                    onClick={() => setVisibility('invited')}
+                    className={`px-3 py-2 rounded-xl border text-left transition ${
+                      visibility === 'invited'
+                        ? 'bg-amber-50 border-amber-400 ring-1 ring-amber-500/20'
+                        : 'bg-white border-slate-200 hover:border-slate-300'
+                    }`}
+                  >
+                    <div className="font-bold text-xs text-slate-900">🔒 Invited Only</div>
+                    <p className="text-[10px] text-slate-500 leading-tight mt-0.5">Only invited teams</p>
+                  </button>
+                </div>
               </div>
-            </div>
+            )}
 
             {/* 4. Venue & Grounds */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">

@@ -281,11 +281,28 @@ export function evaluateMatchQuota(sub, monthlyMatchesUsed = 0) {
   };
 }
 
-/** Determine whether a user can create a tournament using (1) unlimited plan, (2) optional 1-time free trial (if enabled by Super Admin), or (3) purchased tournament credits (₹50 / ₹500). Welcome free matches NEVER count for tournaments. */
-export function evaluateTournamentQuota(sub, totalTournamentsCreated = 0, features = {}) {
-  const totalCreated = Math.max(0, Math.floor(Number(totalTournamentsCreated) || 0));
+/** Add exact calendar years, clamping Feb 29 safely to Feb 28 in non-leap years. */
+export function addCalendarYears(startDate = new Date(), years = 1) {
+  const base = new Date(startDate);
+  const targetYear = base.getFullYear() + Math.round(Number(years) || 1);
+  const targetMonth = base.getMonth();
+  const lastDay = new Date(targetYear, targetMonth + 1, 0).getDate();
+  return new Date(
+    targetYear,
+    targetMonth,
+    Math.min(base.getDate(), lastDay),
+    base.getHours(),
+    base.getMinutes(),
+    base.getSeconds(),
+    base.getMilliseconds()
+  );
+}
+
+/** Determine whether a user can create a tournament using (1) unlimited plan, (2) yearly free allowance (renews 1 calendar year after use), or (3) purchased tournament credits (₹50 / ₹500). Welcome free matches NEVER count for tournaments. */
+export function evaluateTournamentQuota(sub, yearlyFreeTournamentsUsed = 0, features = {}, nextFreeTournamentAt = null) {
+  const totalCreated = Math.max(0, Math.floor(Number(yearlyFreeTournamentsUsed) || 0));
   const tournamentCredits = Math.max(0, Math.floor(Number(sub?.tournamentCredits) || 0));
-  const freeTrialLimit = Math.max(0, Math.floor(Number(features?.subscriptionFreeTournamentLimit ?? 0)));
+  const freeTrialLimit = Math.max(0, Math.floor(Number(features?.subscriptionFreeTournamentLimit ?? 1)));
 
   if (!sub?.systemEnabled) {
     return {
@@ -298,6 +315,7 @@ export function evaluateTournamentQuota(sub, totalTournamentsCreated = 0, featur
       freeLimit: null,
       totalCreated,
       freeRemaining: null,
+      nextFreeTournamentAt: null,
       tournamentCredits,
     };
   }
@@ -312,6 +330,7 @@ export function evaluateTournamentQuota(sub, totalTournamentsCreated = 0, featur
       freeLimit: null,
       totalCreated,
       freeRemaining: null,
+      nextFreeTournamentAt: null,
       tournamentCredits,
     };
   }
@@ -321,11 +340,12 @@ export function evaluateTournamentQuota(sub, totalTournamentsCreated = 0, featur
       allowed: true,
       reached: false,
       unlimited: false,
-      reason: 'free_trial',
+      reason: 'yearly_free',
       consumesCredit: false,
       freeLimit: freeTrialLimit,
       totalCreated,
       freeRemaining: freeTrialLimit - totalCreated,
+      nextFreeTournamentAt: null,
       tournamentCredits,
     };
   }
@@ -340,6 +360,7 @@ export function evaluateTournamentQuota(sub, totalTournamentsCreated = 0, featur
       freeLimit: freeTrialLimit,
       totalCreated,
       freeRemaining: 0,
+      nextFreeTournamentAt: nextFreeTournamentAt || null,
       tournamentCredits,
     };
   }
@@ -353,6 +374,7 @@ export function evaluateTournamentQuota(sub, totalTournamentsCreated = 0, featur
     freeLimit: freeTrialLimit,
     totalCreated,
     freeRemaining: 0,
+    nextFreeTournamentAt: nextFreeTournamentAt || null,
     tournamentCredits: 0,
   };
 }

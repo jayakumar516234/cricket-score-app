@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { canManageMatch, buildMatchListScope } from '../src/utils/permissions.js';
-import { resolveUserSubscription, evaluateMatchQuota, evaluateTournamentQuota, computePlanExpiry } from '../src/middleware/auth.js';
+import { resolveUserSubscription, evaluateMatchQuota, evaluateTournamentQuota, computePlanExpiry, addCalendarYears } from '../src/middleware/auth.js';
 import { config as appConfig } from '../src/config.js';
 import { isRazorpayReady, getRazorpayKeyMode, verifyCheckoutSignature, verifyWebhookSignature } from '../src/utils/razorpay.js';
 import { DEFAULT_FEATURE_FLAGS, DEFAULT_SUBSCRIPTION_PLANS, DEFAULT_MATCH_CREDIT_PACKS, DEFAULT_TOURNAMENT_CREDIT_PACKS, normalizeBallSyncInterval, normalizeSubscriptionPlans, normalizeMatchCreditPacks, normalizeTournamentCreditPacks } from '../src/models/AppConfig.js';
@@ -89,7 +89,7 @@ test('subscription gating: everything is free when disabled; 3 tiers enforce adF
   assert.equal(plans[1].price, 29);
   assert.equal(plans[1].enabled, false);
   assert.equal(plans[1].monthlyMatchLimit, 5);
-  assert.equal(plans[2].price, 59);
+  assert.equal(plans[2].price, 49);
   assert.equal(plans[2].enabled, false);
   assert.equal(plans[2].unlimitedMatches, true);
   assert.equal(plans[2].unlimitedTournaments, true);
@@ -240,11 +240,24 @@ test('calendar date-to-date subscription expiry and tournament packs/welcome iso
   const tBlocked = evaluateTournamentQuota(userWithMatchCreditsOnly, 0, featuresPaidTrn);
   assert.equal(tBlocked.allowed, false);
 
-  // User with 1 free trial tournament enabled (limit=1) gets 1st free, 2nd requires tournament credit or unlimited
+  // User with 1 yearly free tournament enabled (limit=1) gets 1st free, 2nd in same year requires tournament credit or unlimited
   const featuresTrial = { ...featuresPaidTrn, subscriptionFreeTournamentLimit: 1 };
   const tTrial1 = evaluateTournamentQuota(userWithMatchCreditsOnly, 0, featuresTrial);
   assert.equal(tTrial1.allowed, true);
-  assert.equal(tTrial1.reason, 'free_trial');
+  assert.equal(tTrial1.reason, 'yearly_free');
+
+  const janNext = addCalendarYears(new Date(2026, 0, 15), 1);
+  assert.equal(janNext.getFullYear(), 2027);
+  assert.equal(janNext.getMonth(), 0);
+  assert.equal(janNext.getDate(), 15);
+  const mayNext = addCalendarYears(new Date(2026, 4, 10), 1);
+  assert.equal(mayNext.getFullYear(), 2027);
+  assert.equal(mayNext.getMonth(), 4);
+  assert.equal(mayNext.getDate(), 10);
+  const leapNext = addCalendarYears(new Date(2024, 1, 29), 1);
+  assert.equal(leapNext.getFullYear(), 2025);
+  assert.equal(leapNext.getMonth(), 1);
+  assert.equal(leapNext.getDate(), 28);
 
   const userWithTrnCredit = resolveUserSubscription(
     { subscription: { status: 'free' }, tournamentCredits: 12 },

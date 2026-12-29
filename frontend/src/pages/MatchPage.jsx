@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, Crosshair, Loader2, Play, Trophy, Undo2, Crown, UserPlus, X, Volume2, VolumeX, Download, Image as ImageIcon, QrCode, FileText, Check, Clock } from 'lucide-react';
+import { ArrowLeft, Crosshair, Loader2, Play, Trophy, Undo2, Crown, UserPlus, X, Volume2, VolumeX, Download, Image as ImageIcon, QrCode, FileText, Check, Clock, ChevronDown, ChevronUp } from 'lucide-react';
 import { api } from '../api.js';
 import { useFetch, invalidateCache, seedCache } from '../useFetch.js';
 import { useAuth } from '../context/AuthContext.jsx';
@@ -852,6 +852,8 @@ function LiveView({ view, act, busy, id, queueProps }) {
   const [changingBatter, setChangingBatter] = useState(null); // null | 'striker' | 'nonStriker'
   const [strikerOverride, setStrikerOverride] = useState('');
   const [nonStrikerOverride, setNonStrikerOverride] = useState('');
+  const [scoreboardExpanded, setScoreboardExpanded] = useState(true);
+  const [oversExpanded, setOversExpanded] = useState(false);
   const canAddSquadPlayer = Boolean(manage && !st.completed);
   const battingSide = inn.battingTeam === match.homeTeam.id ? 'home' : 'away';
   const bowlingSide = battingSide === 'home' ? 'away' : 'home';
@@ -1093,26 +1095,46 @@ function LiveView({ view, act, busy, id, queueProps }) {
             </p>
           )}
 
-          {/* Batters at crease (shows immediately upon choosing, before first ball!) */}
-          {displayBatters.length > 0 && (
-            <BatTable
-              dark
-              state={{ ...st, battingCard: displayBatters }}
-              onEditPlayer={manage && !st.completed ? openPlayerEditor : undefined}
-            />
+          {/* Collapsible Batters · Bowler · Current Over Header */}
+          <button
+            type="button"
+            onClick={() => setScoreboardExpanded((v) => !v)}
+            className="w-full flex items-center justify-between gap-2 rounded-lg bg-white/8 hover:bg-white/12 px-2.5 py-1 text-[11px] font-bold text-slate-200 transition cursor-pointer"
+          >
+            <span className="truncate">
+              Live Match Details · Batters · Bowler · Over
+            </span>
+            {scoreboardExpanded ? (
+              <ChevronUp className="h-4 w-4 text-pitch-300 shrink-0" />
+            ) : (
+              <ChevronDown className="h-4 w-4 text-pitch-300 shrink-0" />
+            )}
+          </button>
+
+          {scoreboardExpanded && (
+            <div className="space-y-1.5">
+              {/* Batters at crease (shows immediately upon choosing, before first ball!) */}
+              {displayBatters.length > 0 && (
+                <BatTable
+                  dark
+                  state={{ ...st, battingCard: displayBatters }}
+                  onEditPlayer={manage && !st.completed ? openPlayerEditor : undefined}
+                />
+              )}
+
+              {/* Active Bowler (shows immediately upon choosing, before first ball!) */}
+              {displayBowlingCard.length > 0 && (
+                <BowlTable
+                  dark
+                  state={{ ...st, bowler: bowler, bowlingCard: displayBowlingCard }}
+                  onEditPlayer={manage && !st.completed ? openPlayerEditor : undefined}
+                />
+              )}
+
+              {/* Current Over Balls Strip */}
+              <CurrentOverStrip dark state={st} />
+            </div>
           )}
-          
-          {/* Active Bowler (shows immediately upon choosing, before first ball!) */}
-          {displayBowlingCard.length > 0 && (
-            <BowlTable
-              dark
-              state={{ ...st, bowler: bowler, bowlingCard: displayBowlingCard }}
-              onEditPlayer={manage && !st.completed ? openPlayerEditor : undefined}
-            />
-          )}
-          
-          {/* Current Over Balls Strip */}
-          <CurrentOverStrip dark state={st} />
         </div>
       </section>
 
@@ -1403,10 +1425,26 @@ function LiveView({ view, act, busy, id, queueProps }) {
             </div>
           </section>
 
-          {/* ─── Match History & Previous Overs (Cleanly lower down, doesn't interfere with scoring) ─── */}
+          {/* ─── Match History & Previous Overs (Collapsible with side arrow) ─── */}
           <section className="card p-2.5 sm:p-3 space-y-1.5">
-            <ExtrasLine state={st} />
-            <PreviousOversList state={st} />
+            <button
+              type="button"
+              onClick={() => setOversExpanded((v) => !v)}
+              className="w-full flex items-center justify-between gap-2 text-left text-xs font-extrabold text-slate-800 cursor-pointer"
+            >
+              <span>Overs &amp; Extras ({st.extras?.total || 0} ext)</span>
+              {oversExpanded ? (
+                <ChevronUp className="h-4 w-4 text-slate-500 shrink-0" />
+              ) : (
+                <ChevronDown className="h-4 w-4 text-slate-500 shrink-0" />
+              )}
+            </button>
+            {oversExpanded && (
+              <div className="pt-1 border-t border-slate-100 space-y-1.5">
+                <ExtrasLine state={st} />
+                <PreviousOversList state={st} />
+              </div>
+            )}
           </section>
         </>
       )}
