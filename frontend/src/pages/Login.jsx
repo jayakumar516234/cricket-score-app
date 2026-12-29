@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { Eye, EyeOff, Lock, User, Loader2, AlertTriangle, LogIn } from 'lucide-react';
+import { Eye, EyeOff, Lock, User, Loader2, AlertTriangle, LogIn, MessageCircle, KeyRound } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.jsx';
-import { ErrorBox, CricketBallIcon } from '../components/ui.jsx';
+import { api } from '../api.js';
+import { ErrorBox, CricketBallIcon, Modal } from '../components/ui.jsx';
 import { LanguageSelect } from '../components/LanguageSwitcher.jsx';
 import { SignUpModal } from '../components/SignUpModal.jsx';
 
@@ -17,6 +18,13 @@ export default function Login({ defaultSignUpOpen = false }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [signUpOpen, setSignUpOpen] = useState(defaultSignUpOpen);
+
+  // Forgot Password modal state
+  const [forgotOpen, setForgotOpen] = useState(false);
+  const [forgotId, setForgotId] = useState('');
+  const [forgotBusy, setForgotBusy] = useState(false);
+  const [forgotErr, setForgotErr] = useState('');
+  const [forgotRes, setForgotRes] = useState(null);
 
   useEffect(() => {
     setSignUpOpen(defaultSignUpOpen);
@@ -49,6 +57,34 @@ export default function Login({ defaultSignUpOpen = false }) {
     } catch (err) {
       setError(err.message || 'Login failed');
       setBusy(false);
+    }
+  };
+
+  const openForgotModal = () => {
+    setForgotId(identifier.trim());
+    setForgotErr('');
+    setForgotRes(null);
+    setForgotOpen(true);
+  };
+
+  const submitForgot = async (e) => {
+    e.preventDefault();
+    if (!forgotId.trim()) {
+      setForgotErr('Enter your username or mobile number');
+      return;
+    }
+    setForgotBusy(true);
+    setForgotErr('');
+    try {
+      const res = await api('/auth/forgot-password', {
+        method: 'POST',
+        body: { identifier: forgotId.trim() },
+      });
+      setForgotRes(res);
+    } catch (err) {
+      setForgotErr(err.message || 'Could not process request');
+    } finally {
+      setForgotBusy(false);
     }
   };
 
@@ -110,9 +146,18 @@ export default function Login({ defaultSignUpOpen = false }) {
 
         {/* Password */}
         <div>
-          <label className="label text-xs font-bold text-slate-700" htmlFor="password">
-            {t('login.password') || 'Password'}
-          </label>
+          <div className="flex items-center justify-between gap-2 mb-1">
+            <label className="label !mb-0 text-xs font-bold text-slate-700" htmlFor="password">
+              {t('login.password') || 'Password'}
+            </label>
+            <button
+              type="button"
+              onClick={openForgotModal}
+              className="text-xs font-bold text-pitch-700 hover:text-pitch-800 hover:underline"
+            >
+              Forgot password?
+            </button>
+          </div>
           <div className="relative">
             <Lock className="absolute left-3 top-3 h-4 w-4 text-slate-400" aria-hidden />
             <input
@@ -174,6 +219,84 @@ export default function Login({ defaultSignUpOpen = false }) {
       </form>
 
       <SignUpModal open={signUpOpen} onClose={closeSignUp} onSwitchToLogin={closeSignUp} />
+
+      <Modal open={forgotOpen} onClose={() => setForgotOpen(false)} title="Forgot Password (WhatsApp)">
+        {forgotRes ? (
+          <div className="space-y-4 text-xs sm:text-sm">
+            <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3.5 text-emerald-900 space-y-1">
+              <div className="font-black flex items-center gap-1.5">
+                <MessageCircle className="h-4 w-4 text-emerald-600" />
+                <span>{forgotRes.mode === 'whatsapp_auto' ? 'Reset Link Sent!' : 'Request Link on WhatsApp'}</span>
+              </div>
+              <p className="text-xs leading-relaxed text-emerald-800">{forgotRes.message}</p>
+            </div>
+
+            {forgotRes.mode !== 'whatsapp_auto' && forgotRes.supportWhatsApp && (
+              <a
+                href={`https://api.whatsapp.com/send?phone=${forgotRes.supportWhatsApp}&text=${encodeURIComponent(
+                  `Hi Admin, I forgot my Cricket Score password.\nUsername / Phone: ${forgotId.trim()}\nPlease send me a password reset link.`
+                )}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="btn btn-green w-full justify-center py-2.5 text-sm font-black shadow-md"
+              >
+                <MessageCircle className="h-4 w-4" />
+                <span>Get Reset Link on WhatsApp</span>
+              </a>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setForgotOpen(false)}
+              className="btn btn-outline w-full justify-center text-xs font-bold"
+            >
+              Back to Login
+            </button>
+          </div>
+        ) : (
+          <form onSubmit={submitForgot} className="space-y-3.5 text-xs sm:text-sm">
+            <p className="text-xs text-slate-600">
+              Enter your team username or mobile number. We&apos;ll open WhatsApp so you can receive a password reset link.
+            </p>
+            <ErrorBox message={forgotErr} />
+            <div>
+              <label className="label text-xs font-bold text-slate-700" htmlFor="forgot-id">
+                Username or Mobile Number
+              </label>
+              <div className="relative">
+                <User className="absolute left-3 top-3 h-4 w-4 text-slate-400" />
+                <input
+                  id="forgot-id"
+                  type="text"
+                  autoCapitalize="none"
+                  className="input pl-9"
+                  value={forgotId}
+                  onChange={(e) => setForgotId(e.target.value)}
+                  placeholder="e.g. username or 9876543210"
+                  required
+                />
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setForgotOpen(false)}
+                className="btn btn-outline text-xs font-bold"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={forgotBusy}
+                className="btn btn-green text-xs font-black"
+              >
+                {forgotBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <KeyRound className="h-3.5 w-3.5" />}
+                <span>Continue</span>
+              </button>
+            </div>
+          </form>
+        )}
+      </Modal>
     </div>
   );
 }

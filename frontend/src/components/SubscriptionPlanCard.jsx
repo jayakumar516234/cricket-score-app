@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Crown, ChevronRight, CheckCircle2, Sparkles, ShieldCheck, Loader2, Gift, Tag, Trophy } from 'lucide-react';
+import { Crown, ChevronRight, CheckCircle2, Sparkles, ShieldCheck, Loader2, Gift, Tag, Trophy, MessageCircle } from 'lucide-react';
 import { api } from '../api.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import { invalidateCache, useFetch } from '../useFetch.js';
@@ -558,6 +558,27 @@ export function SubscriptionPlanCard({
               })}
             </div>
           )}
+
+          {/* Trust & Fast WhatsApp Support Bar */}
+          <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 px-3 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="flex items-center gap-2 min-w-0">
+              <ShieldCheck className="h-4 w-4 text-emerald-700 shrink-0" />
+              <span className="text-[11px] font-bold text-emerald-950">
+                Instant activation · Match &amp; tournament credits never expire
+              </span>
+            </div>
+            <a
+              href={`https://wa.me/91${String(meData?.supportWhatsApp || features?.supportWhatsApp || '9363639612').replace(/\D/g, '').slice(-10)}?text=${encodeURIComponent(
+                `Hi Support, I need help with Subscription / Match Credits${user?.username ? ` (@${user.username})` : ''}.`
+              )}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 px-2.5 py-1 text-[11px] font-black text-white shadow-2xs shrink-0"
+            >
+              <MessageCircle className="h-3.5 w-3.5" />
+              <span>WhatsApp Help</span>
+            </a>
+          </div>
         </div>
       </Modal>
     </>

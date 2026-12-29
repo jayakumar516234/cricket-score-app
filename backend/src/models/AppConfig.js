@@ -435,6 +435,7 @@ export const DEFAULT_FEATURE_FLAGS = {
   adBannerImage: '',            // 1200x200 (6:1) banner data URL or https image URL
   adBannerLink: '',             // Optional sponsor click URL
   adBannerAlt: 'Sponsored Banner',
+  supportWhatsApp: '9363639612', // Support / Admin 10-digit WhatsApp number for Forgot Password & Help requests
 };
 
 export function normalizeBallSyncInterval(val) {
@@ -508,6 +509,8 @@ export async function getFeatureFlags() {
   merged.helpGuideEnabled = typeof doc?.value?.helpGuideEnabled === 'boolean'
     ? doc.value.helpGuideEnabled
     : DEFAULT_FEATURE_FLAGS.helpGuideEnabled;
+  const rawWa = String(doc?.value?.supportWhatsApp || DEFAULT_FEATURE_FLAGS.supportWhatsApp).replace(/\D/g, '');
+  merged.supportWhatsApp = rawWa.length >= 10 ? rawWa.slice(-10) : DEFAULT_FEATURE_FLAGS.supportWhatsApp;
   merged.subscriptionOfferBannerEnabled = typeof doc?.value?.subscriptionOfferBannerEnabled === 'boolean'
     ? doc.value.subscriptionOfferBannerEnabled
     : DEFAULT_FEATURE_FLAGS.subscriptionOfferBannerEnabled;

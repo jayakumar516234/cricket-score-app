@@ -40,6 +40,8 @@ const userSchema = new mongoose.Schema(
     welcomeBonusClaimed: { type: Boolean, default: false }, // One-time first-login 5 free matches claim (not valid for tournaments)
     welcomeBonusClaimedAt: { type: Date, default: null },
     helpGuideEnabled: { type: Boolean, default: null }, // true = show 1-time Dashboard highlight guide, then auto-false
+    resetTokenHash: { type: String, default: '', select: false },
+    resetTokenExpiresAt: { type: Date, default: null, select: false },
     lastActiveAt: { type: Date, default: null },
     lastLoginAt: { type: Date, default: null },
   },

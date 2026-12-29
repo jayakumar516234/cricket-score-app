@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
-import { Shield, Eye, EyeOff, Save, RotateCcw, Loader2, CheckCircle2, Info, Radio, MessageSquare, Zap, Trophy, Globe, Wifi, Users, Crown, ImagePlus, Trash2, ChevronRight, HelpCircle } from 'lucide-react';
+import { Shield, Eye, EyeOff, Save, RotateCcw, Loader2, CheckCircle2, Info, Radio, MessageSquare, Zap, Trophy, Globe, Wifi, Users, Crown, ImagePlus, Trash2, ChevronRight, HelpCircle, Download } from 'lucide-react';
 import { api } from '../api.js';
 import { invalidateCache } from '../useFetch.js';
 import { useAuth } from '../context/AuthContext.jsx';
@@ -86,6 +86,7 @@ export default function SuperAdminConfig() {
     languageSelectionEnabled: false,
     allowUserPlayingXiSetting: true,
     helpGuideEnabled: true,
+    supportWhatsApp: '9363639612',
     defaultPlayingXiMode: 'fixed',
     subscriptionEnabled: false,
     subscriptionTitle: 'Pro & Tournament Plan',
@@ -98,6 +99,7 @@ export default function SuperAdminConfig() {
   });
   const bannerInputRef = useRef(null);
   const [bannerBusy, setBannerBusy] = useState(false);
+  const [backupBusy, setBackupBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -218,7 +220,41 @@ export default function SuperAdminConfig() {
             Control which navigation menus are shown to each user role.
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-wrap">
+          <button
+            type="button"
+            disabled={backupBusy}
+            onClick={async () => {
+              setBackupBusy(true);
+              setError('');
+              try {
+                const token = localStorage.getItem('token');
+                const base = import.meta.env.VITE_API_URL || '';
+                const res = await fetch(`${base}/api/config/backup`, {
+                  headers: token ? { Authorization: `Bearer ${token}` } : {},
+                });
+                if (!res.ok) throw new Error('Could not download backup');
+                const blob = await res.blob();
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `cricket-db-backup-${new Date().toISOString().slice(0, 10)}.json`;
+                document.body.appendChild(a);
+                a.click();
+                a.remove();
+                URL.revokeObjectURL(url);
+              } catch (e) {
+                setError(e.message || 'Backup download failed');
+              } finally {
+                setBackupBusy(false);
+              }
+            }}
+            className="btn btn-outline text-xs !py-1.5 !px-3 text-emerald-700 border-emerald-300 hover:bg-emerald-50 font-bold"
+            title="Download full JSON database snapshot"
+          >
+            {backupBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}
+            <span>DB Backup</span>
+          </button>
           <button
             type="button"
             onClick={handleReset}
@@ -355,6 +391,30 @@ export default function SuperAdminConfig() {
                 }`}
               />
             </button>
+          </div>
+
+          {/* Support WhatsApp Number for Forgot Password */}
+          <div className="rounded-xl bg-white/5 border border-white/10 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:col-span-2">
+            <div>
+              <div className="flex items-center gap-2">
+                <MessageSquare className="h-4 w-4 text-emerald-400" />
+                <span className="text-xs sm:text-sm font-bold text-white">Support WhatsApp (Forgot Password)</span>
+              </div>
+              <p className="text-[10px] text-slate-300 mt-0.5">
+                Users tap &ldquo;Forgot password?&rdquo; on Login to request a WhatsApp reset link from this number.
+              </p>
+            </div>
+            <input
+              type="tel"
+              maxLength={14}
+              value={features.supportWhatsApp || ''}
+              onChange={(e) => {
+                setFeatures((prev) => ({ ...prev, supportWhatsApp: e.target.value }));
+                setSaved(false);
+              }}
+              placeholder="9363639612"
+              className="w-full sm:w-44 rounded-lg border border-white/15 bg-white/10 px-3 py-1.5 text-xs font-mono font-bold text-white placeholder-slate-400 focus:border-emerald-400 focus:outline-none"
+            />
           </div>
 
           {/* Live Fan Chat & Reactions */}
@@ -612,6 +672,30 @@ export default function SuperAdminConfig() {
             </button>
           </div>
 
+          {/* Support WhatsApp Number for Forgot Password */}
+          <div className="rounded-xl bg-white/5 border border-white/10 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:col-span-2">
+            <div>
+              <div className="flex items-center gap-2">
+                <MessageSquare className="h-4 w-4 text-emerald-400" />
+                <span className="text-xs sm:text-sm font-bold text-white">Support WhatsApp (Forgot Password)</span>
+              </div>
+              <p className="text-[10px] text-slate-300 mt-0.5">
+                Users tap &ldquo;Forgot password?&rdquo; on Login to request a WhatsApp reset link from this number.
+              </p>
+            </div>
+            <input
+              type="tel"
+              maxLength={14}
+              value={features.supportWhatsApp || ''}
+              onChange={(e) => {
+                setFeatures((prev) => ({ ...prev, supportWhatsApp: e.target.value }));
+                setSaved(false);
+              }}
+              placeholder="9363639612"
+              className="w-full sm:w-44 rounded-lg border border-white/15 bg-white/10 px-3 py-1.5 text-xs font-mono font-bold text-white placeholder-slate-400 focus:border-emerald-400 focus:outline-none"
+            />
+          </div>
+
           {/* Tournament Formats Master Control (Global ON/OFF · 1, 2, or all 3) */}
           <div className="rounded-xl bg-white/5 border border-white/10 p-3 flex flex-col gap-3 sm:col-span-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -708,6 +792,30 @@ export default function SuperAdminConfig() {
             </button>
           </div>
 
+          {/* Support WhatsApp Number for Forgot Password */}
+          <div className="rounded-xl bg-white/5 border border-white/10 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:col-span-2">
+            <div>
+              <div className="flex items-center gap-2">
+                <MessageSquare className="h-4 w-4 text-emerald-400" />
+                <span className="text-xs sm:text-sm font-bold text-white">Support WhatsApp (Forgot Password)</span>
+              </div>
+              <p className="text-[10px] text-slate-300 mt-0.5">
+                Users tap &ldquo;Forgot password?&rdquo; on Login to request a WhatsApp reset link from this number.
+              </p>
+            </div>
+            <input
+              type="tel"
+              maxLength={14}
+              value={features.supportWhatsApp || ''}
+              onChange={(e) => {
+                setFeatures((prev) => ({ ...prev, supportWhatsApp: e.target.value }));
+                setSaved(false);
+              }}
+              placeholder="9363639612"
+              className="w-full sm:w-44 rounded-lg border border-white/15 bg-white/10 px-3 py-1.5 text-xs font-mono font-bold text-white placeholder-slate-400 focus:border-emerald-400 focus:outline-none"
+            />
+          </div>
+
           {/* Module Delete Permissions (Super Admin Control for Team Users) */}
           <div className="rounded-xl bg-white/5 border border-white/10 p-3 flex flex-col gap-3 sm:col-span-3">
             <div>
@@ -790,6 +898,30 @@ export default function SuperAdminConfig() {
             </button>
           </div>
 
+          {/* Support WhatsApp Number for Forgot Password */}
+          <div className="rounded-xl bg-white/5 border border-white/10 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:col-span-2">
+            <div>
+              <div className="flex items-center gap-2">
+                <MessageSquare className="h-4 w-4 text-emerald-400" />
+                <span className="text-xs sm:text-sm font-bold text-white">Support WhatsApp (Forgot Password)</span>
+              </div>
+              <p className="text-[10px] text-slate-300 mt-0.5">
+                Users tap &ldquo;Forgot password?&rdquo; on Login to request a WhatsApp reset link from this number.
+              </p>
+            </div>
+            <input
+              type="tel"
+              maxLength={14}
+              value={features.supportWhatsApp || ''}
+              onChange={(e) => {
+                setFeatures((prev) => ({ ...prev, supportWhatsApp: e.target.value }));
+                setSaved(false);
+              }}
+              placeholder="9363639612"
+              className="w-full sm:w-44 rounded-lg border border-white/15 bg-white/10 px-3 py-1.5 text-xs font-mono font-bold text-white placeholder-slate-400 focus:border-emerald-400 focus:outline-none"
+            />
+          </div>
+
           {/* Subscription Plan Feature ON/OFF (Super Admin Only) */}
           <div className="rounded-xl bg-white/5 border border-white/10 p-3 flex flex-col gap-3 sm:col-span-3">
             <div className="flex flex-wrap items-center justify-between gap-3">
@@ -861,6 +993,30 @@ export default function SuperAdminConfig() {
                 }`}
               />
             </button>
+          </div>
+
+          {/* Support WhatsApp Number for Forgot Password */}
+          <div className="rounded-xl bg-white/5 border border-white/10 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:col-span-2">
+            <div>
+              <div className="flex items-center gap-2">
+                <MessageSquare className="h-4 w-4 text-emerald-400" />
+                <span className="text-xs sm:text-sm font-bold text-white">Support WhatsApp (Forgot Password)</span>
+              </div>
+              <p className="text-[10px] text-slate-300 mt-0.5">
+                Users tap &ldquo;Forgot password?&rdquo; on Login to request a WhatsApp reset link from this number.
+              </p>
+            </div>
+            <input
+              type="tel"
+              maxLength={14}
+              value={features.supportWhatsApp || ''}
+              onChange={(e) => {
+                setFeatures((prev) => ({ ...prev, supportWhatsApp: e.target.value }));
+                setSaved(false);
+              }}
+              placeholder="9363639612"
+              className="w-full sm:w-44 rounded-lg border border-white/15 bg-white/10 px-3 py-1.5 text-xs font-mono font-bold text-white placeholder-slate-400 focus:border-emerald-400 focus:outline-none"
+            />
           </div>
 
           {/* Ad Banner Image & Master Switch (Super Admin Only) */}
@@ -1023,6 +1179,30 @@ export default function SuperAdminConfig() {
                 }`}
               />
             </button>
+          </div>
+
+          {/* Support WhatsApp Number for Forgot Password */}
+          <div className="rounded-xl bg-white/5 border border-white/10 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:col-span-2">
+            <div>
+              <div className="flex items-center gap-2">
+                <MessageSquare className="h-4 w-4 text-emerald-400" />
+                <span className="text-xs sm:text-sm font-bold text-white">Support WhatsApp (Forgot Password)</span>
+              </div>
+              <p className="text-[10px] text-slate-300 mt-0.5">
+                Users tap &ldquo;Forgot password?&rdquo; on Login to request a WhatsApp reset link from this number.
+              </p>
+            </div>
+            <input
+              type="tel"
+              maxLength={14}
+              value={features.supportWhatsApp || ''}
+              onChange={(e) => {
+                setFeatures((prev) => ({ ...prev, supportWhatsApp: e.target.value }));
+                setSaved(false);
+              }}
+              placeholder="9363639612"
+              className="w-full sm:w-44 rounded-lg border border-white/15 bg-white/10 px-3 py-1.5 text-xs font-mono font-bold text-white placeholder-slate-400 focus:border-emerald-400 focus:outline-none"
+            />
           </div>
         </div>
       </div>

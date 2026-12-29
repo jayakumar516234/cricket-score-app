@@ -697,7 +697,9 @@ export default function Settings() {
           </Link>
 
           <a
-            href="https://wa.me/919363639612?text=Hello%20Cricket%20Score%20Support,%20I%20need%20help%20with%20my%20app"
+            href={`https://wa.me/91${String(features?.supportWhatsApp || '9363639612').replace(/\D/g, '').slice(-10)}?text=${encodeURIComponent(
+              `Hello Cricket Score Support, I need help with my app${user?.username ? ` (@${user.username})` : ''}.`
+            )}`}
             target="_blank"
             rel="noopener noreferrer"
             className="flex items-center gap-2 p-2.5 rounded-xl border border-emerald-200 bg-emerald-50/40 hover:bg-emerald-50 transition shadow-2xs"

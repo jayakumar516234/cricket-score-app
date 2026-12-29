@@ -429,3 +429,48 @@ test('live match delete allowed up to 25% of match capped at 5 overs (30 balls)'
   const inn2Match = { _id: 'm2i', createdBy: 'u1', status: 'live', overs: 20, currentInnings: 2 };
   assert.equal(canDeleteMatch(teamOwner, inn2Match, homeTeam, awayTeam, null, flagsOn, 5), false);
 });
+
+test('database backup sanitizer strips auth secrets and prunes expired archives', async () => {
+  const fs = await import('node:fs');
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const { sanitizeUserBackupDoc, pruneOldBackups } = await import('../src/utils/backup.js');
+
+  const safe = sanitizeUserBackupDoc({
+    _id: 'u1',
+    name: 'Captain',
+    username: 'cap1',
+    passwordHash: 'secret-hash',
+    sessionToken: 'secret-session',
+    resetTokenHash: 'secret-reset',
+    resetTokenExpiresAt: new Date(),
+  });
+  assert.equal(safe.name, 'Captain');
+  assert.equal(safe.username, 'cap1');
+  assert.equal('passwordHash' in safe, false);
+  assert.equal('sessionToken' in safe, false);
+  assert.equal('resetTokenHash' in safe, false);
+  assert.equal('resetTokenExpiresAt' in safe, false);
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cric-bak-'));
+  try {
+    const oldFile = path.join(tmpDir, 'cricket-backup-2026-01-01.json.gz');
+    const newFile = path.join(tmpDir, 'cricket-backup-2026-12-28.json.gz');
+    const unrelatedFile = path.join(tmpDir, 'keep-me.txt');
+    fs.writeFileSync(oldFile, 'old');
+    fs.writeFileSync(newFile, 'new');
+    fs.writeFileSync(unrelatedFile, 'keep');
+
+    const nowMs = Date.now();
+    const twentyDaysAgo = new Date(nowMs - 20 * 24 * 60 * 60 * 1000);
+    fs.utimesSync(oldFile, twentyDaysAgo, twentyDaysAgo);
+
+    const removed = pruneOldBackups(tmpDir, 14, nowMs);
+    assert.deepEqual(removed, ['cricket-backup-2026-01-01.json.gz']);
+    assert.equal(fs.existsSync(oldFile), false);
+    assert.equal(fs.existsSync(newFile), true);
+    assert.equal(fs.existsSync(unrelatedFile), true);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});

@@ -3,6 +3,7 @@ import { requireAuth, requireRole } from '../middleware/auth.js';
 import { wrap } from '../utils/http.js';
 import { AppConfig, DEFAULT_MENU_VISIBILITY, ALL_MENU_KEYS, getFeatureFlags, normalizeSubscriptionPlans, normalizeMatchCreditPacks, normalizeTournamentCreditPacks, normalizeBallSyncInterval, normalizeTournamentFormatsConfig } from '../models/AppConfig.js';
 import { audit } from '../utils/audit.js';
+import { buildDatabaseSnapshot } from '../utils/backup.js';
 
 const router = Router();
 
@@ -116,6 +117,7 @@ router.put('/features', requireAuth, requireRole('superadmin'), wrap(async (req,
     adBannerImage,
     adBannerLink,
     adBannerAlt,
+    supportWhatsApp,
   } = req.body;
   const current = await getFeatureFlags();
   const nextDefaultMode = defaultPlayingXiMode === 'fixed' || defaultPlayingXiMode === 'any'
@@ -224,6 +226,9 @@ router.put('/features', requireAuth, requireRole('superadmin'), wrap(async (req,
     adBannerImage: nextBannerImage,
     adBannerLink: nextBannerLink,
     adBannerAlt: adBannerAlt !== undefined ? String(adBannerAlt).trim().slice(0, 80) : (current.adBannerAlt || 'Sponsored Banner'),
+    supportWhatsApp: supportWhatsApp !== undefined
+      ? (String(supportWhatsApp).replace(/\D/g, '').slice(-10) || current.supportWhatsApp || '9363639612')
+      : (current.supportWhatsApp || '9363639612'),
   };
   await AppConfig.findOneAndUpdate(
     { configKey: 'feature_flags' },
@@ -232,6 +237,16 @@ router.put('/features', requireAuth, requireRole('superadmin'), wrap(async (req,
   );
   await audit(req.user, 'config.features.update', 'AppConfig', null, { features: updated });
   res.json({ ok: true, features: updated });
+}));
+
+// GET /api/config/backup — download full JSON database snapshot (Super Admin only; auth secrets stripped)
+router.get('/backup', requireAuth, requireRole('superadmin'), wrap(async (req, res) => {
+  const snapshot = await buildDatabaseSnapshot({ safeForDownload: true });
+  const dateTag = new Date().toISOString().slice(0, 10);
+  await audit(req.user, 'config.backup.download', 'Database', null, { counts: snapshot.meta.counts });
+  res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  res.setHeader('Content-Disposition', `attachment; filename="cricket-db-backup-${dateTag}.json"`);
+  res.send(JSON.stringify(snapshot, null, 2));
 }));
 
 // GET /api/config/features/public — any user or spectator (no login required)

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Pencil, Phone, Plus, Search, Trash2, Users, Activity, Eye, EyeOff, MessageSquare, Shield, LogIn, Loader2 } from 'lucide-react';
+import { Pencil, Phone, Plus, Search, Trash2, Users, Activity, Eye, EyeOff, MessageSquare, Shield, LogIn, Loader2, KeyRound, Copy, Check, MessageCircle } from 'lucide-react';
 import { api, qs } from '../api.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useFetch } from '../useFetch.js';
@@ -33,6 +33,9 @@ export default function UsersPage() {
   const [del, setDel] = useState(null);
   const [busy, setBusy] = useState(false);
   const [impersonateBusy, setImpersonateBusy] = useState(null);
+  const [resetBusyId, setResetBusyId] = useState(null);
+  const [resetLinkModal, setResetLinkModal] = useState(null);
+  const [copiedReset, setCopiedReset] = useState(false);
   const [formError, setFormError] = useState('');
   const [actionError, setActionError] = useState('');
   const [teamsList, setTeamsList] = useState([]);
@@ -132,6 +135,28 @@ export default function UsersPage() {
     } finally {
       setImpersonateBusy(null);
     }
+  };
+
+  const openResetLinkModal = async (u) => {
+    if (resetBusyId || u.role === 'superadmin') return;
+    setActionError('');
+    setCopiedReset(false);
+    setResetBusyId(u.id);
+    try {
+      const res = await api(`/users/${u.id}/reset-link`, { method: 'POST' });
+      setResetLinkModal(res);
+    } catch (e) {
+      setActionError(e.message || 'Failed to generate reset link');
+    } finally {
+      setResetBusyId(null);
+    }
+  };
+
+  const copyResetUrl = () => {
+    if (!resetLinkModal?.resetUrl) return;
+    navigator.clipboard?.writeText(resetLinkModal.resetUrl);
+    setCopiedReset(true);
+    setTimeout(() => setCopiedReset(false), 2000);
   };
 
   return (
@@ -343,6 +368,19 @@ export default function UsersPage() {
                       )}
                       <button
                         type="button"
+                        onClick={() => openResetLinkModal(u)}
+                        disabled={resetBusyId === u.id}
+                        className="btn btn-outline text-xs !py-2.5 px-3 text-emerald-700 border-emerald-200 hover:bg-emerald-50 font-bold shrink-0"
+                        title="Send Password Reset Link on WhatsApp"
+                      >
+                        {resetBusyId === u.id ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <KeyRound className="h-3.5 w-3.5" />
+                        )}
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => {
                           setFormError('');
                           setShowPassword(false);
@@ -518,6 +556,20 @@ export default function UsersPage() {
                                 Login
                               </button>
                             )}
+                            <button
+                              type="button"
+                              className="btn btn-ghost !p-2 text-emerald-600 hover:bg-emerald-50"
+                              disabled={resetBusyId === u.id}
+                              onClick={() => openResetLinkModal(u)}
+                              aria-label={`Send reset link to ${u.name}`}
+                              title="Send Password Reset Link on WhatsApp"
+                            >
+                              {resetBusyId === u.id ? (
+                                <Loader2 className="h-4 w-4 animate-spin" />
+                              ) : (
+                                <KeyRound className="h-4 w-4" />
+                              )}
+                            </button>
                             <button
                               className="btn btn-ghost !p-2"
                               onClick={() => {
@@ -818,6 +870,61 @@ export default function UsersPage() {
         onConfirm={doDelete}
         message={`${del?.name} (@${del?.username}) will lose access immediately. Their teams and matches stay in the app.`}
       />
+
+      <Modal
+        open={!!resetLinkModal}
+        onClose={() => setResetLinkModal(null)}
+        title="Send Password Reset Link (WhatsApp)"
+      >
+        {resetLinkModal && (
+          <div className="space-y-3.5 text-xs sm:text-sm">
+            <div className="rounded-xl border border-emerald-200 bg-emerald-50/80 p-3 space-y-1">
+              <div className="font-black text-slate-900">
+                {resetLinkModal.userName}{resetLinkModal.username ? ` (@${resetLinkModal.username})` : ''}
+              </div>
+              <div className="text-[11px] text-slate-600">
+                Single-use reset link valid for 15 minutes{resetLinkModal.phone ? ` · ${resetLinkModal.phone}` : ''}.
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 p-2">
+              <input
+                type="text"
+                readOnly
+                value={resetLinkModal.resetUrl}
+                className="flex-1 bg-transparent font-mono text-[11px] text-slate-700 focus:outline-none"
+              />
+              <button
+                type="button"
+                onClick={copyResetUrl}
+                className="btn btn-outline !py-1.5 !px-2.5 text-xs font-bold shrink-0"
+              >
+                {copiedReset ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
+                <span>{copiedReset ? 'Copied' : 'Copy'}</span>
+              </button>
+            </div>
+
+            <div className="flex flex-wrap justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setResetLinkModal(null)}
+                className="btn btn-outline text-xs font-bold"
+              >
+                Close
+              </button>
+              <a
+                href={resetLinkModal.whatsappUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="btn btn-green text-xs font-black"
+              >
+                <MessageCircle className="h-4 w-4" />
+                <span>Send on WhatsApp</span>
+              </a>
+            </div>
+          </div>
+        )}
+      </Modal>
     </div>
   );
 }

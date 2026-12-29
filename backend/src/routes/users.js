@@ -1,15 +1,17 @@
 // Super Admin and Admin: manage accounts and track user activity.
 import { Router } from 'express';
+import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
 import { z } from 'zod';
 import { User } from '../models/User.js';
 import { Team } from '../models/Team.js';
 import { Match } from '../models/Match.js';
+import { config } from '../config.js';
 import { getFeatureFlags, normalizeUserTournamentFormats } from '../models/AppConfig.js';
 import { requireAuth, requireRole, publicUser, signImpersonationToken } from '../middleware/auth.js';
 import { HttpError, parse, wrap, escapeRegex, pageParams } from '../utils/http.js';
 import { audit } from '../utils/audit.js';
-import { signupFields, assertUnique } from './auth.js';
+import { signupFields, assertUnique, hashResetToken, buildWhatsAppResetUrl } from './auth.js';
 import { ensureDefaultTeamForUser, provisionMissingDefaultTeamsForAllUsers } from '../utils/defaultTeam.js';
 
 const router = Router();
@@ -211,6 +213,53 @@ router.post('/:id/impersonate', requireRole('superadmin'), wrap(async (req, res)
   });
 
   res.json({ token, user: publicUser(target, features) });
+}));
+
+// Admin / Super Admin generates a 15-minute single-use password reset link to send to the user on WhatsApp
+router.post('/:id/reset-link', wrap(async (req, res) => {
+  const user = await User.findById(req.params.id);
+  if (!user) throw new HttpError(404, 'User not found');
+  if (user.role === 'superadmin') throw new HttpError(403, 'Cannot generate reset links for Super Admin here');
+  if (req.user.role !== 'superadmin' && user.role === 'admin') {
+    throw new HttpError(403, 'Only Super Admin can generate reset links for Admin accounts');
+  }
+  if (!user.active) {
+    throw new HttpError(400, 'This account is disabled. Enable it before resetting password.');
+  }
+
+  const rawToken = crypto.randomBytes(32).toString('hex');
+  const expiresAt = new Date(Date.now() + 15 * 60 * 1000);
+  user.resetTokenHash = hashResetToken(rawToken);
+  user.resetTokenExpiresAt = expiresAt;
+  await user.save();
+
+  const origin = (
+    req.get('origin') ||
+    req.get('referer')?.match(/^https?:\/\/[^/]+/i)?.[0] ||
+    config.clientOrigin ||
+    'http://localhost:5173'
+  ).replace(/\/+$/, '');
+  const resetUrl = `${origin}/reset-password/${rawToken}`;
+  const whatsappUrl = buildWhatsAppResetUrl({
+    phone: user.phone,
+    resetUrl,
+    userName: user.name,
+  });
+
+  await audit(req.user, 'user.reset_link.create', 'User', user._id, {
+    username: user.username,
+    phone: user.phone || '',
+  });
+
+  res.json({
+    ok: true,
+    resetUrl,
+    whatsappUrl,
+    phone: user.phone || null,
+    userName: user.name,
+    username: user.username || null,
+    expiresAt,
+  });
 }));
 
 router.delete('/:id', wrap(async (req, res) => {

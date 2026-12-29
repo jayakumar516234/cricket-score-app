@@ -57,19 +57,29 @@ export default function CreateMatch() {
   const usingCreditNow = Boolean(features?.subscriptionEnabled && !isAdmin && subQuota?.consumesCredit);
   const [upgradeOpen, setUpgradeOpen] = useState(false);
 
-  const [f, setF] = useState({
-    name: '',
-    homeTeam: searchParams.get('home') || '',
-    awayTeam: searchParams.get('away') || '',
-    guestTeamName: 'Guest XI',
-    format: 'T10',
-    overs: 10,
-    date: '',
-    venue: '',
-    tossWinner: '',
-    tossDecision: 'bat',
-    tieBreaker: 'tie',
-    mode: (showOfflineFeature && typeof window !== 'undefined' && localStorage.getItem('cricket_scoring_mode') === 'offline') ? 'offline' : 'online',
+  const [f, setF] = useState(() => {
+    let savedOvers = 10;
+    let savedVenue = '';
+    try {
+      const ov = Number(localStorage.getItem('cricket_last_overs'));
+      if (Number.isInteger(ov) && ov >= 1 && ov <= 100) savedOvers = ov;
+      savedVenue = localStorage.getItem('cricket_last_venue') || '';
+    } catch {}
+    const fmt = savedOvers === 20 ? 'T20' : savedOvers === 10 ? 'T10' : savedOvers === 50 ? 'ODI' : 'Custom';
+    return {
+      name: '',
+      homeTeam: searchParams.get('home') || '',
+      awayTeam: searchParams.get('away') || '',
+      guestTeamName: 'Guest XI',
+      format: fmt,
+      overs: savedOvers,
+      date: '',
+      venue: savedVenue,
+      tossWinner: '',
+      tossDecision: 'bat',
+      tieBreaker: 'tie',
+      mode: (showOfflineFeature && typeof window !== 'undefined' && localStorage.getItem('cricket_scoring_mode') === 'offline') ? 'offline' : 'online',
+    };
   });
 
   // Force online mode when offline mode is disabled globally
@@ -484,6 +494,8 @@ export default function CreateMatch() {
       try {
         const savedAwayId = res?.match?.awayTeam?.id || (isGuest ? 'guest' : f.awayTeam);
         localStorage.setItem(`cricket_last_opponent_${f.homeTeam}`, savedAwayId);
+        if (Number(f.overs) > 0) localStorage.setItem('cricket_last_overs', String(Number(f.overs)));
+        if (f.venue?.trim()) localStorage.setItem('cricket_last_venue', f.venue.trim());
       } catch {}
       // In default Open Squad mode, skip the 15-player picker screen and enter the live match directly
       let initialView = res?.match ? res : null;
@@ -649,6 +661,31 @@ export default function CreateMatch() {
         {/* Form Body */}
         <form onSubmit={submit} noValidate className="p-3 space-y-2.5 bg-slate-50/60">
           <ErrorBox message={formError} />
+
+          {/* ⚡ 1-Tap Instant Ground Match Bar */}
+          {!liveMatchBlocked && (
+            <div className="flex items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50/80 px-2.5 py-1.5 text-[11px]">
+              <span className="font-bold text-emerald-900 truncate">
+                Need a quick game on the ground?
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  const defaultHome = f.homeTeam || myTeams[0]?.id || '';
+                  set({
+                    homeTeam: defaultHome,
+                    awayTeam: 'guest',
+                    guestTeamName: 'Guest XI',
+                    tossWinner: defaultHome,
+                    tossDecision: 'bat',
+                  });
+                }}
+                className="shrink-0 inline-flex items-center gap-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 px-2 py-1 text-[10.5px] font-black text-white transition"
+              >
+                <Zap className="h-3 w-3" /> Quick Guest XI
+              </button>
+            </div>
+          )}
 
           {/* Scoring Mode Switcher: Only shown when Super Admin enables offline mode */}
           {showOfflineFeature && (

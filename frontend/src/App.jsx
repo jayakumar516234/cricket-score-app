@@ -9,6 +9,7 @@ import Register from './pages/Register.jsx';
 import Dashboard from './pages/Dashboard.jsx';
 
 const SuperLogin = lazy(() => import('./pages/SuperLogin.jsx'));
+const ResetPassword = lazy(() => import('./pages/ResetPassword.jsx'));
 const Teams = lazy(() => import('./pages/Teams.jsx'));
 const TeamForm = lazy(() => import('./pages/TeamForm.jsx'));
 const TeamDetail = lazy(() => import('./pages/TeamDetail.jsx'));
@@ -137,6 +138,7 @@ export default function App() {
     location.pathname === '/register' ||
     location.pathname === '/signup' ||
     location.pathname === '/super-login' ||
+    location.pathname.startsWith('/reset-password/') ||
     location.pathname.startsWith('/view') ||
     location.pathname.startsWith('/live/') ||
     location.pathname.startsWith('/tournament/');
@@ -151,6 +153,7 @@ export default function App() {
         <Route path="/super-login" element={user ? <Navigate to="/" replace /> : <SuperLogin />} />
         <Route path="/register" element={user ? <Navigate to="/" replace /> : <Register />} />
         <Route path="/signup" element={user ? <Navigate to="/" replace /> : <Register />} />
+        <Route path="/reset-password/:token" element={<ResetPassword />} />
         <Route path="/privacy" element={<PrivacyPolicy />} />
         <Route path="/terms" element={<TermsAndConditions />} />
         <Route path="/live/:id" element={<PublicLiveMatch />} />
