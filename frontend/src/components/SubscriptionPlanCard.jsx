@@ -25,7 +25,7 @@ export function SubscriptionPlanCard({
   const enabled = Boolean(features?.subscriptionEnabled);
   const { data: meData, reload: reloadMe } = useFetch(
     enabled && user ? '/subscriptions/me' : null,
-    { poll: 30000 }
+    { poll: 30000, useCache: false }
   );
 
   const open = externalOpen !== undefined ? externalOpen : internalOpen;
@@ -91,12 +91,20 @@ export function SubscriptionPlanCard({
   const tournamentCredits = Math.max(0, Number(trnQuota?.tournamentCredits ?? sub.tournamentCredits ?? 0));
   const perMatchPrice = Number(meData?.perMatchPrice ?? features?.perMatchPrice ?? sub.perMatchPrice ?? 5);
 
-  const mode = meData?.mode || features?.subscriptionMode || 'test';
-  const isTestMode = mode === 'test';
-  const isRazorpayMode = mode === 'razorpay';
+  const rawMode = meData?.mode || features?.subscriptionMode || 'test';
   const razorpayConfigured = Boolean(meData?.razorpayConfigured ?? features?.razorpayConfigured);
   const razorpayKeyMode = meData?.razorpayKeyMode || features?.razorpayKeyMode || 'unconfigured';
-  const canPayOnline = isTestMode || (isRazorpayMode && razorpayConfigured);
+  const mode =
+    rawMode === 'admin_only'
+      ? 'admin_only'
+      : rawMode === 'mock'
+      ? 'mock'
+      : (rawMode === 'razorpay' || razorpayConfigured)
+      ? 'razorpay'
+      : 'test';
+  const isRazorpayMode = mode === 'razorpay' && razorpayConfigured;
+  const isTestMode = mode === 'test' || mode === 'mock';
+  const canPayOnline = isTestMode || isRazorpayMode;
   const freeLimit = Number(features?.subscriptionFreeTournamentLimit ?? 1);
   const nextFreeTournamentAt = trnQuota?.nextFreeTournamentAt || usage?.nextFreeTournamentAt || null;
   const yearlyFreeUsed = Math.max(0, Number(trnQuota?.totalCreated ?? usage?.yearlyFreeTournamentsUsed ?? 0));
@@ -349,6 +357,13 @@ export function SubscriptionPlanCard({
             </button>
           </div>
         </section>
+      )}
+
+      {razorpayActive && (
+        <div className="fixed inset-0 z-40 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs text-white text-sm font-bold gap-2">
+          <Loader2 className="h-5 w-5 animate-spin text-emerald-400" />
+          <span>Opening Razorpay Checkout...</span>
+        </div>
       )}
 
       <Modal open={open && !razorpayActive} onClose={() => setOpen(false)} title="Subscription Plans & Monthly Usage" wide>

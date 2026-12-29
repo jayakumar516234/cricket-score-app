@@ -13,6 +13,7 @@ import { config } from '../config.js';
 import {
   isRazorpayReady,
   getRazorpayKeyMode,
+  resolveSubscriptionMode,
   createRazorpayOrder,
   verifyCheckoutSignature,
   verifyWebhookSignature,
@@ -434,7 +435,7 @@ router.get('/plans', requireAuth, wrap(async (req, res) => {
   const current = resolveUserSubscription(req.user, features);
   res.json({
     enabled: Boolean(features.subscriptionEnabled),
-    mode: features.subscriptionMode || 'test',
+    mode: resolveSubscriptionMode(features),
     razorpayConfigured: isRazorpayReady(),
     razorpayKeyMode: getRazorpayKeyMode(),
     razorpayKeyId: isRazorpayReady() ? config.razorpayKeyId : '',
@@ -473,7 +474,7 @@ router.get('/me', requireAuth, wrap(async (req, res) => {
   const subscription = resolveUserSubscription(req.user, features);
   res.json({
     enabled: Boolean(features.subscriptionEnabled),
-    mode: features.subscriptionMode || 'test',
+    mode: resolveSubscriptionMode(features),
     razorpayConfigured: isRazorpayReady(),
     razorpayKeyMode: getRazorpayKeyMode(),
     razorpayKeyId: isRazorpayReady() ? config.razorpayKeyId : '',
@@ -612,10 +613,11 @@ router.post('/subscribe', requireAuth, wrap(async (req, res) => {
     throw new HttpError(403, 'Viewer or scorer accounts cannot manage subscriptions');
   }
   const features = await getFeatureFlags();
+  const effectiveMode = resolveSubscriptionMode(features);
   if (!features.subscriptionEnabled) {
     throw new HttpError(400, 'Subscription mode is currently OFF — all features are free for everyone');
   }
-  if (features.subscriptionMode === 'admin_only' && req.user.role !== 'superadmin') {
+  if (effectiveMode === 'admin_only' && req.user.role !== 'superadmin') {
     throw new HttpError(403, 'Please contact support to activate your subscription plan');
   }
 
@@ -627,7 +629,7 @@ router.post('/subscribe', requireAuth, wrap(async (req, res) => {
   if (!plan || !plan.enabled) {
     throw new HttpError(400, 'Selected subscription plan is not currently available');
   }
-  if (features.subscriptionMode === 'razorpay' && Number(plan.price) > 0 && req.user.role !== 'superadmin') {
+  if (effectiveMode === 'razorpay' && Number(plan.price) > 0 && req.user.role !== 'superadmin') {
     throw new HttpError(400, 'Please complete payment via Razorpay Checkout to activate this plan');
   }
 
@@ -666,13 +668,14 @@ router.post('/buy-credits', requireAuth, wrap(async (req, res) => {
     throw new HttpError(403, 'Viewer or scorer accounts cannot purchase match credits');
   }
   const features = await getFeatureFlags();
+  const effectiveMode = resolveSubscriptionMode(features);
   if (!features.subscriptionEnabled) {
     throw new HttpError(400, 'Subscription mode is currently OFF — all matches are already free');
   }
   if (features.matchCreditsEnabled === false) {
     throw new HttpError(400, 'Pay-per-match packs are currently turned OFF by Super Admin');
   }
-  if (features.subscriptionMode === 'admin_only' && req.user.role !== 'superadmin') {
+  if (effectiveMode === 'admin_only' && req.user.role !== 'superadmin') {
     throw new HttpError(403, 'Please contact support to add match credits');
   }
 
@@ -681,7 +684,7 @@ router.post('/buy-credits', requireAuth, wrap(async (req, res) => {
   if (!pack || !pack.enabled) {
     throw new HttpError(400, 'Selected match pack is not currently available');
   }
-  if (features.subscriptionMode === 'razorpay' && Number(pack.price) > 0 && req.user.role !== 'superadmin') {
+  if (effectiveMode === 'razorpay' && Number(pack.price) > 0 && req.user.role !== 'superadmin') {
     throw new HttpError(400, 'Please complete payment via Razorpay Checkout to buy match credits');
   }
 
@@ -745,13 +748,14 @@ router.post('/buy-tournament-credits', requireAuth, wrap(async (req, res) => {
     throw new HttpError(403, 'Viewer or scorer accounts cannot purchase tournament credits');
   }
   const features = await getFeatureFlags();
+  const effectiveMode = resolveSubscriptionMode(features);
   if (!features.subscriptionEnabled) {
     throw new HttpError(400, 'Subscription mode is currently OFF');
   }
   if (features.tournamentPacksEnabled === false) {
     throw new HttpError(400, 'Tournament packs are currently turned OFF by Super Admin');
   }
-  if (features.subscriptionMode === 'admin_only' && req.user.role !== 'superadmin') {
+  if (effectiveMode === 'admin_only' && req.user.role !== 'superadmin') {
     throw new HttpError(403, 'Please contact support to purchase tournament packs');
   }
 
@@ -760,7 +764,7 @@ router.post('/buy-tournament-credits', requireAuth, wrap(async (req, res) => {
   if (!pack || !pack.enabled) {
     throw new HttpError(400, 'Selected tournament pack is not currently available');
   }
-  if (features.subscriptionMode === 'razorpay' && Number(pack.price) > 0 && req.user.role !== 'superadmin') {
+  if (effectiveMode === 'razorpay' && Number(pack.price) > 0 && req.user.role !== 'superadmin') {
     throw new HttpError(400, 'Please complete payment via Razorpay Checkout to buy tournament packs');
   }
 
@@ -832,10 +836,11 @@ router.post('/razorpay/create-order', requireAuth, wrap(async (req, res) => {
   }
 
   const features = await getFeatureFlags();
+  const effectiveMode = resolveSubscriptionMode(features);
   if (!features.subscriptionEnabled) {
     throw new HttpError(400, 'Subscription mode is currently OFF — all features are free');
   }
-  if (features.subscriptionMode === 'admin_only' && req.user.role !== 'superadmin') {
+  if (effectiveMode === 'admin_only' && req.user.role !== 'superadmin') {
     throw new HttpError(403, 'Online checkout is disabled — please contact support to activate');
   }
 

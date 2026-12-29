@@ -4,11 +4,12 @@ import { wrap } from '../utils/http.js';
 import { AppConfig, DEFAULT_MENU_VISIBILITY, ALL_MENU_KEYS, getFeatureFlags, normalizeSubscriptionPlans, normalizeMatchCreditPacks, normalizeTournamentCreditPacks, normalizeBallSyncInterval, normalizeTournamentFormatsConfig } from '../models/AppConfig.js';
 import { audit } from '../utils/audit.js';
 import { buildDatabaseSnapshot } from '../utils/backup.js';
-import { isRazorpayReady, getRazorpayKeyMode } from '../utils/razorpay.js';
+import { isRazorpayReady, getRazorpayKeyMode, resolveSubscriptionMode } from '../utils/razorpay.js';
 
 function withGatewayMeta(features) {
   return {
     ...features,
+    subscriptionMode: resolveSubscriptionMode(features),
     razorpayConfigured: isRazorpayReady(),
     razorpayKeyMode: getRazorpayKeyMode(),
   };
@@ -207,7 +208,7 @@ router.put('/features', requireAuth, requireRole('superadmin'), wrap(async (req,
     defaultPlayingXiMode: nextDefaultMode,
     subscriptionEnabled: typeof subscriptionEnabled === 'boolean' ? subscriptionEnabled : (current.subscriptionEnabled ?? false),
     subscriptionFreeTournamentLimit: nextFreeLimit,
-    subscriptionMode: subscriptionMode === 'admin_only' || subscriptionMode === 'razorpay' || subscriptionMode === 'test'
+    subscriptionMode: ['admin_only', 'razorpay', 'mock', 'test'].includes(subscriptionMode)
       ? subscriptionMode
       : (current.subscriptionMode || 'test'),
     monthlyFreeMatchesEnabled: typeof monthlyFreeMatchesEnabled === 'boolean' ? monthlyFreeMatchesEnabled : (current.monthlyFreeMatchesEnabled ?? true),

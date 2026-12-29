@@ -16,6 +16,21 @@ export function getRazorpayKeyMode() {
   return config.razorpayKeyId.startsWith('rzp_live_') ? 'live' : 'test';
 }
 
+/**
+ * Resolves effective checkout mode:
+ * - 'admin_only': Super Admin assigns plans/credits manually
+ * - 'mock': explicit 1-click no-payment simulation
+ * - 'razorpay': whenever explicitly selected OR Razorpay keys are configured in .env (upgrading legacy 'test' default)
+ * - 'test': fallback 1-click mode only when Razorpay keys are not configured
+ */
+export function resolveSubscriptionMode(features = {}) {
+  const configuredMode = features?.subscriptionMode || 'test';
+  if (configuredMode === 'admin_only') return 'admin_only';
+  if (configuredMode === 'mock') return 'mock';
+  if (isRazorpayReady() || configuredMode === 'razorpay') return 'razorpay';
+  return 'test';
+}
+
 function safeHexCompare(expectedHex, providedHex) {
   if (typeof expectedHex !== 'string' || typeof providedHex !== 'string') return false;
   const normalizedProvided = providedHex.trim().toLowerCase();

@@ -160,7 +160,14 @@ export default function SuperAdminSubscriptions() {
     setTrnPacksEnabledDraft(features?.tournamentPacksEnabled !== false);
     setOfferBannerEnabledDraft(features?.subscriptionOfferBannerEnabled !== false);
     setOfferBannerTextDraft(features?.subscriptionOfferBannerText || '');
-    setModeDraft(features?.subscriptionMode || 'test');
+    const m = features?.subscriptionMode;
+    setModeDraft(
+      m === 'admin_only' || m === 'mock'
+        ? m
+        : (m === 'razorpay' || features?.razorpayConfigured)
+        ? 'razorpay'
+        : 'mock'
+    );
     setActionError('');
     setEditPlansOpen(true);
   };
@@ -903,13 +910,13 @@ export default function SuperAdminSubscriptions() {
                       value={modeDraft}
                       onChange={setModeDraft}
                       options={[
-                        { value: 'test', label: 'In-App Test Checkout (1-Click)' },
                         {
                           value: 'razorpay',
                           label: features?.razorpayConfigured
                             ? `Razorpay Gateway (UPI / Cards · ${features.razorpayKeyMode === 'live' ? 'LIVE' : 'TEST'})`
                             : 'Razorpay Gateway (Add Keys in .env first)',
                         },
+                        { value: 'mock', label: 'Instant Mock Test (Skip Payment)' },
                         { value: 'admin_only', label: 'Super Admin Assign Only' },
                       ]}
                     />

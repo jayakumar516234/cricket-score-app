@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { canManageMatch, buildMatchListScope } from '../src/utils/permissions.js';
 import { resolveUserSubscription, evaluateMatchQuota, evaluateTournamentQuota, computePlanExpiry, addCalendarYears } from '../src/middleware/auth.js';
 import { config as appConfig } from '../src/config.js';
-import { isRazorpayReady, getRazorpayKeyMode, verifyCheckoutSignature, verifyWebhookSignature } from '../src/utils/razorpay.js';
+import { isRazorpayReady, getRazorpayKeyMode, resolveSubscriptionMode, verifyCheckoutSignature, verifyWebhookSignature } from '../src/utils/razorpay.js';
 import { DEFAULT_FEATURE_FLAGS, DEFAULT_SUBSCRIPTION_PLANS, DEFAULT_MATCH_CREDIT_PACKS, DEFAULT_TOURNAMENT_CREDIT_PACKS, normalizeBallSyncInterval, normalizeSubscriptionPlans, normalizeMatchCreditPacks, normalizeTournamentCreditPacks } from '../src/models/AppConfig.js';
 
 const u1 = { _id: 'user1', role: 'user' };
@@ -506,6 +506,12 @@ test('razorpay crypto helpers validate checkout & webhook HMAC signatures and ke
 
     appConfig.razorpayKeyId = 'rzp_live_unit_key';
     assert.equal(getRazorpayKeyMode(), 'live');
+
+    // Mode resolution: when Razorpay keys are configured, legacy 'test' upgrades to 'razorpay'
+    assert.equal(resolveSubscriptionMode({ subscriptionMode: 'test' }), 'razorpay');
+    assert.equal(resolveSubscriptionMode({ subscriptionMode: 'razorpay' }), 'razorpay');
+    assert.equal(resolveSubscriptionMode({ subscriptionMode: 'mock' }), 'mock');
+    assert.equal(resolveSubscriptionMode({ subscriptionMode: 'admin_only' }), 'admin_only');
 
     const sig = crypto.createHmac('sha256', 'unit_secret_123').update('order_1|pay_1').digest('hex');
     assert.equal(verifyCheckoutSignature({ orderId: 'order_1', paymentId: 'pay_1', signature: sig }), true);
