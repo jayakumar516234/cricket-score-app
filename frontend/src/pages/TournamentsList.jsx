@@ -152,6 +152,18 @@ export default function TournamentsList() {
               <span>Scorer PIN</span>
             </button>
 
+            {data?.subscriptionEnabled && user && user.role !== 'viewer' && !isSuper && !isAdmin && (
+              <button
+                type="button"
+                onClick={() => setUpgradeOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-amber-400/20 hover:bg-amber-400/30 border border-amber-300/40 min-h-[38px] px-3 py-2 text-xs font-black text-amber-200 transition cursor-pointer"
+                title="View Tournament Passes & Unlimited Plans"
+              >
+                <Trophy className="h-3.5 w-3.5 text-amber-300" />
+                <span>Tournament Packs</span>
+              </button>
+            )}
+
             {user && user.role !== 'viewer' && (
               <button
                 onClick={() => {
@@ -342,7 +354,19 @@ export default function TournamentsList() {
                   ? `No tournaments match "${search}". Try another keyword.`
                   : 'Get started by creating your first tournament.'}
               </p>
-              {user && user.role !== 'viewer' && (
+              {data?.subscriptionEnabled && user && user.role !== 'viewer' && !isSuper && !isAdmin && (
+              <button
+                type="button"
+                onClick={() => setUpgradeOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-amber-400/20 hover:bg-amber-400/30 border border-amber-300/40 min-h-[38px] px-3 py-2 text-xs font-black text-amber-200 transition cursor-pointer"
+                title="View Tournament Passes & Unlimited Plans"
+              >
+                <Trophy className="h-3.5 w-3.5 text-amber-300" />
+                <span>Tournament Packs</span>
+              </button>
+            )}
+
+            {user && user.role !== 'viewer' && (
                 <button
                   onClick={() => {
                     if (requiresTournamentPlan) setUpgradeOpen(true);
@@ -505,6 +529,7 @@ export default function TournamentsList() {
       <SubscriptionPlanCard
         features={features}
         user={user}
+        defaultTab="tournaments"
         externalOpen={upgradeOpen}
         onExternalClose={() => setUpgradeOpen(false)}
         onSubscribed={() => {

@@ -248,15 +248,25 @@ export default function Matches() {
             <span>Matches</span>
           </h1>
           {matchLimitInfo?.enabled && (
-            <span className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-bold text-slate-700">
-              {matchLimitInfo.unlimited
-                ? `${matchLimitInfo.used} · Unlimited`
-                : `${Math.min(matchLimitInfo.used, matchLimitInfo.limit)}/${matchLimitInfo.limit} Free`}
+            <button
+              type="button"
+              onClick={() => setUpgradeOpen(true)}
+              className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 px-2.5 py-0.5 text-[10.5px] font-bold text-slate-800 transition cursor-pointer"
+              title="View Match Packs & Monthly Plans"
+            >
+              <span>
+                {matchLimitInfo.unlimited
+                  ? `${matchLimitInfo.used} · Unlimited`
+                  : `${Math.min(matchLimitInfo.used, matchLimitInfo.limit)}/${matchLimitInfo.limit} Free`}
+              </span>
               {!matchLimitInfo.unlimited && matchLimitInfo.matchCredits > 0 && (
-                <span className="text-emerald-700">· {matchLimitInfo.matchCredits} Cr</span>
+                <span className="text-emerald-700 font-black">· {matchLimitInfo.matchCredits} Cr</span>
               )}
-              <span className="text-amber-700">· {matchLimitInfo.planName}</span>
-            </span>
+              <span className="text-amber-700 font-black">· {matchLimitInfo.planName}</span>
+              <span className="ml-0.5 rounded bg-emerald-600 px-1.5 py-0.2 text-[9.5px] font-black text-white">
+                Match Packs ₹{matchLimitInfo.perMatchPrice ?? 5}+
+              </span>
+            </button>
           )}
         </div>
 
@@ -608,6 +618,7 @@ export default function Matches() {
       <SubscriptionPlanCard
         features={features}
         user={user}
+        defaultTab="matches"
         externalOpen={upgradeOpen}
         onExternalClose={() => setUpgradeOpen(false)}
         onSubscribed={() => {

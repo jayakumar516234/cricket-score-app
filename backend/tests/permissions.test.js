@@ -193,6 +193,12 @@ test('match credit packs & quota evaluation: 5 monthly free first, then ₹5/mat
   assert.equal(qBlocked.reached, true);
   assert.equal(qBlocked.reason, 'limit_reached');
 
+  // Next month 1st: monthlyMatchesUsed resets to 0 -> remaining is 5 (not 5 + 4 unused = 9)
+  const qResetNextMonth = evaluateMatchQuota(subExhausted, 0);
+  assert.equal(qResetNextMonth.allowed, true);
+  assert.equal(qResetNextMonth.freeRemaining, 5);
+  assert.equal(qResetNextMonth.reason, 'monthly_free');
+
   // Unlimited plan (₹59/mo) never consumes match credits
   const future = new Date(Date.now() + 86400000);
   const subUnlimited = resolveUserSubscription(

@@ -110,6 +110,7 @@ router.put('/features', requireAuth, requireRole('superadmin'), wrap(async (req,
     subscriptionFreeTournamentLimit,
     subscriptionMode,
     monthlyFreeMatchesEnabled,
+    monthlyFreeMatchLimit,
     monthlyPlansEnabled,
     matchCreditsEnabled,
     tournamentPacksEnabled,
@@ -184,6 +185,23 @@ router.put('/features', requireAuth, requireRole('superadmin'), wrap(async (req,
   const nextFreeLimit = Number.isFinite(parsedFreeLimit) && parsedFreeLimit >= 0
     ? Math.min(10, Math.round(parsedFreeLimit))
     : Number(current.subscriptionFreeTournamentLimit ?? 1);
+  const parsedMonthlyFreeLimit = Number(monthlyFreeMatchLimit);
+  const nextMonthlyFreeLimit =
+    monthlyFreeMatchLimit !== undefined && Number.isFinite(parsedMonthlyFreeLimit) && parsedMonthlyFreeLimit >= 0
+      ? Math.min(1000, Math.round(parsedMonthlyFreeLimit))
+      : Number(current.monthlyFreeMatchLimit ?? 5);
+  const syncedPlans =
+    monthlyFreeMatchLimit !== undefined
+      ? nextPlans.map((p) =>
+          !p.unlimitedMatches && (p.key === 'free' || p.key === 'ad_free') && subscriptionPlans === undefined
+            ? { ...p, monthlyMatchLimit: nextMonthlyFreeLimit }
+            : p
+        )
+      : nextPlans;
+  const resolvedMonthlyFreeLimit =
+    subscriptionPlans !== undefined && monthlyFreeMatchLimit === undefined
+      ? Number(syncedPlans.find((p) => p.key === 'free')?.monthlyMatchLimit ?? nextMonthlyFreeLimit)
+      : nextMonthlyFreeLimit;
 
   const updated = {
     liveMatchEnabled: typeof liveMatchEnabled === 'boolean' ? liveMatchEnabled : current.liveMatchEnabled,
@@ -212,6 +230,7 @@ router.put('/features', requireAuth, requireRole('superadmin'), wrap(async (req,
       ? subscriptionMode
       : (current.subscriptionMode || 'test'),
     monthlyFreeMatchesEnabled: typeof monthlyFreeMatchesEnabled === 'boolean' ? monthlyFreeMatchesEnabled : (current.monthlyFreeMatchesEnabled ?? true),
+    monthlyFreeMatchLimit: resolvedMonthlyFreeLimit,
     monthlyPlansEnabled: typeof monthlyPlansEnabled === 'boolean' ? monthlyPlansEnabled : (current.monthlyPlansEnabled ?? true),
     matchCreditsEnabled: typeof matchCreditsEnabled === 'boolean' ? matchCreditsEnabled : (current.matchCreditsEnabled ?? true),
     tournamentPacksEnabled: typeof tournamentPacksEnabled === 'boolean' ? tournamentPacksEnabled : (current.tournamentPacksEnabled ?? true),
@@ -224,7 +243,7 @@ router.put('/features', requireAuth, requireRole('superadmin'), wrap(async (req,
     perMatchPrice: nextPerMatchPrice,
     subscriptionMatchPacks: nextMatchPacks,
     subscriptionTournamentPacks: nextTournamentPacks,
-    subscriptionPlans: nextPlans,
+    subscriptionPlans: syncedPlans,
     subscriptionTitle: subscriptionTitle !== undefined
       ? String(subscriptionTitle).trim().slice(0, 80)
       : (primaryPaidPlan?.name || current.subscriptionTitle || 'Monthly Unlimited (All Access)'),

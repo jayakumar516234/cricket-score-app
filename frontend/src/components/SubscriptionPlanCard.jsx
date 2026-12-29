@@ -10,12 +10,14 @@ export function SubscriptionPlanCard({
   features,
   user,
   compact = false,
+  defaultTab = 'all',
   externalOpen,
   onExternalClose,
   onSubscribed,
 }) {
   const { updateUser } = useAuth();
   const [internalOpen, setInternalOpen] = useState(false);
+  const [activeTab, setActiveTab] = useState(defaultTab);
   const [razorpayActive, setRazorpayActive] = useState(false);
   const [confirmCancelOpen, setConfirmCancelOpen] = useState(false);
   const [busyKey, setBusyKey] = useState('');
@@ -30,18 +32,20 @@ export function SubscriptionPlanCard({
 
   const open = externalOpen !== undefined ? externalOpen : internalOpen;
   const setOpen = (v) => {
+    if (v) setActiveTab(defaultTab || 'all');
     if (externalOpen !== undefined && !v) onExternalClose?.();
     else setInternalOpen(v);
   };
 
   useEffect(() => {
     if (open && enabled && user) {
+      setActiveTab(defaultTab || 'all');
       reloadMe?.();
     }
     if (!open) {
       setConfirmCancelOpen(false);
     }
-  }, [open, enabled]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [open, enabled, defaultTab]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!enabled) return null;
 
@@ -108,11 +112,22 @@ export function SubscriptionPlanCard({
   const freeLimit = Number(features?.subscriptionFreeTournamentLimit ?? 1);
   const nextFreeTournamentAt = trnQuota?.nextFreeTournamentAt || usage?.nextFreeTournamentAt || null;
   const yearlyFreeUsed = Math.max(0, Number(trnQuota?.totalCreated ?? usage?.yearlyFreeTournamentsUsed ?? 0));
-  const monthlyFreeCap = !sub.isProActive && !monthlyFreeEnabled ? 0 : (sub.monthlyMatchLimit ?? freePlan?.monthlyMatchLimit ?? 5);
+  const configuredFreeLimit = Number(meData?.monthlyFreeMatchLimit ?? features?.monthlyFreeMatchLimit ?? freePlan?.monthlyMatchLimit ?? 5);
+  const monthlyFreeCap = !sub.isProActive && !monthlyFreeEnabled ? 0 : (sub.monthlyMatchLimit ?? configuredFreeLimit);
+  const showMatchesSection = visiblePacks.length > 0 && (activeTab === 'all' || activeTab === 'matches');
+  const showTournamentsSection = visibleTrnPacks.length > 0 && (activeTab === 'all' || activeTab === 'tournaments');
+  const showPlansSection = activeTab === 'all' || activeTab === 'plans';
 
   const activeMatchLabel = sub.unlimitedMatches
     ? `${usage.monthlyMatchesUsed || 0} / Unlimited`
     : `${Math.min(usage.monthlyMatchesUsed || 0, monthlyFreeCap)} / ${monthlyFreeCap} Free`;
+
+  const openWithTab = (tab = 'all') => {
+    setError('');
+    setSuccessMsg('');
+    setActiveTab(tab);
+    setOpen(true);
+  };
 
   const activeTrnLabel = sub.unlimitedTournaments
     ? `${usage.totalTournamentsUsed || 0} / Unlimited`
@@ -301,18 +316,41 @@ export function SubscriptionPlanCard({
                     <span className="rounded-full bg-emerald-100 border border-emerald-200 px-2.5 py-0.5 text-[11px] font-black text-emerald-800">
                       ACTIVE{sub.expiresAt ? ` · Until ${new Date(sub.expiresAt).toLocaleDateString()}` : ''}
                     </span>
-                  ) : enabledPaidPlans.length > 0 ? (
-                    <span className="rounded-full bg-amber-200/80 px-2.5 py-0.5 text-[11px] font-black text-amber-900">
-                      {enabledPaidPlans.map((p) => `${p.name} ₹${p.price}`).join(' · ')}
-                    </span>
                   ) : (
-                    <span className="rounded-full bg-emerald-100 border border-emerald-200 px-2.5 py-0.5 text-[11px] font-black text-emerald-800">
-                      DEFAULT FREE
-                    </span>
+                    <>
+                      {visiblePacks.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => openWithTab('matches')}
+                          className="rounded-full bg-emerald-100 hover:bg-emerald-200 border border-emerald-200 px-2.5 py-0.5 text-[11px] font-black text-emerald-800 transition cursor-pointer"
+                        >
+                          Matches ₹{perMatchPrice}+
+                        </button>
+                      )}
+                      {visibleTrnPacks.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => openWithTab('tournaments')}
+                          className="rounded-full bg-amber-100 hover:bg-amber-200 border border-amber-200 px-2.5 py-0.5 text-[11px] font-black text-amber-900 transition cursor-pointer"
+                        >
+                          Tournaments ₹{visibleTrnPacks[0]?.price ?? 50}+
+                        </button>
+                      )}
+                      {enabledPaidPlans.map((p) => (
+                        <button
+                          key={p.key}
+                          type="button"
+                          onClick={() => openWithTab('plans')}
+                          className="rounded-full bg-sky-100 hover:bg-sky-200 border border-sky-200 px-2.5 py-0.5 text-[11px] font-black text-sky-900 transition cursor-pointer"
+                        >
+                          {p.name} ₹{p.price}
+                        </button>
+                      ))}
+                    </>
                   )}
                 </div>
                 <div className="mt-1.5 flex flex-wrap items-center gap-x-3.5 gap-y-1 text-xs text-slate-700 font-semibold">
-                  <span>Monthly Quota: <strong>{activeMatchLabel}</strong></span>
+                  <span>Monthly Quota: <strong>{activeMatchLabel}</strong> <span className="text-[10.5px] text-slate-500">(Resets 1st)</span></span>
                   {matchCredits > 0 && (
                     <span className="rounded-full bg-emerald-100 border border-emerald-200 px-2 py-0.5 text-[11px] font-black text-emerald-800">
                       {matchCredits} Match Credits
@@ -349,7 +387,7 @@ export function SubscriptionPlanCard({
             </div>
             <button
               type="button"
-              onClick={() => { setError(''); setSuccessMsg(''); setOpen(true); }}
+              onClick={() => openWithTab('all')}
               className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 px-4 py-2.5 text-xs sm:text-sm font-bold text-white shadow-sm transition shrink-0"
             >
               <span>{sub.isProActive ? 'Manage Plan' : 'Upgrade Plan'}</span>
@@ -422,6 +460,29 @@ export function SubscriptionPlanCard({
           )}
           <ErrorBox message={error} />
 
+          {/* Section Filter Tabs inside Modal */}
+          <div className="flex flex-wrap gap-1.5 rounded-xl bg-slate-100 p-1">
+            {[
+              ['all', 'All Options'],
+              ...(visiblePacks.length > 0 ? [['matches', `Matches (₹${perMatchPrice}+)`]] : []),
+              ...(visibleTrnPacks.length > 0 ? [['tournaments', `Tournaments (₹${visibleTrnPacks[0]?.price ?? 50}+)`]] : []),
+              ['plans', 'Monthly Plans'],
+            ].map(([tabKey, tabLabel]) => (
+              <button
+                key={tabKey}
+                type="button"
+                onClick={() => setActiveTab(tabKey)}
+                className={`flex-1 min-w-[80px] rounded-lg px-2.5 py-1.5 text-[11px] font-black transition cursor-pointer ${
+                  activeTab === tabKey
+                    ? 'bg-white text-slate-900 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                {tabLabel}
+              </button>
+            ))}
+          </div>
+
           {/* Offer Banner (Super Admin editable) */}
           {offerBannerEnabled && offerBannerText && (
             <div className="rounded-xl border border-rose-200 bg-gradient-to-r from-rose-500 via-orange-500 to-amber-500 px-3 py-2 text-xs font-black text-white shadow-xs flex items-center gap-2">
@@ -459,7 +520,7 @@ export function SubscriptionPlanCard({
           )}
 
           {/* Pay-Per-Match Credit Packs (Never Expire) */}
-          {visiblePacks.length > 0 && (
+          {showMatchesSection && (
             <div className="rounded-2xl border border-emerald-200 bg-emerald-50/40 p-3 space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
@@ -533,7 +594,7 @@ export function SubscriptionPlanCard({
           )}
 
           {/* Tournament Credit Packs */}
-          {visibleTrnPacks.length > 0 && (
+          {showTournamentsSection && (
             <div className="rounded-2xl border border-amber-200 bg-amber-50/40 p-3 space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
@@ -605,7 +666,7 @@ export function SubscriptionPlanCard({
             </div>
           )}
 
-          {visiblePlans.length === 0 ? (
+          {showPlansSection && (visiblePlans.length === 0 ? (
             <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-center text-xs font-semibold text-slate-600">
               No subscription plans are currently enabled. Unsubscribed accounts continue with standard limits.
             </div>
@@ -763,7 +824,7 @@ export function SubscriptionPlanCard({
                 );
               })}
             </div>
-          )}
+          ))}
 
           {/* Trust & Fast WhatsApp Support Bar */}
           <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 px-3 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">

@@ -166,7 +166,12 @@ export function resolveUserSubscription(u, features = {}) {
 
   const monthlyFreeEnabled = features?.monthlyFreeMatchesEnabled !== false;
   const unlimitedMatches = planCfg ? Boolean(planCfg.unlimitedMatches) : activeKey === 'tournament_pro';
-  const rawMatchLimit = unlimitedMatches ? null : Number(planCfg?.monthlyMatchLimit ?? 5);
+  const defaultFreeLimit = Number.isFinite(Number(features?.monthlyFreeMatchLimit))
+    ? Math.max(0, Math.round(Number(features.monthlyFreeMatchLimit)))
+    : 5;
+  const rawMatchLimit = unlimitedMatches
+    ? null
+    : Number(planCfg?.monthlyMatchLimit ?? defaultFreeLimit);
   const monthlyMatchLimit = unlimitedMatches
     ? null
     : (!isPaidActive && !monthlyFreeEnabled ? 0 : rawMatchLimit);

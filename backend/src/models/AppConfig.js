@@ -416,9 +416,10 @@ export const DEFAULT_FEATURE_FLAGS = {
   defaultPlayingXiMode: 'fixed', // 'fixed' = Fixed 11 Players (choose 11) | 'any' = Any Players (Open Squad)
   subscriptionEnabled: false,   // Master switch: when false, ALL features are free for everyone
   subscriptionFreeTournamentLimit: 1, // When subscriptionEnabled is true: 0 = paid only, 1 = 1 free trial tournament per user
-  subscriptionMode: 'test',     // 'test' (in-app test activation) | 'admin_only' (Super Admin assigns)
+  subscriptionMode: 'test',     // 'test' (in-app test activation) | 'razorpay' | 'mock' | 'admin_only'
   monthlyFreeMatchesEnabled: true, // Super Admin toggle: whether users get monthly free matches (resets 1st, no carryover)
-  monthlyPlansEnabled: true,    // Super Admin toggle: show/allow recurring monthly plans (₹29 Ad-Free, ₹59 Monthly Unlimited)
+  monthlyFreeMatchLimit: 5,     // Super Admin configurable monthly free matches per user (default 5, resets 1st, no carryover)
+  monthlyPlansEnabled: true,    // Super Admin toggle: show/allow recurring monthly plans (₹29 Ad-Free, ₹49 Monthly Unlimited)
   matchCreditsEnabled: true,    // Super Admin toggle: show/allow Pay-Per-Match credit packs (₹5/match, ₹45/10, ₹100/22)
   tournamentPacksEnabled: true, // Super Admin toggle: show/allow Tournament credit packs (₹50/1, ₹500/12)
   welcomeFreeMatchesEnabled: true, // Super Admin toggle: 1st-time user claimable welcome free matches (not valid for tournaments)
@@ -495,6 +496,14 @@ export async function getFeatureFlags() {
   merged.monthlyFreeMatchesEnabled = typeof doc?.value?.monthlyFreeMatchesEnabled === 'boolean'
     ? doc.value.monthlyFreeMatchesEnabled
     : DEFAULT_FEATURE_FLAGS.monthlyFreeMatchesEnabled;
+  const parsedMonthlyFreeLimit = Number(doc?.value?.monthlyFreeMatchLimit);
+  const hasExplicitMonthlyFreeLimit =
+    doc?.value?.monthlyFreeMatchLimit !== undefined &&
+    Number.isFinite(parsedMonthlyFreeLimit) &&
+    parsedMonthlyFreeLimit >= 0;
+  merged.monthlyFreeMatchLimit = hasExplicitMonthlyFreeLimit
+    ? Math.min(1000, Math.round(parsedMonthlyFreeLimit))
+    : DEFAULT_FEATURE_FLAGS.monthlyFreeMatchLimit;
   merged.monthlyPlansEnabled = typeof doc?.value?.monthlyPlansEnabled === 'boolean'
     ? doc.value.monthlyPlansEnabled
     : DEFAULT_FEATURE_FLAGS.monthlyPlansEnabled;
@@ -516,6 +525,21 @@ export async function getFeatureFlags() {
     ? doc.value.subscriptionOfferBannerEnabled
     : DEFAULT_FEATURE_FLAGS.subscriptionOfferBannerEnabled;
   merged.subscriptionPlans = normalizeSubscriptionPlans(doc?.value?.subscriptionPlans);
+  // Migrate legacy 15-match default on Free/Ad-Free plans down to configurable monthlyFreeMatchLimit (5) unless explicitly saved
+  if (!hasExplicitMonthlyFreeLimit) {
+    merged.subscriptionPlans = merged.subscriptionPlans.map((p) =>
+      !p.unlimitedMatches && (p.key === 'free' || p.key === 'ad_free') && p.monthlyMatchLimit === 15
+        ? {
+            ...p,
+            monthlyMatchLimit: merged.monthlyFreeMatchLimit,
+            description:
+              p.key === 'free'
+                ? `${merged.monthlyFreeMatchLimit} free matches/month (resets 1st) · 1 free tournament/year`
+                : `100% Ad-Free · ${merged.monthlyFreeMatchLimit} free matches/month · 1 free tournament/year`,
+          }
+        : p
+    );
+  }
   merged.subscriptionMatchPacks = normalizeMatchCreditPacks(doc?.value?.subscriptionMatchPacks);
   merged.subscriptionTournamentPacks = normalizeTournamentCreditPacks(doc?.value?.subscriptionTournamentPacks);
   merged.tournamentFormats = normalizeTournamentFormatsConfig(doc?.value?.tournamentFormats);

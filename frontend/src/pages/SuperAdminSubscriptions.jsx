@@ -729,33 +729,86 @@ export default function SuperAdminSubscriptions() {
 
         {/* Section-level ON/OFF Switches (Super Admin) */}
         {features && (
-          <div className="pt-2 border-t border-white/10 flex flex-wrap gap-1.5">
-            {[
-              ['monthlyFreeMatchesEnabled', `Monthly Free (${plans.find((p) => p.key === 'free')?.monthlyMatchLimit ?? 5}/mo)`],
-              ['welcomeFreeMatchesEnabled', `1st-Login Gift (${features.welcomeFreeMatchesCount ?? 5} Matches)`],
-              ['monthlyPlansEnabled', 'Monthly Plans (₹59)'],
-              ['matchCreditsEnabled', 'Match Packs (₹5/₹100)'],
-              ['tournamentPacksEnabled', 'Tournament Packs (₹50/₹500)'],
-              ['subscriptionOfferBannerEnabled', 'Offer Banner'],
-            ].map(([flagKey, label]) => {
-              const on = features[flagKey] !== false;
-              return (
-                <button
-                  key={flagKey}
-                  type="button"
-                  disabled={savingConfig}
-                  onClick={() => quickToggleFeature(flagKey, label)}
-                  className={`rounded-lg border px-2.5 py-1 text-[10.5px] font-bold transition cursor-pointer ${
-                    on
-                      ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200 hover:bg-emerald-500/30'
-                      : 'bg-white/5 border-white/15 text-slate-400 hover:bg-white/10'
-                  }`}
-                >
-                  {on ? '✓ ' : '✕ '}
-                  {label}: {on ? 'ON' : 'OFF'}
-                </button>
-              );
-            })}
+          <div className="pt-2 border-t border-white/10 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-white/5 border border-white/10 px-3 py-2">
+              <div className="text-[11px] text-slate-200">
+                <strong className="text-white">Monthly Free Matches (Per User):</strong>{' '}
+                <span className="text-emerald-300 font-black">
+                  {features.monthlyFreeMatchLimit ?? plans.find((p) => p.key === 'free')?.monthlyMatchLimit ?? 5} / month
+                </span>{' '}
+                <span className="text-slate-400">(Resets 1st, no carryover)</span>
+              </div>
+              <div className="flex items-center gap-1 flex-wrap">
+                {[0, 3, 4, 5, 10].map((cnt) => {
+                  const cur = Number(features.monthlyFreeMatchLimit ?? plans.find((p) => p.key === 'free')?.monthlyMatchLimit ?? 5);
+                  return (
+                    <button
+                      key={cnt}
+                      type="button"
+                      disabled={savingConfig}
+                      onClick={async () => {
+                        setSavingConfig(true);
+                        setActionError('');
+                        try {
+                          const nextPlans = (features.subscriptionPlans || []).map((p) =>
+                            !p.unlimitedMatches && (p.key === 'free' || p.key === 'ad_free')
+                              ? { ...p, monthlyMatchLimit: cnt }
+                              : p
+                          );
+                          const res = await api('/config/features', {
+                            method: 'PUT',
+                            body: { monthlyFreeMatchLimit: cnt, subscriptionPlans: nextPlans },
+                          });
+                          setFeatures(res.features);
+                          invalidateCache(['/config/features/public', '/subscriptions/me', '/matches']);
+                          notify(`Monthly free matches set to ${cnt} / month!`);
+                        } catch (err) {
+                          setActionError(err.message || 'Failed to update monthly free matches');
+                        } finally {
+                          setSavingConfig(false);
+                        }
+                      }}
+                      className={`rounded-lg px-2 py-0.5 text-[11px] font-black transition cursor-pointer ${
+                        cur === cnt
+                          ? 'bg-emerald-500 text-white shadow-2xs'
+                          : 'bg-white/10 text-slate-300 hover:bg-white/20'
+                      }`}
+                    >
+                      {cnt}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap gap-1.5">
+              {[
+                ['monthlyFreeMatchesEnabled', `Monthly Free (${features.monthlyFreeMatchLimit ?? plans.find((p) => p.key === 'free')?.monthlyMatchLimit ?? 5}/mo)`],
+                ['welcomeFreeMatchesEnabled', `1st-Login Gift (${features.welcomeFreeMatchesCount ?? 5} Matches)`],
+                ['monthlyPlansEnabled', `Monthly Plans (₹${plans.find((p) => p.key === 'tournament_pro')?.price ?? 49})`],
+                ['matchCreditsEnabled', 'Match Packs (₹5/₹100)'],
+                ['tournamentPacksEnabled', 'Tournament Packs (₹50/₹500)'],
+                ['subscriptionOfferBannerEnabled', 'Offer Banner'],
+              ].map(([flagKey, label]) => {
+                const on = features[flagKey] !== false;
+                return (
+                  <button
+                    key={flagKey}
+                    type="button"
+                    disabled={savingConfig}
+                    onClick={() => quickToggleFeature(flagKey, label)}
+                    className={`rounded-lg border px-2.5 py-1 text-[10.5px] font-bold transition cursor-pointer ${
+                      on
+                        ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200 hover:bg-emerald-500/30'
+                        : 'bg-white/5 border-white/15 text-slate-400 hover:bg-white/10'
+                    }`}
+                  >
+                    {on ? '✓ ' : '✕ '}
+                    {label}: {on ? 'ON' : 'OFF'}
+                  </button>
+                );
+              })}
+            </div>
           </div>
         )}
       </div>
@@ -1166,8 +1219,8 @@ export default function SuperAdminSubscriptions() {
                       min={0}
                       max={1000}
                       disabled={Boolean(plan.unlimitedMatches)}
-                      value={plan.unlimitedMatches ? '' : (plan.monthlyMatchLimit ?? 15)}
-                      placeholder={plan.unlimitedMatches ? 'Unlimited' : '15'}
+                      value={plan.unlimitedMatches ? '' : (plan.monthlyMatchLimit ?? 5)}
+                      placeholder={plan.unlimitedMatches ? 'Unlimited' : '5'}
                       onChange={(e) => {
                         const next = [...planDrafts];
                         next[idx] = { ...next[idx], monthlyMatchLimit: Math.max(0, Number(e.target.value) || 0) };
