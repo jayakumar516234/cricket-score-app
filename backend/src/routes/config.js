@@ -118,6 +118,8 @@ router.put('/features', requireAuth, requireRole('superadmin'), wrap(async (req,
     welcomeFreeMatchesCount,
     subscriptionOfferBannerEnabled,
     subscriptionOfferBannerText,
+    rewardCoinsEnabled,
+    rewardCoinPercent,
     perMatchPrice,
     subscriptionMatchPacks,
     subscriptionTournamentPacks,
@@ -180,6 +182,11 @@ router.put('/features', requireAuth, requireRole('superadmin'), wrap(async (req,
   const nextWelcomeCount = welcomeFreeMatchesCount !== undefined && Number.isFinite(parsedWelcomeCount) && parsedWelcomeCount >= 0
     ? Math.min(50, Math.round(parsedWelcomeCount))
     : Number(current.welcomeFreeMatchesCount ?? 5);
+  const parsedRewardPct = Number(rewardCoinPercent);
+  const nextRewardCoinPercent =
+    rewardCoinPercent !== undefined && Number.isFinite(parsedRewardPct) && parsedRewardPct >= 0
+      ? Math.min(50, Math.round(parsedRewardPct * 100) / 100)
+      : Number(current.rewardCoinPercent ?? 5);
   const primaryPaidPlan = nextPlans.find((p) => p.enabled && p.key !== 'free') || nextPlans.find((p) => p.key === 'tournament_pro') || nextPlans[2] || nextPlans[1];
   const parsedFreeLimit = Number(subscriptionFreeTournamentLimit);
   const nextFreeLimit = Number.isFinite(parsedFreeLimit) && parsedFreeLimit >= 0
@@ -240,6 +247,8 @@ router.put('/features', requireAuth, requireRole('superadmin'), wrap(async (req,
     subscriptionOfferBannerText: subscriptionOfferBannerText !== undefined
       ? String(subscriptionOfferBannerText).trim().slice(0, 200)
       : (current.subscriptionOfferBannerText || ''),
+    rewardCoinsEnabled: typeof rewardCoinsEnabled === 'boolean' ? rewardCoinsEnabled : (current.rewardCoinsEnabled ?? true),
+    rewardCoinPercent: nextRewardCoinPercent,
     perMatchPrice: nextPerMatchPrice,
     subscriptionMatchPacks: nextMatchPacks,
     subscriptionTournamentPacks: nextTournamentPacks,

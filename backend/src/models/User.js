@@ -33,10 +33,11 @@ const userSchema = new mongoose.Schema(
       expiresAt: { type: Date, default: null },
       lastSubscriptionId: { type: mongoose.Schema.Types.ObjectId, ref: 'Subscription', default: null },
       lastPaymentRef: { type: String, default: '' },
-      source: { type: String, enum: ['test', 'razorpay', 'admin', 'manual', 'free'], default: 'free' },
+      source: { type: String, enum: ['test', 'razorpay', 'coins', 'admin', 'manual', 'free'], default: 'free' },
     },
     matchCredits: { type: Number, default: 0, min: 0 }, // Purchased/welcome match credits (₹5/match or packs); never expire monthly
     tournamentCredits: { type: Number, default: 0, min: 0 }, // Purchased tournament credits (₹50/1 or ₹500/12); never expire monthly
+    rewardCoins: { type: Number, default: 0, min: 0 }, // Cashback reward coins (1 Coin = ₹1; default 5% -> ₹0.25 on ₹5)
     welcomeBonusClaimed: { type: Boolean, default: false }, // One-time first-login 5 free matches claim (not valid for tournaments)
     welcomeBonusClaimedAt: { type: Date, default: null },
     helpGuideEnabled: { type: Boolean, default: null }, // true = show 1-time Dashboard highlight guide, then auto-false

@@ -105,9 +105,25 @@ export function computePlanExpiry(startDate = new Date(), periodDays = 30) {
   return new Date(base.getTime() + days * 24 * 60 * 60 * 1000);
 }
 
+export function roundCoins(value) {
+  const n = Number(value);
+  if (!Number.isFinite(n) || n <= 0) return 0;
+  return Math.round(n * 100) / 100;
+}
+
+export function computeRewardCoinsEarned(amountPaid, features = {}) {
+  if (features?.rewardCoinsEnabled === false) return 0;
+  const paid = Number(amountPaid);
+  if (!Number.isFinite(paid) || paid <= 0) return 0;
+  const pct = Number(features?.rewardCoinPercent ?? 5);
+  if (!Number.isFinite(pct) || pct <= 0) return 0;
+  return roundCoins((paid * pct) / 100);
+}
+
 export function resolveUserSubscription(u, features = {}) {
   const matchCredits = Math.max(0, Math.floor(Number(u?.matchCredits) || 0));
   const tournamentCredits = Math.max(0, Math.floor(Number(u?.tournamentCredits) || 0));
+  const rewardCoins = roundCoins(u?.rewardCoins);
   const welcomeBonusClaimed = Boolean(u?.welcomeBonusClaimed);
   const welcomeBonusAvailable = Boolean(
     features?.subscriptionEnabled &&
@@ -136,6 +152,7 @@ export function resolveUserSubscription(u, features = {}) {
       monthlyTournamentLimit: null,
       matchCredits,
       tournamentCredits,
+      rewardCoins,
       welcomeBonusClaimed,
       welcomeBonusAvailable: false,
       welcomeFreeMatchesCount: Number(features?.welcomeFreeMatchesCount ?? 5),
@@ -199,6 +216,7 @@ export function resolveUserSubscription(u, features = {}) {
     monthlyTournamentLimit,
     matchCredits,
     tournamentCredits,
+    rewardCoins,
     welcomeBonusClaimed,
     welcomeBonusAvailable,
     welcomeFreeMatchesCount: Number(features?.welcomeFreeMatchesCount ?? 5),

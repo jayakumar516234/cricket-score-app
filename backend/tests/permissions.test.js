@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { canManageMatch, buildMatchListScope } from '../src/utils/permissions.js';
-import { resolveUserSubscription, evaluateMatchQuota, evaluateTournamentQuota, computePlanExpiry, addCalendarYears } from '../src/middleware/auth.js';
+import { resolveUserSubscription, evaluateMatchQuota, evaluateTournamentQuota, computePlanExpiry, addCalendarYears, computeRewardCoinsEarned, roundCoins } from '../src/middleware/auth.js';
 import { config as appConfig } from '../src/config.js';
 import { isRazorpayReady, getRazorpayKeyMode, resolveSubscriptionMode, verifyCheckoutSignature, verifyWebhookSignature } from '../src/utils/razorpay.js';
 import { DEFAULT_FEATURE_FLAGS, DEFAULT_SUBSCRIPTION_PLANS, DEFAULT_MATCH_CREDIT_PACKS, DEFAULT_TOURNAMENT_CREDIT_PACKS, normalizeBallSyncInterval, normalizeSubscriptionPlans, normalizeMatchCreditPacks, normalizeTournamentCreditPacks } from '../src/models/AppConfig.js';
@@ -518,6 +518,14 @@ test('razorpay crypto helpers validate checkout & webhook HMAC signatures and ke
     assert.equal(resolveSubscriptionMode({ subscriptionMode: 'razorpay' }), 'razorpay');
     assert.equal(resolveSubscriptionMode({ subscriptionMode: 'mock' }), 'mock');
     assert.equal(resolveSubscriptionMode({ subscriptionMode: 'admin_only' }), 'admin_only');
+
+    // Reward coins cashback math: default 5% -> ₹5 earns 0.25 coins, ₹1 earns 0.05 coins, ₹49 earns 2.45, ₹100 earns 5
+    assert.equal(computeRewardCoinsEarned(5, { rewardCoinsEnabled: true, rewardCoinPercent: 5 }), 0.25);
+    assert.equal(computeRewardCoinsEarned(1, { rewardCoinsEnabled: true, rewardCoinPercent: 5 }), 0.05);
+    assert.equal(computeRewardCoinsEarned(49, { rewardCoinsEnabled: true, rewardCoinPercent: 5 }), 2.45);
+    assert.equal(computeRewardCoinsEarned(100, { rewardCoinsEnabled: true, rewardCoinPercent: 5 }), 5);
+    assert.equal(computeRewardCoinsEarned(100, { rewardCoinsEnabled: false, rewardCoinPercent: 5 }), 0);
+    assert.equal(roundCoins(0.25 + 0.25 + 0.5), 1);
 
     const sig = crypto.createHmac('sha256', 'unit_secret_123').update('order_1|pay_1').digest('hex');
     assert.equal(verifyCheckoutSignature({ orderId: 'order_1', paymentId: 'pay_1', signature: sig }), true);

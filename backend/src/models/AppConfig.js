@@ -426,6 +426,8 @@ export const DEFAULT_FEATURE_FLAGS = {
   welcomeFreeMatchesCount: 5,   // Number of welcome bonus matches granted on one-time first claim
   subscriptionOfferBannerEnabled: true, // Super Admin toggle: show promotional offer banner on upgrade modal
   subscriptionOfferBannerText: '🎉 Limited Offer: 10% OFF on 10 Match Pack · 17% OFF on 12 Tournament Pack!',
+  rewardCoinsEnabled: true,     // Super Admin toggle: grant cashback reward coins on paid plans/packs
+  rewardCoinPercent: 5,         // Default 5% (0.05 coin per ₹1 = 0.25 coins on ₹5; 1 Coin = ₹1)
   perMatchPrice: 5,             // Default ₹5 per match after monthly free quota
   subscriptionMatchPacks: DEFAULT_MATCH_CREDIT_PACKS,
   subscriptionTournamentPacks: DEFAULT_TOURNAMENT_CREDIT_PACKS,
@@ -524,6 +526,13 @@ export async function getFeatureFlags() {
   merged.subscriptionOfferBannerEnabled = typeof doc?.value?.subscriptionOfferBannerEnabled === 'boolean'
     ? doc.value.subscriptionOfferBannerEnabled
     : DEFAULT_FEATURE_FLAGS.subscriptionOfferBannerEnabled;
+  merged.rewardCoinsEnabled = typeof doc?.value?.rewardCoinsEnabled === 'boolean'
+    ? doc.value.rewardCoinsEnabled
+    : DEFAULT_FEATURE_FLAGS.rewardCoinsEnabled;
+  const parsedRewardPct = Number(doc?.value?.rewardCoinPercent);
+  merged.rewardCoinPercent = Number.isFinite(parsedRewardPct) && parsedRewardPct >= 0
+    ? Math.min(50, Math.round(parsedRewardPct * 100) / 100)
+    : DEFAULT_FEATURE_FLAGS.rewardCoinPercent;
   merged.subscriptionPlans = normalizeSubscriptionPlans(doc?.value?.subscriptionPlans);
   // Migrate legacy 15-match default on Free/Ad-Free plans down to configurable monthlyFreeMatchLimit (5) unless explicitly saved
   if (!hasExplicitMonthlyFreeLimit) {

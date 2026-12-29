@@ -13,6 +13,8 @@ const paymentOrderSchema = new mongoose.Schema(
     purchaseKind: { type: String, enum: ['plan', 'credits', 'tournament_credits'], required: true },
     itemKey: { type: String, required: true, trim: true, maxlength: 60 },
     itemName: { type: String, required: true, trim: true, maxlength: 100 },
+    originalAmount: { type: Number, default: 0, min: 0 },
+    coinsUsed: { type: Number, default: 0, min: 0 },
     amount: { type: Number, required: true, min: 1 },
     amountPaise: { type: Number, required: true, min: 100 },
     currency: { type: String, default: 'INR', maxlength: 10 },

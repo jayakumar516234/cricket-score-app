@@ -18,7 +18,7 @@ import {
   verifyCheckoutSignature,
   verifyWebhookSignature,
 } from '../utils/razorpay.js';
-import { requireAuth, requireRole, publicUser, resolveUserSubscription, evaluateMatchQuota, evaluateTournamentQuota, computePlanExpiry, addCalendarYears } from '../middleware/auth.js';
+import { requireAuth, requireRole, publicUser, resolveUserSubscription, evaluateMatchQuota, evaluateTournamentQuota, computePlanExpiry, addCalendarYears, roundCoins, computeRewardCoinsEarned } from '../middleware/auth.js';
 import { HttpError, wrap, parse, sid, escapeRegex, pageParams } from '../utils/http.js';
 import { audit } from '../utils/audit.js';
 
@@ -35,6 +35,12 @@ const buyCreditsSchema = z.object({
 });
 
 const createOrderSchema = z.object({
+  purchaseKind: z.enum(['plan', 'credits', 'tournament_credits']),
+  itemKey: z.string().trim().min(1).max(60),
+  useCoins: z.boolean().optional().default(false),
+});
+
+const redeemCoinsSchema = z.object({
   purchaseKind: z.enum(['plan', 'credits', 'tournament_credits']),
   itemKey: z.string().trim().min(1).max(60),
 });
@@ -88,7 +94,10 @@ function formatSubDoc(doc) {
     planName: doc.planName,
     purchaseType: doc.purchaseType || 'plan',
     creditsAdded: doc.creditsAdded || 0,
+    originalAmount: doc.originalAmount ?? doc.amount,
     amount: doc.amount,
+    coinsEarned: roundCoins(doc.coinsEarned),
+    coinsUsed: roundCoins(doc.coinsUsed),
     currency: doc.currency || 'INR',
     status: effectiveExpired ? 'expired' : doc.status,
     source: doc.source || 'test',
@@ -110,6 +119,9 @@ async function applyPlanToUser({
   teamDoc,
   plan,
   amount,
+  originalAmount,
+  coinsEarned = 0,
+  coinsUsed = 0,
   periodDays,
   source,
   notes,
@@ -165,7 +177,10 @@ async function applyPlanToUser({
     planName: plan.name,
     purchaseType: 'plan',
     creditsAdded: 0,
+    originalAmount: originalAmount !== undefined ? originalAmount : finalAmount,
     amount: finalAmount,
+    coinsEarned: roundCoins(coinsEarned),
+    coinsUsed: roundCoins(coinsUsed),
     currency: 'INR',
     status: 'active',
     source,
@@ -178,6 +193,11 @@ async function applyPlanToUser({
     notes: notes || '',
     createdBy: actorUser?._id || targetUser._id,
   });
+
+  if (coinsEarned > 0 || coinsUsed > 0) {
+    const curCoins = roundCoins(targetUser.rewardCoins);
+    targetUser.rewardCoins = roundCoins(Math.max(0, curCoins - roundCoins(coinsUsed)) + roundCoins(coinsEarned));
+  }
 
   targetUser.subscription = {
     status: 'active',
@@ -272,13 +292,22 @@ async function fulfillPaidOrder(claimedOrder, { paymentId, actorUser }) {
 
   let subDoc = null;
   let updatedUser = targetUser;
+  const coinsUsed = roundCoins(claimedOrder.coinsUsed);
+  const coinsEarned = computeRewardCoinsEarned(claimedOrder.amount, features);
+  const currentCoins = roundCoins(targetUser.rewardCoins);
+  const appliedCoinsUsed = Math.min(currentCoins, coinsUsed);
+  const nextRewardCoins = roundCoins(Math.max(0, currentCoins - appliedCoinsUsed) + coinsEarned);
+  const coinNote = [
+    appliedCoinsUsed > 0 ? `Used ${appliedCoinsUsed} coins` : '',
+    coinsEarned > 0 ? `Earned +${coinsEarned} coins` : '',
+  ].filter(Boolean).join(' · ');
   let message = `${claimedOrder.itemName} activated!`;
 
   if (claimedOrder.purchaseKind === 'plan') {
     const plan = (features.subscriptionPlans || []).find((p) => p.key === claimedOrder.itemKey) || {
       key: claimedOrder.itemKey,
       name: claimedOrder.itemName,
-      price: claimedOrder.amount,
+      price: claimedOrder.originalAmount || claimedOrder.amount,
       periodDays: claimedOrder.periodDays || 30,
       adFree: claimedOrder.itemKey !== 'free',
       allowTournaments: true,
@@ -288,26 +317,38 @@ async function fulfillPaidOrder(claimedOrder, { paymentId, actorUser }) {
       teamDoc,
       plan,
       amount: claimedOrder.amount,
+      originalAmount: claimedOrder.originalAmount || claimedOrder.amount,
+      coinsEarned,
+      coinsUsed: appliedCoinsUsed,
       periodDays: claimedOrder.periodDays || plan.periodDays || 30,
       source: 'razorpay',
-      notes: `Paid online via Razorpay (${paymentId})`,
+      notes: `Paid online via Razorpay (${paymentId})${coinNote ? ` · ${coinNote}` : ''}`,
       actorUser: actorUser || targetUser,
       paymentRef: paymentId,
       razorpayOrderId: claimedOrder.orderId,
       razorpayPaymentId: paymentId,
     });
     updatedUser = targetUser;
-    message = `${plan.name} activated successfully!`;
+    message = `${plan.name} activated!${coinsEarned > 0 ? ` +${coinsEarned} Reward Coins added.` : ''}`;
     await audit(actorUser || targetUser, 'subscription.razorpay.plan', 'Subscription', subDoc?._id || targetUser._id, {
       orderId: claimedOrder.orderId,
       paymentId,
       planKey: claimedOrder.itemKey,
       amount: claimedOrder.amount,
+      coinsEarned,
+      coinsUsed: appliedCoinsUsed,
     });
   } else if (claimedOrder.purchaseKind === 'credits') {
     const matchesToAdd = Math.max(1, Number(claimedOrder.creditsCount || 1));
     [updatedUser, subDoc] = await Promise.all([
-      User.findByIdAndUpdate(targetUser._id, { $inc: { matchCredits: matchesToAdd } }, { new: true }),
+      User.findByIdAndUpdate(
+        targetUser._id,
+        {
+          $inc: { matchCredits: matchesToAdd },
+          $set: { rewardCoins: nextRewardCoins },
+        },
+        { new: true }
+      ),
       Subscription.create({
         user: targetUser._id,
         team: teamDoc?._id || null,
@@ -319,7 +360,10 @@ async function fulfillPaidOrder(claimedOrder, { paymentId, actorUser }) {
         planName: claimedOrder.itemName,
         purchaseType: 'credits',
         creditsAdded: matchesToAdd,
+        originalAmount: claimedOrder.originalAmount || claimedOrder.amount,
         amount: claimedOrder.amount,
+        coinsEarned,
+        coinsUsed: appliedCoinsUsed,
         currency: claimedOrder.currency || 'INR',
         status: 'active',
         source: 'razorpay',
@@ -329,22 +373,31 @@ async function fulfillPaidOrder(claimedOrder, { paymentId, actorUser }) {
         periodDays: 0,
         subscribedAt: new Date(),
         expiresAt: null,
-        notes: `Paid via Razorpay (${paymentId}) · +${matchesToAdd} match credits`,
+        notes: `Paid via Razorpay (${paymentId}) · +${matchesToAdd} match credits${coinNote ? ` · ${coinNote}` : ''}`,
         createdBy: actorUser?._id || targetUser._id,
       }),
     ]);
-    message = `${matchesToAdd} match credit${matchesToAdd > 1 ? 's' : ''} added! Balance: ${updatedUser?.matchCredits ?? matchesToAdd} matches.`;
+    message = `${matchesToAdd} match credit${matchesToAdd > 1 ? 's' : ''} added!${coinsEarned > 0 ? ` Earned +${coinsEarned} Coins.` : ''}`;
     await audit(actorUser || targetUser, 'subscription.razorpay.credits', 'Subscription', subDoc._id, {
       orderId: claimedOrder.orderId,
       paymentId,
       packKey: claimedOrder.itemKey,
       matches: matchesToAdd,
       amount: claimedOrder.amount,
+      coinsEarned,
+      coinsUsed: appliedCoinsUsed,
     });
   } else if (claimedOrder.purchaseKind === 'tournament_credits') {
     const trnToAdd = Math.max(1, Number(claimedOrder.creditsCount || 1));
     [updatedUser, subDoc] = await Promise.all([
-      User.findByIdAndUpdate(targetUser._id, { $inc: { tournamentCredits: trnToAdd } }, { new: true }),
+      User.findByIdAndUpdate(
+        targetUser._id,
+        {
+          $inc: { tournamentCredits: trnToAdd },
+          $set: { rewardCoins: nextRewardCoins },
+        },
+        { new: true }
+      ),
       Subscription.create({
         user: targetUser._id,
         team: teamDoc?._id || null,
@@ -356,7 +409,10 @@ async function fulfillPaidOrder(claimedOrder, { paymentId, actorUser }) {
         planName: claimedOrder.itemName,
         purchaseType: 'tournament_credits',
         creditsAdded: trnToAdd,
+        originalAmount: claimedOrder.originalAmount || claimedOrder.amount,
         amount: claimedOrder.amount,
+        coinsEarned,
+        coinsUsed: appliedCoinsUsed,
         currency: claimedOrder.currency || 'INR',
         status: 'active',
         source: 'razorpay',
@@ -366,17 +422,19 @@ async function fulfillPaidOrder(claimedOrder, { paymentId, actorUser }) {
         periodDays: 0,
         subscribedAt: new Date(),
         expiresAt: null,
-        notes: `Paid via Razorpay (${paymentId}) · +${trnToAdd} tournament credits`,
+        notes: `Paid via Razorpay (${paymentId}) · +${trnToAdd} tournament credits${coinNote ? ` · ${coinNote}` : ''}`,
         createdBy: actorUser?._id || targetUser._id,
       }),
     ]);
-    message = `${trnToAdd} tournament credit${trnToAdd > 1 ? 's' : ''} added! Balance: ${updatedUser?.tournamentCredits ?? trnToAdd}.`;
+    message = `${trnToAdd} tournament credit${trnToAdd > 1 ? 's' : ''} added!${coinsEarned > 0 ? ` Earned +${coinsEarned} Coins.` : ''}`;
     await audit(actorUser || targetUser, 'subscription.razorpay.tournament_credits', 'Subscription', subDoc._id, {
       orderId: claimedOrder.orderId,
       paymentId,
       packKey: claimedOrder.itemKey,
       tournaments: trnToAdd,
       amount: claimedOrder.amount,
+      coinsEarned,
+      coinsUsed: appliedCoinsUsed,
     });
   }
 
@@ -448,6 +506,9 @@ router.get('/plans', requireAuth, wrap(async (req, res) => {
     welcomeFreeMatchesCount: Number(features.welcomeFreeMatchesCount ?? 5),
     offerBannerEnabled: Boolean(features.subscriptionOfferBannerEnabled && features.subscriptionOfferBannerText),
     offerBannerText: features.subscriptionOfferBannerText || '',
+    rewardCoinsEnabled: features.rewardCoinsEnabled !== false,
+    rewardCoinPercent: Number(features.rewardCoinPercent ?? 5),
+    rewardCoins: roundCoins(req.user?.rewardCoins),
     perMatchPrice: Number(features.perMatchPrice ?? 5),
     freeTournamentLimit: Number(features.subscriptionFreeTournamentLimit ?? 1),
     supportWhatsApp: features.supportWhatsApp || '9363639612',
@@ -461,14 +522,14 @@ router.get('/plans', requireAuth, wrap(async (req, res) => {
   });
 }));
 
-// GET /api/subscriptions/me — current user's subscription & recent records
+// GET /api/subscriptions/me — current user's subscription & multi-month purchase history (up to 50 records)
 router.get('/me', requireAuth, wrap(async (req, res) => {
   const [features, usage, history] = await Promise.all([
     getFeatureFlags(),
     getMonthlyUsage(req.user._id),
     Subscription.find({ user: req.user._id })
       .sort({ subscribedAt: -1, createdAt: -1 })
-      .limit(15)
+      .limit(50)
       .lean(),
   ]);
 
@@ -488,6 +549,9 @@ router.get('/me', requireAuth, wrap(async (req, res) => {
     welcomeFreeMatchesCount: Number(features.welcomeFreeMatchesCount ?? 5),
     offerBannerEnabled: Boolean(features.subscriptionOfferBannerEnabled && features.subscriptionOfferBannerText),
     offerBannerText: features.subscriptionOfferBannerText || '',
+    rewardCoinsEnabled: features.rewardCoinsEnabled !== false,
+    rewardCoinPercent: Number(features.rewardCoinPercent ?? 5),
+    rewardCoins: roundCoins(req.user?.rewardCoins),
     perMatchPrice: Number(features.perMatchPrice ?? 5),
     freeTournamentLimit: Number(features.subscriptionFreeTournamentLimit ?? 1),
     supportWhatsApp: features.supportWhatsApp || '9363639612',
@@ -641,24 +705,27 @@ router.post('/subscribe', requireAuth, wrap(async (req, res) => {
     isOpponent: { $ne: true },
   }).select('_id name code').lean();
 
+  const coinsEarned = computeRewardCoinsEarned(plan.price, features);
   const subDoc = await applyPlanToUser({
     targetUser: req.user,
     teamDoc: primaryTeam,
     plan,
+    coinsEarned,
     source: 'test',
-    notes: notes || (planKey === 'free' ? 'Switched back to Free plan' : 'Activated in app'),
+    notes: notes || (planKey === 'free' ? 'Switched back to Free plan' : `Activated in app${coinsEarned > 0 ? ` · +${coinsEarned} Coins` : ''}`),
     actorUser: req.user,
   });
 
   await audit(req.user, 'subscription.activate', 'Subscription', subDoc?._id || req.user._id, {
     planKey,
     amount: plan.price,
+    coinsEarned,
     team: primaryTeam?.name || '',
   });
 
   res.status(subDoc ? 201 : 200).json({
     ok: true,
-    message: planKey === 'free' ? 'Switched to Free Plan' : `${plan.name} activated successfully!`,
+    message: planKey === 'free' ? 'Switched to Free Plan' : `${plan.name} activated!${coinsEarned > 0 ? ` Earned +${coinsEarned} Coins.` : ''}`,
     subscription: subDoc ? formatSubDoc(subDoc) : null,
     user: publicUser(req.user, features),
   });
@@ -698,11 +765,13 @@ router.post('/buy-credits', requireAuth, wrap(async (req, res) => {
 
   const now = new Date();
   const paymentRef = `CRD-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
+  const coinsEarned = computeRewardCoinsEarned(pack.price, features);
+  const nextCoins = roundCoins(roundCoins(req.user?.rewardCoins) + coinsEarned);
 
   const [updatedUser, subDoc] = await Promise.all([
     User.findByIdAndUpdate(
       req.user._id,
-      { $inc: { matchCredits: pack.matches } },
+      { $inc: { matchCredits: pack.matches }, $set: { rewardCoins: nextCoins } },
       { new: true }
     ),
     Subscription.create({
@@ -716,7 +785,10 @@ router.post('/buy-credits', requireAuth, wrap(async (req, res) => {
       planName: pack.name,
       purchaseType: 'credits',
       creditsAdded: pack.matches,
+      originalAmount: pack.price,
       amount: pack.price,
+      coinsEarned,
+      coinsUsed: 0,
       currency: 'INR',
       status: 'active',
       source: 'test',
@@ -724,7 +796,7 @@ router.post('/buy-credits', requireAuth, wrap(async (req, res) => {
       periodDays: 0,
       subscribedAt: now,
       expiresAt: null,
-      notes: notes || `${pack.matches} match credit${pack.matches > 1 ? 's' : ''} added`,
+      notes: notes || `${pack.matches} match credit${pack.matches > 1 ? 's' : ''} added${coinsEarned > 0 ? ` · +${coinsEarned} Coins` : ''}`,
       createdBy: req.user._id,
     }),
   ]);
@@ -733,12 +805,13 @@ router.post('/buy-credits', requireAuth, wrap(async (req, res) => {
     packKey: pack.key,
     matches: pack.matches,
     amount: pack.price,
+    coinsEarned,
     totalCredits: updatedUser?.matchCredits ?? pack.matches,
   });
 
   res.status(201).json({
     ok: true,
-    message: `${pack.matches} match credit${pack.matches > 1 ? 's' : ''} added! Balance: ${updatedUser?.matchCredits ?? pack.matches} matches.`,
+    message: `${pack.matches} match credit${pack.matches > 1 ? 's' : ''} added!${coinsEarned > 0 ? ` Earned +${coinsEarned} Coins.` : ''}`,
     subscription: formatSubDoc(subDoc),
     user: publicUser(updatedUser || req.user, features),
   });
@@ -778,11 +851,13 @@ router.post('/buy-tournament-credits', requireAuth, wrap(async (req, res) => {
 
   const now = new Date();
   const paymentRef = `TRN-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
+  const coinsEarned = computeRewardCoinsEarned(pack.price, features);
+  const nextCoins = roundCoins(roundCoins(req.user?.rewardCoins) + coinsEarned);
 
   const [updatedUser, subDoc] = await Promise.all([
     User.findByIdAndUpdate(
       req.user._id,
-      { $inc: { tournamentCredits: pack.tournaments } },
+      { $inc: { tournamentCredits: pack.tournaments }, $set: { rewardCoins: nextCoins } },
       { new: true }
     ),
     Subscription.create({
@@ -796,7 +871,10 @@ router.post('/buy-tournament-credits', requireAuth, wrap(async (req, res) => {
       planName: pack.name,
       purchaseType: 'tournament_credits',
       creditsAdded: pack.tournaments,
+      originalAmount: pack.price,
       amount: pack.price,
+      coinsEarned,
+      coinsUsed: 0,
       currency: 'INR',
       status: 'active',
       source: 'test',
@@ -804,7 +882,7 @@ router.post('/buy-tournament-credits', requireAuth, wrap(async (req, res) => {
       periodDays: 0,
       subscribedAt: now,
       expiresAt: null,
-      notes: notes || `${pack.tournaments} tournament credit${pack.tournaments > 1 ? 's' : ''} added`,
+      notes: notes || `${pack.tournaments} tournament credit${pack.tournaments > 1 ? 's' : ''} added${coinsEarned > 0 ? ` · +${coinsEarned} Coins` : ''}`,
       createdBy: req.user._id,
     }),
   ]);
@@ -813,14 +891,151 @@ router.post('/buy-tournament-credits', requireAuth, wrap(async (req, res) => {
     packKey: pack.key,
     tournaments: pack.tournaments,
     amount: pack.price,
+    coinsEarned,
     totalTournamentCredits: updatedUser?.tournamentCredits ?? pack.tournaments,
   });
 
   res.status(201).json({
     ok: true,
-    message: `${pack.tournaments} tournament credit${pack.tournaments > 1 ? 's' : ''} added! Balance: ${updatedUser?.tournamentCredits ?? pack.tournaments}.`,
+    message: `${pack.tournaments} tournament credit${pack.tournaments > 1 ? 's' : ''} added!${coinsEarned > 0 ? ` Earned +${coinsEarned} Coins.` : ''}`,
     subscription: formatSubDoc(subDoc),
     user: publicUser(updatedUser || req.user, features),
+  });
+}));
+
+// POST /api/subscriptions/redeem-with-coins — redeem a plan or credit pack 100% using earned Reward Coins (1 Coin = ₹1)
+router.post('/redeem-with-coins', requireAuth, wrap(async (req, res) => {
+  if (req.user.role === 'viewer' || req.user.role === 'scorer') {
+    throw new HttpError(403, 'Viewer or scorer accounts cannot redeem coins');
+  }
+  const features = await getFeatureFlags();
+  if (!features.subscriptionEnabled) {
+    throw new HttpError(400, 'Subscription mode is currently OFF');
+  }
+  if (features.rewardCoinsEnabled === false) {
+    throw new HttpError(400, 'Reward coins redemption is currently disabled');
+  }
+  const { purchaseKind, itemKey } = parse(redeemCoinsSchema, req.body);
+  const item = resolvePurchasableItem({ purchaseKind, itemKey, features });
+  if (!item.amount || item.amount <= 0) {
+    throw new HttpError(400, 'Free items do not require coins');
+  }
+
+  const requiredCoins = roundCoins(item.amount);
+  const deductedUser = await User.findOneAndUpdate(
+    { _id: req.user._id, rewardCoins: { $gte: requiredCoins } },
+    { $inc: { rewardCoins: -requiredCoins } },
+    { new: true }
+  );
+  if (!deductedUser) {
+    throw new HttpError(400, `Not enough reward coins. Need ${requiredCoins} coins (1 Coin = ₹1).`);
+  }
+  // Clamp floating precision artifacts
+  const clampedCoins = roundCoins(deductedUser.rewardCoins);
+  if (clampedCoins !== deductedUser.rewardCoins) {
+    await User.updateOne({ _id: req.user._id }, { $set: { rewardCoins: clampedCoins } });
+    deductedUser.rewardCoins = clampedCoins;
+  }
+
+  const primaryTeam = await Team.findOne({
+    createdBy: req.user._id,
+    isGuest: { $ne: true },
+    isOpponent: { $ne: true },
+  }).select('_id name code').lean();
+
+  const paymentRef = `COIN-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
+  let subDoc = null;
+  let finalUser = deductedUser;
+  let message = `${item.itemName} activated using ${requiredCoins} Reward Coins!`;
+
+  if (purchaseKind === 'plan') {
+    subDoc = await applyPlanToUser({
+      targetUser: deductedUser,
+      teamDoc: primaryTeam,
+      plan: item.plan,
+      amount: 0,
+      originalAmount: item.amount,
+      coinsEarned: 0,
+      coinsUsed: requiredCoins,
+      periodDays: item.periodDays || 30,
+      source: 'coins',
+      notes: `Redeemed with ${requiredCoins} Reward Coins (worth ₹${item.amount})`,
+      actorUser: req.user,
+      paymentRef,
+    });
+  } else if (purchaseKind === 'credits') {
+    [finalUser, subDoc] = await Promise.all([
+      User.findByIdAndUpdate(req.user._id, { $inc: { matchCredits: item.creditsCount } }, { new: true }),
+      Subscription.create({
+        user: req.user._id,
+        team: primaryTeam?._id || null,
+        teamName: primaryTeam?.name || '',
+        teamCode: primaryTeam?.code || '',
+        userName: req.user.name || '',
+        username: req.user.username || '',
+        planKey: item.itemKey,
+        planName: item.itemName,
+        purchaseType: 'credits',
+        creditsAdded: item.creditsCount,
+        originalAmount: item.amount,
+        amount: 0,
+        coinsEarned: 0,
+        coinsUsed: requiredCoins,
+        currency: 'INR',
+        status: 'active',
+        source: 'coins',
+        paymentRef,
+        periodDays: 0,
+        subscribedAt: new Date(),
+        expiresAt: null,
+        notes: `Redeemed ${item.creditsCount} match credit${item.creditsCount > 1 ? 's' : ''} using ${requiredCoins} Coins`,
+        createdBy: req.user._id,
+      }),
+    ]);
+    message = `${item.creditsCount} match credit${item.creditsCount > 1 ? 's' : ''} added using ${requiredCoins} Reward Coins!`;
+  } else if (purchaseKind === 'tournament_credits') {
+    [finalUser, subDoc] = await Promise.all([
+      User.findByIdAndUpdate(req.user._id, { $inc: { tournamentCredits: item.creditsCount } }, { new: true }),
+      Subscription.create({
+        user: req.user._id,
+        team: primaryTeam?._id || null,
+        teamName: primaryTeam?.name || '',
+        teamCode: primaryTeam?.code || '',
+        userName: req.user.name || '',
+        username: req.user.username || '',
+        planKey: item.itemKey,
+        planName: item.itemName,
+        purchaseType: 'tournament_credits',
+        creditsAdded: item.creditsCount,
+        originalAmount: item.amount,
+        amount: 0,
+        coinsEarned: 0,
+        coinsUsed: requiredCoins,
+        currency: 'INR',
+        status: 'active',
+        source: 'coins',
+        paymentRef,
+        periodDays: 0,
+        subscribedAt: new Date(),
+        expiresAt: null,
+        notes: `Redeemed ${item.creditsCount} tournament credit${item.creditsCount > 1 ? 's' : ''} using ${requiredCoins} Coins`,
+        createdBy: req.user._id,
+      }),
+    ]);
+    message = `${item.creditsCount} tournament credit${item.creditsCount > 1 ? 's' : ''} added using ${requiredCoins} Reward Coins!`;
+  }
+
+  await audit(req.user, 'subscription.coins.redeem', 'Subscription', subDoc?._id || req.user._id, {
+    purchaseKind,
+    itemKey: item.itemKey,
+    coinsUsed: requiredCoins,
+  });
+
+  res.status(201).json({
+    ok: true,
+    message,
+    subscription: subDoc ? formatSubDoc(subDoc) : null,
+    user: publicUser(finalUser || deductedUser, features),
   });
 }));
 
@@ -846,13 +1061,27 @@ router.post('/razorpay/create-order', requireAuth, wrap(async (req, res) => {
     throw new HttpError(403, 'Online checkout is disabled — please contact support to activate');
   }
 
-  const { purchaseKind, itemKey } = parse(createOrderSchema, req.body);
+  const { purchaseKind, itemKey, useCoins } = parse(createOrderSchema, req.body);
   const item = resolvePurchasableItem({ purchaseKind, itemKey, features });
   if (!item.amount || item.amount <= 0) {
     throw new HttpError(400, 'Free items do not require payment — activate directly');
   }
 
-  const amountPaise = Math.round(item.amount * 100);
+  let coinsUsed = 0;
+  let payableAmount = item.amount;
+  if (useCoins && features.rewardCoinsEnabled !== false) {
+    const availCoins = roundCoins(req.user?.rewardCoins);
+    if (availCoins >= item.amount) {
+      throw new HttpError(400, 'Your Reward Coins cover 100% of this item — tap Pay with Coins directly!');
+    }
+    if (availCoins > 0) {
+      const maxDiscount = Math.max(0, roundCoins(item.amount - 1)); // Razorpay min charge ₹1 (100 paise)
+      coinsUsed = roundCoins(Math.min(availCoins, maxDiscount));
+      payableAmount = Math.max(1, Math.round((item.amount - coinsUsed) * 100) / 100);
+    }
+  }
+
+  const amountPaise = Math.round(payableAmount * 100);
   if (amountPaise < 100) {
     throw new HttpError(400, 'Minimum online payment amount is ₹1');
   }
@@ -875,6 +1104,7 @@ router.post('/razorpay/create-order', requireAuth, wrap(async (req, res) => {
       purchaseKind,
       itemKey: item.itemKey,
       itemName: item.itemName,
+      coinsUsed: String(coinsUsed),
     },
   });
 
@@ -886,8 +1116,25 @@ router.post('/razorpay/create-order', requireAuth, wrap(async (req, res) => {
     purchaseKind,
     itemKey: item.itemKey,
     itemName: item.itemName,
-    amount: item.amount,
+    originalAmount: item.amount,
+    coinsUsed,
+    amount: payableAmount,
     amountPaise,
+    currency: order.currency || 'INR',
+    creditsCount: item.creditsCount,
+    periodDays: item.periodDays,
+    status: 'created',
+  });
+
+  res.status(201).json({
+    ok: true,
+    keyId: config.razorpayKeyId,
+    keyMode: getRazorpayKeyMode(),
+    orderId: order.id,
+    amountPaise,
+    originalAmount: item.amount,
+    coinsUsed,
+    amount: payableAmount,
     currency: order.currency || 'INR',
     creditsCount: item.creditsCount,
     periodDays: item.periodDays,

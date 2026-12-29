@@ -65,6 +65,8 @@ export default function SuperAdminSubscriptions() {
   const [trnPacksEnabledDraft, setTrnPacksEnabledDraft] = useState(true);
   const [offerBannerEnabledDraft, setOfferBannerEnabledDraft] = useState(true);
   const [offerBannerTextDraft, setOfferBannerTextDraft] = useState('');
+  const [rewardCoinsEnabledDraft, setRewardCoinsEnabledDraft] = useState(true);
+  const [rewardCoinPctDraft, setRewardCoinPctDraft] = useState(5);
   const [modeDraft, setModeDraft] = useState('test');
 
   const [assignOpen, setAssignOpen] = useState(false);
@@ -160,6 +162,8 @@ export default function SuperAdminSubscriptions() {
     setTrnPacksEnabledDraft(features?.tournamentPacksEnabled !== false);
     setOfferBannerEnabledDraft(features?.subscriptionOfferBannerEnabled !== false);
     setOfferBannerTextDraft(features?.subscriptionOfferBannerText || '');
+    setRewardCoinsEnabledDraft(features?.rewardCoinsEnabled !== false);
+    setRewardCoinPctDraft(Number(features?.rewardCoinPercent ?? 5));
     const m = features?.subscriptionMode;
     setModeDraft(
       m === 'admin_only' || m === 'mock'
@@ -313,6 +317,8 @@ export default function SuperAdminSubscriptions() {
           tournamentPacksEnabled: Boolean(trnPacksEnabledDraft),
           subscriptionOfferBannerEnabled: Boolean(offerBannerEnabledDraft),
           subscriptionOfferBannerText: offerBannerTextDraft,
+          rewardCoinsEnabled: Boolean(rewardCoinsEnabledDraft),
+          rewardCoinPercent: Number(rewardCoinPctDraft),
           subscriptionMode: modeDraft,
         },
       });
@@ -984,6 +990,31 @@ export default function SuperAdminSubscriptions() {
                       onChange={(e) => setPerMatchDraft(Math.max(0, Number(e.target.value) || 0))}
                       className="input text-xs font-bold"
                     />
+                  </div>
+                  <div>
+                    <label className="label font-bold">Reward Cashback Coins (%)</label>
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="number"
+                        min={0}
+                        max={50}
+                        step="0.5"
+                        value={rewardCoinPctDraft}
+                        onChange={(e) => setRewardCoinPctDraft(Math.min(50, Math.max(0, Number(e.target.value) || 0)))}
+                        className="input text-xs font-bold flex-1"
+                      />
+                      <label className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-700 shrink-0 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={rewardCoinsEnabledDraft}
+                          onChange={(e) => setRewardCoinsEnabledDraft(e.target.checked)}
+                        />
+                        <span>ON</span>
+                      </label>
+                    </div>
+                    <p className="text-[10px] text-slate-500 mt-0.5">
+                      5% = 0.05 Coin/₹1 (₹5 &rarr; 0.25 Coins · 1 Coin = ₹1)
+                    </p>
                   </div>
                   <div>
                     <label className="label font-bold">1st-Login Welcome Bonus Matches</label>
@@ -1879,6 +1910,20 @@ export default function SuperAdminSubscriptions() {
                 <div className="text-[10px] font-bold uppercase text-slate-400">Reference ID</div>
                 <div className="font-mono font-bold text-slate-800">{detailSub.paymentRef}</div>
               </div>
+              {(detailSub.coinsEarned > 0 || detailSub.coinsUsed > 0) && (
+                <div className="col-span-2 flex flex-wrap gap-3 pt-1 border-t border-slate-100">
+                  {detailSub.coinsEarned > 0 && (
+                    <span className="text-[11px] font-bold text-amber-700">
+                      🪙 Earned: +{detailSub.coinsEarned} Coins
+                    </span>
+                  )}
+                  {detailSub.coinsUsed > 0 && (
+                    <span className="text-[11px] font-bold text-emerald-700">
+                      🪙 Redeemed: -{detailSub.coinsUsed} Coins
+                    </span>
+                  )}
+                </div>
+              )}
               {detailSub.razorpayOrderId && (
                 <div className="col-span-2">
                   <div className="text-[10px] font-bold uppercase text-slate-400">Razorpay Order / Payment ID</div>
