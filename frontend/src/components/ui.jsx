@@ -737,20 +737,29 @@ export function NativeDialog({ open, onClose, labelledBy, ariaLabel, className =
   );
 }
 
-export function Modal({ open, onClose, title, children, wide, medium }) {
+export function Modal({ open, onClose, title, children, wide, medium, sheetMobile, flush }) {
   const titleId = useId();
+  const widthClass = wide ? 'sm:max-w-2xl' : medium ? 'sm:max-w-xl' : 'sm:max-w-md';
+  const mobileSheetClass = sheetMobile
+    ? 'max-sm:mb-0 max-sm:mt-auto max-sm:w-full max-sm:max-w-full max-sm:rounded-b-none max-sm:rounded-t-3xl max-sm:border-x-0 max-sm:border-b-0 max-sm:max-h-[92dvh] sm:m-auto sm:w-[calc(100%-2rem)] sm:max-h-[88dvh] sm:rounded-2xl'
+    : 'm-auto w-[calc(100%-1.25rem)] max-h-[88dvh] rounded-2xl';
+  const paddingClass = flush ? 'p-0 overflow-hidden flex flex-col' : 'p-4 sm:p-5 overflow-y-auto';
+
   return (
     <NativeDialog
       open={open}
       onClose={onClose}
       labelledBy={title ? titleId : undefined}
       ariaLabel={title ? undefined : 'Dialog'}
-      className={`m-auto w-[calc(100%-1.5rem)] max-h-[88dvh] overflow-y-auto rounded-2xl border border-slate-200/80 bg-white p-5 shadow-2xl anim-modal-slide-in ${wide ? 'sm:max-w-2xl' : medium ? 'sm:max-w-xl' : 'sm:max-w-md'}`}
+      className={`${mobileSheetClass} ${paddingClass} border border-slate-200/80 bg-white shadow-2xl anim-modal-slide-in ${widthClass}`}
     >
-      <div className="mb-4 flex items-start justify-between gap-4">
-        <h1 id={titleId} className="text-lg font-bold text-slate-900">{title}</h1>
-        <button type="button" onClick={onClose} aria-label="Close" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-600 transition"><X className="h-5 w-5" /></button>
-      </div>
+      {!flush && (
+        <div className="mb-4 flex items-start justify-between gap-4">
+          <h1 id={titleId} className="text-lg font-bold text-slate-900">{title}</h1>
+          <button type="button" onClick={onClose} aria-label="Close" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-600 transition"><X className="h-5 w-5" /></button>
+        </div>
+      )}
+      {flush && title ? <h1 id={titleId} className="sr-only">{title}</h1> : null}
       {children}
     </NativeDialog>
   );
