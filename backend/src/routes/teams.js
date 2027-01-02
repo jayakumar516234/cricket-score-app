@@ -41,10 +41,17 @@ const playerSchema = z.object({
   bowlingStyle: z.string().trim().max(40).optional().default(''),
 });
 
+const coordsSchema = z.object({
+  lat: z.number().min(-90).max(90),
+  lng: z.number().min(-180).max(180),
+}).nullable().optional();
+
 const teamSchema = z.object({
   name: z.string().trim().min(2, 'Team name must be at least 2 characters').max(60).transform((n) => n.replace(/\s+/g, ' ')),
   logo: image,
   location: z.string().trim().max(80).optional().default(''),
+  groundName: z.string().trim().max(100).optional().default(''),
+  locationCoords: coordsSchema,
   description: z.string().trim().max(500).optional().default(''),
   ballType: z.string().optional().default('Leather Ball'),
   allowOnlineScoring: z.boolean().optional(),
@@ -99,12 +106,16 @@ const teamOut = (t, extra = {}, user = null) => {
     t.isGuest
   );
 
+  const hasCoords = t.locationCoords && typeof t.locationCoords.lat === 'number' && typeof t.locationCoords.lng === 'number';
+
   return {
     id: String(t._id),
     name: t.name,
     code: canSeeCode ? t.code : undefined,
     logo: t.logo,
     location: t.location,
+    groundName: t.groundName || '',
+    locationCoords: hasCoords ? { lat: t.locationCoords.lat, lng: t.locationCoords.lng } : null,
     description: t.description,
     ballType: t.ballType,
     createdAt: t.createdAt,
@@ -207,7 +218,7 @@ router.get('/', wrap(async (req, res) => {
 
   if (req.query.search) {
     const rx = new RegExp(escapeRegex(String(req.query.search)), 'i');
-    const searchCond = { $or: [{ name: rx }, { location: rx }] };
+    const searchCond = { $or: [{ name: rx }, { location: rx }, { groundName: rx }] };
     filter = { $and: [filter, searchCond] };
   }
 
@@ -237,9 +248,9 @@ router.get('/', wrap(async (req, res) => {
   // Resolve user's own team (myTeamDoc)
   let myTeamDoc = null;
   if (!isViewer(req.user)) {
-    myTeamDoc = await Team.findOne({ createdBy: req.user._id, isGuest: { $ne: true }, isOpponent: { $ne: true } }).select('_id name code logo location ballType');
+    myTeamDoc = await Team.findOne({ createdBy: req.user._id, isGuest: { $ne: true }, isOpponent: { $ne: true } }).select('_id name code logo location groundName locationCoords ballType');
     if (!myTeamDoc && req.user.viewTeam) {
-      myTeamDoc = await Team.findOne({ _id: req.user.viewTeam, isGuest: { $ne: true }, isOpponent: { $ne: true } }).select('_id name code logo location ballType');
+      myTeamDoc = await Team.findOne({ _id: req.user.viewTeam, isGuest: { $ne: true }, isOpponent: { $ne: true } }).select('_id name code logo location groundName locationCoords ballType');
     }
     if (myTeamDoc) {
       await ensureTeamCode(myTeamDoc);
@@ -300,6 +311,10 @@ router.get('/', wrap(async (req, res) => {
       code: myTeamDoc.code,
       logo: myTeamDoc.logo,
       location: myTeamDoc.location,
+      groundName: myTeamDoc.groundName || '',
+      locationCoords: (myTeamDoc.locationCoords && typeof myTeamDoc.locationCoords.lat === 'number' && typeof myTeamDoc.locationCoords.lng === 'number')
+        ? { lat: myTeamDoc.locationCoords.lat, lng: myTeamDoc.locationCoords.lng }
+        : null,
       ballType: myTeamDoc.ballType,
     } : null,
     pendingIncomingCount,
@@ -387,9 +402,22 @@ router.post('/', wrap(async (req, res) => {
   while (!code || (await Team.exists({ code }))) {
     code = generateTeamCode();
   }
+  const coordsVal = data.locationCoords && typeof data.locationCoords.lat === 'number' && typeof data.locationCoords.lng === 'number'
+    ? { lat: data.locationCoords.lat, lng: data.locationCoords.lng }
+    : { lat: null, lng: null };
   let team;
   try {
-    team = await Team.create({ name: data.name, code, logo: data.logo || '', location: data.location, description: data.description, ballType: data.ballType, createdBy: req.user._id });
+    team = await Team.create({
+      name: data.name,
+      code,
+      logo: data.logo || '',
+      location: data.location,
+      groundName: data.groundName || '',
+      locationCoords: coordsVal,
+      description: data.description,
+      ballType: data.ballType,
+      createdBy: req.user._id,
+    });
   } catch (e) {
     if (e.code === 11000) throw new HttpError(409, 'A team with this name already exists. Please choose a different team name');
     throw e;
@@ -418,10 +446,16 @@ router.put('/:id', wrap(async (req, res) => {
     if (p._id && !existingIds.has(p._id)) throw new HttpError(400, 'A player does not belong to this team');
   }
   await assertNameFree(data.name, team._id);
-  const before = { name: team.name, location: team.location, ballType: team.ballType };
+  const before = { name: team.name, location: team.location, groundName: team.groundName, ballType: team.ballType };
   team.name = data.name;
   if (data.logo !== undefined) team.logo = data.logo;
   team.location = data.location;
+  team.groundName = data.groundName ?? '';
+  if (data.locationCoords !== undefined) {
+    team.locationCoords = data.locationCoords && typeof data.locationCoords.lat === 'number' && typeof data.locationCoords.lng === 'number'
+      ? { lat: data.locationCoords.lat, lng: data.locationCoords.lng }
+      : { lat: null, lng: null };
+  }
   team.description = data.description;
   team.ballType = data.ballType;
   if ((req.user.role === 'superadmin' || req.user.role === 'admin') && typeof data.allowOnlineScoring === 'boolean') {

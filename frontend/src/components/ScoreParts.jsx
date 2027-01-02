@@ -156,80 +156,185 @@ export function BallChips({ labels, dark }) {
 }
 
 /**
- * Shows the latest deliveries bowled in a clean, single-row horizontally scrollable strip
- * with subtle over separators (no per-ball over.ball clutter or mobile row wrapping).
+ * Real-time Over-by-Over Recent Balls timeline:
+ * - Newest over on top (e.g., Ov 5 -> Ov 4 -> Ov 3 below), with vertical scroll
+ *   showing ~1.5 overs by default so earlier overs scroll smoothly below.
+ * - Each delivery clearly displays its ball chip + crisp `over.ball` tag (e.g. 2.1, 2.2, 2.3).
  */
-export function LastTenBallsStrip({ state, dark = false, title }) {
+export function LastTenBallsStrip({ state, dark = false, title, compact = false }) {
   const { t } = useTranslation();
   const scrollerRef = useRef(null);
   const allBalls = state?.balls || [];
-  const recentBalls = allBalls.slice(-12);
-  const latestSeq = recentBalls[recentBalls.length - 1]?.seq ?? recentBalls.length;
+  const latestSeq = allBalls[allBalls.length - 1]?.seq ?? allBalls.length;
   const heading = title || t('scoring.recentBalls');
 
   useEffect(() => {
     const el = scrollerRef.current;
     if (!el) return;
-    el.scrollTo({ left: el.scrollWidth, behavior: 'smooth' });
-  }, [latestSeq, recentBalls.length]);
+    el.scrollTo({ top: 0, behavior: 'smooth' });
+  }, [latestSeq, allBalls.length]);
 
   if (!allBalls.length) return null;
-  const runsSum = recentBalls.reduce((s, b) => s + Number(b.teamRuns ?? b.runs ?? 0), 0);
-  const wktSum = recentBalls.reduce((s, b) => s + (b.wicket ? 1 : 0), 0);
+
+  const summaryByOver = new Map();
+  (state?.overSummary || []).forEach((o) => summaryByOver.set(o.over, o));
+
+  // Group deliveries by over and sort newest over first (e.g. Ov 5 on top -> Ov 4 -> Ov 3 below)
+  const groupsMap = new Map();
+  allBalls.forEach((b) => {
+    const ovIdx = Number.isInteger(b.over) ? b.over : 0;
+    if (!groupsMap.has(ovIdx)) {
+      const meta = summaryByOver.get(ovIdx);
+      groupsMap.set(ovIdx, {
+        over: ovIdx,
+        number: meta?.number ?? ovIdx + 1,
+        bowlerName: meta?.bowlerName || '',
+        runs: 0,
+        wickets: 0,
+        legalBalls: 0,
+        complete: Boolean(meta?.complete),
+        balls: [],
+      });
+    }
+    const g = groupsMap.get(ovIdx);
+    g.balls.push(b);
+    g.runs += Number(b.teamRuns ?? b.runs ?? 0);
+    if (b.wicket) g.wickets += 1;
+    if (b.legal) g.legalBalls += 1;
+  });
+
+  const oversNewestFirst = [...groupsMap.values()].sort((a, b) => b.over - a.over);
+  const latestOverGroup = oversNewestFirst[0];
+  const totalOversCount = oversNewestFirst.length;
+  const lastTen = allBalls.slice(-10);
+  const runsSum = lastTen.reduce((s, b) => s + Number(b.teamRuns ?? b.runs ?? 0), 0);
+  const wktSum = lastTen.reduce((s, b) => s + (b.wicket ? 1 : 0), 0);
 
   return (
     <div
-      className={`rounded-xl border px-3 py-2 space-y-1.5 ${
+      className={`rounded-2xl border px-3 py-2.5 space-y-2 ${
         dark
           ? 'bg-slate-900/95 border-white/15 text-white'
-          : 'bg-slate-50/80 border-slate-200/90 text-slate-900 shadow-2xs'
+          : 'bg-white border-slate-200/90 text-slate-900 shadow-xs'
       }`}
       aria-label={heading}
     >
       <div className="flex items-center justify-between gap-2">
-        <span className={`text-[11px] font-extrabold uppercase tracking-wide ${dark ? 'text-slate-200' : 'text-slate-600'}`}>
-          {heading}
-        </span>
+        <div className="flex items-center gap-1.5 min-w-0">
+          <span className={`text-xs font-black tracking-tight truncate ${dark ? 'text-white' : 'text-slate-800'}`}>
+            {heading}
+          </span>
+          <span className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold shrink-0 ${
+            dark ? 'bg-white/10 text-slate-300' : 'bg-slate-100 text-slate-600'
+          }`}>
+            {totalOversCount} {totalOversCount === 1 ? t('scoring.oversWord') : t('scoring.oversPlural')}
+          </span>
+        </div>
         <span className={`rounded-full px-2 py-0.5 text-[10.5px] font-bold shrink-0 ${
-          dark ? 'bg-white/10 text-slate-200' : 'bg-white border border-slate-200/80 text-slate-600'
+          dark ? 'bg-emerald-500/20 text-emerald-300' : 'bg-emerald-50 border border-emerald-200/80 text-emerald-800'
         }`}>
           {runsSum} {runsSum === 1 ? t('scoring.runsWord') : t('scoring.runsPlural')}{wktSum > 0 ? ` · ${wktSum} ${t('scoring.wktShort')}` : ''}
         </span>
       </div>
 
+      {/* ~1.5 Overs visible cleanly; newest over on top, older overs scroll below with gentle spacing */}
       <div
         ref={scrollerRef}
-        className={`recent-balls-scroller pb-1 ${dark ? 'recent-balls-scroller-dark' : ''}`}
+        className={`recent-overs-vscroller space-y-2 pr-0.5 ${
+          compact ? 'max-h-[126px]' : 'max-h-[144px]'
+        } ${dark ? 'recent-overs-vscroller-dark' : ''}`}
       >
-        <ul className="inline-flex flex-nowrap items-center gap-1.5 py-0.5 pr-1">
-          {recentBalls.map((b, i) => {
-            const prev = i > 0 ? recentBalls[i - 1] : null;
-            const isOverBreak = Boolean(prev && prev.over !== b.over);
-            const isLatest = i === recentBalls.length - 1;
-            return (
-              <li key={b.seq ?? i} className="inline-flex items-center gap-1.5 shrink-0">
-                {isOverBreak && (
+        {oversNewestFirst.map((g, gIdx) => {
+          const isTopLatest = gIdx === 0;
+          const isLiveOver = isTopLatest && !g.complete && !state?.completed;
+          return (
+            <div
+              key={g.over}
+              className={`rounded-xl border px-2.5 py-2 space-y-1.5 transition ${
+                isTopLatest
+                  ? dark
+                    ? 'bg-emerald-950/40 border-emerald-400/35'
+                    : 'bg-gradient-to-r from-emerald-50/75 via-white to-slate-50/60 border-emerald-200/90'
+                  : dark
+                  ? 'bg-white/5 border-white/10'
+                  : 'bg-slate-50/70 border-slate-200/80'
+              }`}
+            >
+              {/* Over Header: Ov Number · Bowler · Over Runs */}
+              <div className="flex items-center justify-between gap-2 text-[11px]">
+                <div className="flex items-center gap-1.5 min-w-0">
                   <span
-                    aria-hidden
-                    className={`h-4 w-px shrink-0 ${dark ? 'bg-white/20' : 'bg-slate-300'}`}
-                  />
-                )}
-                <span
-                  className={`flex h-7 min-w-7 items-center justify-center rounded-full px-2 text-xs font-black shadow-2xs shrink-0 ${chipTone(b.label, dark)} ${
-                    isLatest
-                      ? dark
-                        ? 'ring-2 ring-pitch-400'
-                        : 'ring-2 ring-emerald-500 ring-offset-1 ring-offset-slate-50'
-                      : ''
-                  }`}
-                  title={b.overLabel ? `Over ${b.overLabel}: ${b.label}` : b.label}
-                >
-                  {b.label}
-                </span>
-              </li>
-            );
-          })}
-        </ul>
+                    className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-black uppercase shrink-0 ${
+                      isLiveOver
+                        ? 'bg-emerald-600 text-white'
+                        : isTopLatest
+                        ? 'bg-navy-900 text-white'
+                        : dark
+                        ? 'bg-white/15 text-slate-200'
+                        : 'bg-slate-200/80 text-slate-700'
+                    }`}
+                  >
+                    {isLiveOver && <span className="h-1.5 w-1.5 rounded-full bg-white animate-pulse" />}
+                    <span>{t('scoring.ovShort')} {g.number}</span>
+                  </span>
+                  {g.bowlerName && (
+                    <span className={`font-semibold truncate ${dark ? 'text-slate-200' : 'text-slate-700'}`}>
+                      {g.bowlerName}
+                    </span>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <span className={`font-black tabular-nums ${dark ? 'text-white' : 'text-slate-900'}`}>
+                    {g.runs}R{g.wickets > 0 ? ` · ${g.wickets}W` : ''}
+                  </span>
+                  <span className={`text-[10px] font-semibold ${dark ? 'text-slate-400' : 'text-slate-500'}`}>
+                    {g.complete ? t('scoring.complete') : `${g.legalBalls}/6`}
+                  </span>
+                </div>
+              </div>
+
+              {/* Single-row ball tiles inside this over, each displaying over.ball (e.g. 2.1, 2.2) */}
+              <div className="overflow-x-auto no-scrollbar touch-pan-x">
+                <ul className="inline-flex flex-nowrap items-center gap-1.5 py-0.5">
+                  {g.balls.map((b, i) => {
+                    const isLatestBall = b.seq === latestSeq && isTopLatest && latestOverGroup?.over === g.over;
+                    return (
+                      <li
+                        key={b.seq ?? i}
+                        className={`inline-flex flex-col items-center justify-center rounded-lg border px-1.5 py-1 min-w-[34px] shrink-0 ${
+                          isLatestBall
+                            ? dark
+                              ? 'bg-emerald-500/20 border-emerald-400/70'
+                              : 'bg-emerald-50/90 border-emerald-400 shadow-2xs'
+                            : dark
+                            ? 'bg-slate-800/80 border-white/10'
+                            : 'bg-white border-slate-200/80'
+                        }`}
+                        title={b.overLabel ? `${t('scoring.ovShort')} ${b.overLabel}: ${b.label}` : b.label}
+                      >
+                        <span
+                          className={`flex h-6 min-w-6 items-center justify-center rounded-full px-1.5 text-[11px] font-black shadow-2xs ${chipTone(b.label, dark)}`}
+                        >
+                          {b.label}
+                        </span>
+                        {b.overLabel && (
+                          <span className={`mt-0.5 text-[9px] font-mono font-bold tabular-nums leading-none ${
+                            isLatestBall
+                              ? dark ? 'text-emerald-300' : 'text-emerald-700'
+                              : dark ? 'text-slate-400' : 'text-slate-500'
+                          }`}>
+                            {b.overLabel}
+                          </span>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            </div>
+          );
+        })}
       </div>
     </div>
   );

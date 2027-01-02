@@ -1,12 +1,15 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, Loader2, Plus, Trash2, Globe, X, Pencil } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
+import { ArrowLeft, Loader2, Plus, Trash2, Globe, X, Pencil, MapPin } from 'lucide-react';
 import { api } from '../api.js';
 import { invalidateCache } from '../useFetch.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useMenuConfig } from '../context/MenuConfigContext.jsx';
 import { getOfflineTeams, saveOfflineTeam } from '../utils/offlineStorage.js';
 import { ErrorBox, Field, ImagePicker, SkeletonForm, DropdownSelect } from '../components/ui.jsx';
+import { LocationPickerModal } from '../components/LocationPickerModal.jsx';
+import { hasCoords } from '../utils/maps.js';
 
 const ROLES = ['Batsman', 'Bowler', 'All-rounder', 'Wicket Keeper'];
 const BATTING_STYLES = ['Right-hand bat', 'Left-hand bat'];
@@ -192,6 +195,7 @@ function PlayerEditModal({ player, index, onSave, onClose, onRemove, canRemove, 
 
 export default function TeamForm() {
   const { id } = useParams();
+  const { t } = useTranslation();
   const editing = !!id;
   const nav = useNavigate();
   const { user, isSuper } = useAuth();
@@ -203,7 +207,7 @@ export default function TeamForm() {
 
   const [loading, setLoading] = useState(editing);
   const [loadError, setLoadError] = useState('');
-  const [team, setTeam] = useState({ name: '', logo: '', location: '', description: '', ballType: 'Leather Ball', allowOnlineScoring: false });
+  const [team, setTeam] = useState({ name: '', logo: '', location: '', groundName: '', locationCoords: null, description: '', ballType: 'Leather Ball', allowOnlineScoring: false });
   const [players, setPlayers] = useState(() => editing ? Array.from({ length: MIN_SQUAD }, () => blankPlayer()) : createDefaultPlayers());
   const [errors, setErrors] = useState({});
   const [formError, setFormError] = useState('');
@@ -212,6 +216,7 @@ export default function TeamForm() {
 
   // Popup state
   const [editingPlayerIdx, setEditingPlayerIdx] = useState(null);
+  const [mapPickerOpen, setMapPickerOpen] = useState(false);
 
   useEffect(() => {
     if (!editing) return;
@@ -222,6 +227,8 @@ export default function TeamForm() {
           name: local.name,
           logo: local.logo || '',
           location: local.location || '',
+          groundName: local.groundName || '',
+          locationCoords: local.locationCoords || null,
           description: local.description || '',
           ballType: local.ballType || 'Leather Ball',
           allowOnlineScoring: false,
@@ -240,6 +247,8 @@ export default function TeamForm() {
           name: d.team.name,
           logo: d.team.logo || '',
           location: d.team.location || '',
+          groundName: d.team.groundName || '',
+          locationCoords: d.team.locationCoords || null,
           description: d.team.description || '',
           ballType: d.team.ballType || 'Leather Ball',
           allowOnlineScoring: Boolean(d.team.allowOnlineScoring),
@@ -259,7 +268,7 @@ export default function TeamForm() {
       .catch((e) => {
         const local = getOfflineTeams().find((t) => t.id === id);
         if (local) {
-          setTeam({ name: local.name, logo: local.logo || '', location: local.location || '', description: local.description || '', ballType: local.ballType || 'Leather Ball', allowOnlineScoring: false });
+          setTeam({ name: local.name, logo: local.logo || '', location: local.location || '', groundName: local.groundName || '', locationCoords: local.locationCoords || null, description: local.description || '', ballType: local.ballType || 'Leather Ball', allowOnlineScoring: false });
           if (local.players?.length) {
             setPlayers(local.players.map((p, idx) => ({ _key: p.id || `p-${idx}`, ...p })));
           }
@@ -377,9 +386,46 @@ export default function TeamForm() {
               <Field label="Team Name" required error={errors.name} htmlFor="tname">
                 <input id="tname" className={`input ${errors.name ? 'input-error' : ''}`} value={team.name} onChange={(e) => setTeam({ ...team, name: e.target.value })} maxLength={60} />
               </Field>
-              <Field label="Location" htmlFor="tloc">
-                <input id="tloc" className="input" value={team.location} onChange={(e) => setTeam({ ...team, location: e.target.value })} maxLength={80} />
-              </Field>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <Field label={t('teams.locationOptional')} htmlFor="tloc">
+                  <input
+                    id="tloc"
+                    className="input"
+                    value={team.location}
+                    onChange={(e) => setTeam({ ...team, location: e.target.value })}
+                    placeholder="e.g. Chengalpattu / Salavakkam"
+                    maxLength={80}
+                  />
+                </Field>
+                <Field label={t('teams.groundOptional')} htmlFor="tground">
+                  <input
+                    id="tground"
+                    className="input"
+                    value={team.groundName || ''}
+                    onChange={(e) => setTeam({ ...team, groundName: e.target.value })}
+                    placeholder="e.g. Salavakkam Ground"
+                    maxLength={100}
+                  />
+                </Field>
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50/80 px-3 py-2">
+                <div className="flex items-center gap-2 min-w-0 text-xs text-slate-600">
+                  <MapPin className={`h-4 w-4 shrink-0 ${hasCoords(team.locationCoords) ? 'text-emerald-600' : 'text-slate-400'}`} />
+                  <span className="truncate">
+                    {hasCoords(team.locationCoords)
+                      ? `Map Pin Saved (${team.locationCoords.lat.toFixed(4)}, ${team.locationCoords.lng.toFixed(4)})`
+                      : 'Pin exact cricket ground on map (Optional)'}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setMapPickerOpen(true)}
+                  className="btn btn-outline !py-1 !px-2.5 text-xs font-bold border-emerald-300 text-emerald-800 hover:bg-emerald-50 shrink-0"
+                >
+                  <MapPin className="h-3.5 w-3.5 text-emerald-600" />
+                  <span>{t('teams.pickOnMap')}</span>
+                </button>
+              </div>
             </div>
           </div>
           <Field label="Team Description (optional)" htmlFor="tdesc">
@@ -553,6 +599,22 @@ export default function TeamForm() {
           onClose={() => setEditingPlayerIdx(null)}
         />
       )}
+
+      <LocationPickerModal
+        open={mapPickerOpen}
+        onClose={() => setMapPickerOpen(false)}
+        initialLocation={team.location}
+        initialGroundName={team.groundName || ''}
+        initialCoords={team.locationCoords}
+        onApply={({ location, groundName, locationCoords }) => {
+          setTeam((prev) => ({
+            ...prev,
+            location,
+            groundName,
+            locationCoords,
+          }));
+        }}
+      />
     </>
   );
 }

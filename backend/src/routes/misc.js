@@ -112,9 +112,9 @@ router.get('/stats', requireAuth, wrap(async (req, res) => {
   // Scoped strictly to their own team with parallel execution
   // ==========================================
   const myTeamDoc = vt
-    ? await Team.findById(vt).select('_id name code logo location ballType').lean()
+    ? await Team.findById(vt).select('_id name code logo location groundName locationCoords ballType').lean()
     : await Team.findOne({ createdBy: req.user._id, isGuest: { $ne: true }, isOpponent: { $ne: true } })
-        .select('_id name code logo location ballType')
+        .select('_id name code logo location groundName locationCoords ballType')
         .lean();
 
   const targetTeamId = myTeamDoc ? myTeamDoc._id : null;
@@ -125,6 +125,10 @@ router.get('/stats', requireAuth, wrap(async (req, res) => {
         code: myTeamDoc.code,
         logo: myTeamDoc.logo,
         location: myTeamDoc.location,
+        groundName: myTeamDoc.groundName || '',
+        locationCoords: (myTeamDoc.locationCoords && typeof myTeamDoc.locationCoords.lat === 'number' && typeof myTeamDoc.locationCoords.lng === 'number')
+          ? { lat: myTeamDoc.locationCoords.lat, lng: myTeamDoc.locationCoords.lng }
+          : null,
         ballType: myTeamDoc.ballType,
       }
     : null;

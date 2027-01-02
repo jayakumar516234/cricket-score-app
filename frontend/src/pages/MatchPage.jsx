@@ -2085,8 +2085,8 @@ function PlayerSelectModal({
           </div>
         )}
 
-        {/* Recent Balls shown below in a compact single-row scroller when balls have been bowled */}
-        {hasBalls && <LastTenBallsStrip state={state} />}
+        {/* Recent Overs & Balls timeline inside Bowler/Player selection modal */}
+        {hasBalls && <LastTenBallsStrip state={state} compact />}
 
         {/* Footer Action Bar */}
         <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">

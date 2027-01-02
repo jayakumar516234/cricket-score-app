@@ -14,6 +14,8 @@ import {
   Share2,
   Phone,
   Trash2,
+  MapPin,
+  ExternalLink,
 } from 'lucide-react';
 import { api } from '../api.js';
 import { useAuth } from '../context/AuthContext.jsx';
@@ -22,6 +24,7 @@ import { useFetch, invalidateCache } from '../useFetch.js';
 import { ConfirmDialog, DropdownSelect, ErrorBox, Field, Modal, SkeletonTeamDetail, SkeletonList, TeamLogo } from '../components/ui.jsx';
 import { PlayerCardModal } from '../components/PlayerCardModal.jsx';
 import { getOfflineTeams, saveOfflineTeam, deleteOfflineTeam } from '../utils/offlineStorage.js';
+import { formatTeamPlaceLabel, getGoogleMapsEmbedUrl, getGoogleMapsLink, hasTeamLocation, shareTeamLocationWhatsApp } from '../utils/maps.js';
 
 const slug = (name) => name.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 20);
 
@@ -55,6 +58,7 @@ export default function TeamDetail() {
   const [delBusy, setDelBusy] = useState(false);
   const [delError, setDelError] = useState('');
   const [localTick, setLocalTick] = useState(0);
+  const [showMapPreview, setShowMapPreview] = useState(false);
   const [editPlayer, setEditPlayer] = useState(null);
   const [epName, setEpName] = useState('');
   const [epRole, setEpRole] = useState('Batsman');
@@ -170,7 +174,7 @@ export default function TeamDetail() {
               )}
             </div>
             <p className="text-[10.5px] text-slate-500 truncate">
-              {players.length} players{team.location ? ` · ${team.location}` : ''}
+              {players.length} players{formatTeamPlaceLabel(team) ? ` · ${formatTeamPlaceLabel(team)}` : ''}
             </p>
           </div>
         </div>
@@ -239,6 +243,69 @@ export default function TeamDetail() {
           </button>
         )}
       </section>
+
+      {/* Optional Home Ground & Google Maps Card */}
+      {hasTeamLocation(team) && (
+        <section className="card p-2.5 border border-slate-200/80 space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0 flex-1">
+              <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-rose-50 text-rose-600 border border-rose-200">
+                <MapPin className="h-4 w-4" />
+              </div>
+              <div className="min-w-0">
+                <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 leading-none">
+                  {t('teams.homeGroundCard')}
+                </div>
+                <div className="text-xs font-bold text-slate-900 truncate mt-0.5">
+                  {formatTeamPlaceLabel(team) || (team.locationCoords ? `${team.locationCoords.lat}, ${team.locationCoords.lng}` : '')}
+                </div>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-1.5 flex-wrap shrink-0">
+              <button
+                type="button"
+                onClick={() => setShowMapPreview((v) => !v)}
+                className="btn btn-outline !py-1 !px-2 text-[11px] font-bold border-slate-300"
+              >
+                <MapPin className="h-3 w-3 text-rose-600" />
+                <span>{showMapPreview ? t('teams.hideMap') : t('teams.viewMap')}</span>
+              </button>
+              <a
+                href={getGoogleMapsLink(team)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="btn btn-outline !py-1 !px-2 text-[11px] font-bold border-blue-200 text-blue-700 hover:bg-blue-50"
+                title={t('teams.openGoogleMaps')}
+              >
+                <span>Maps</span>
+                <ExternalLink className="h-3 w-3" />
+              </a>
+              <button
+                type="button"
+                onClick={() => shareTeamLocationWhatsApp(team)}
+                className="btn btn-green !py-1 !px-2.5 text-[11px] font-bold"
+                title="Share ground location on WhatsApp"
+              >
+                <Share2 className="h-3 w-3" />
+                <span>{t('teams.shareLocationWhatsapp')}</span>
+              </button>
+            </div>
+          </div>
+
+          {showMapPreview && (
+            <div className="rounded-xl overflow-hidden border border-slate-200 bg-slate-100">
+              <iframe
+                title={`${team.name} Ground Map`}
+                src={getGoogleMapsEmbedUrl(team)}
+                loading="lazy"
+                referrerPolicy="no-referrer-when-downgrade"
+                className="w-full h-48 sm:h-56 border-0 block"
+              />
+            </div>
+          )}
+        </section>
+      )}
 
       {team.canManage && <TeamCredentialsManager team={team} />}
 

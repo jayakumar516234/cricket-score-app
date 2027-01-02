@@ -32,6 +32,7 @@ import { Empty, ErrorBox, StatusBadge, TeamLogo } from '../components/ui.jsx';
 import { SubscriptionPlanCard } from '../components/SubscriptionPlanCard.jsx';
 import { AcceptMatchXiModal } from '../components/AcceptMatchXiModal.jsx';
 import { MatchScoreLine } from '../components/MatchScoreLine.jsx';
+import { formatTeamPlaceLabel, getGoogleMapsLink, hasTeamLocation } from '../utils/maps.js';
 
 function ShimmerBar({ className = '' }) {
   return <div className={`animate-pulse rounded-md bg-slate-200/90 ${className}`} />;
@@ -601,10 +602,13 @@ function UserHomeView({ data, user, myTeam, t, isViewer, reload, features, updat
   const shareTeamCodeWhatsApp = (team) => {
     const tm = team || myTeam;
     if (!tm?.code) return;
-    const text = encodeURIComponent(
-      `🏏 Connect with *${tm.name}* on Cricket Score!\nTeam Code: *${tm.code}*\nUse this code to connect and play matches with us!`
-    );
-    window.open(`https://api.whatsapp.com/send?text=${text}`, '_blank');
+    const place = formatTeamPlaceLabel(tm);
+    const mapsUrl = hasTeamLocation(tm) ? getGoogleMapsLink(tm) : '';
+    let msg = `🏏 Connect with *${tm.name}* on Cricket Score!\nTeam Code: *${tm.code}*`;
+    if (place) msg += `\n📍 Ground / Area: ${place}`;
+    if (mapsUrl) msg += `\n🗺️ Map: ${mapsUrl}`;
+    msg += `\nUse this code to connect and play matches with us!`;
+    window.open(`https://api.whatsapp.com/send?text=${encodeURIComponent(msg)}`, '_blank');
   };
 
   const activeGuideId = showGuide ? currentGuide?.id : null;

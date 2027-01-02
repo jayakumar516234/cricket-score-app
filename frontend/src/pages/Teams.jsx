@@ -3,13 +3,14 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Pencil, Plus, Search, Shield, Trash2, Handshake, Copy, Check, Clock,
   X, Loader2, Share2, Users,
-  Smartphone, Radio
+  Smartphone, Radio, MapPin
 } from 'lucide-react';
 import { api, qs } from '../api.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useMenuConfig } from '../context/MenuConfigContext.jsx';
 import { useFetch } from '../useFetch.js';
 import { getOfflineTeams, deleteOfflineTeam } from '../utils/offlineStorage.js';
+import { formatTeamPlaceLabel, getGoogleMapsLink, hasTeamLocation } from '../utils/maps.js';
 import {
   ConfirmDialog, Empty, ErrorBox, Pagination, SkeletonList,
   SkeletonTeamsPage, TeamLogo
@@ -150,10 +151,13 @@ export default function Teams() {
   const shareTeamCodeWhatsApp = (team) => {
     const t = team || data?.myTeam;
     if (!t?.code) return;
-    const text = encodeURIComponent(
-      `🏏 Connect with *${t.name}* on Cricket Score!\nTeam Code: *${t.code}*\nUse this code in the app to connect and play matches with us!`
-    );
-    window.open(`https://api.whatsapp.com/send?text=${text}`, '_blank');
+    const place = formatTeamPlaceLabel(t);
+    const mapsUrl = hasTeamLocation(t) ? getGoogleMapsLink(t) : '';
+    let msg = `🏏 Connect with *${t.name}* on Cricket Score!\nTeam Code: *${t.code}*`;
+    if (place) msg += `\n📍 Ground / Area: ${place}`;
+    if (mapsUrl) msg += `\n🗺️ Map: ${mapsUrl}`;
+    msg += `\nUse this code in the app to connect and play matches with us!`;
+    window.open(`https://api.whatsapp.com/send?text=${encodeURIComponent(msg)}`, '_blank');
   };
 
   const sendOpponentRequest = async (e) => {
@@ -574,7 +578,20 @@ export default function Teams() {
                       </div>
 
                       <div className="text-[10px] text-slate-500 mt-0.5 flex items-center gap-1.5 flex-wrap">
-                        <span>{t.playerCount}p{t.location ? ` · ${t.location}` : ''}</span>
+                        <span>{t.playerCount}p{formatTeamPlaceLabel(t) ? ` · ${formatTeamPlaceLabel(t)}` : ''}</span>
+                        {hasTeamLocation(t) && (
+                          <a
+                            href={getGoogleMapsLink(t)}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            onClick={(e) => e.stopPropagation()}
+                            className="inline-flex items-center gap-0.5 rounded bg-rose-50 px-1.5 py-0.2 text-[9.5px] font-bold text-rose-700 border border-rose-200 hover:bg-rose-100"
+                            title="Open Ground in Google Maps"
+                          >
+                            <MapPin className="h-2.5 w-2.5" />
+                            <span>Map</span>
+                          </a>
+                        )}
                         {showCode && (
                           <button
                             type="button"
