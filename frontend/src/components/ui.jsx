@@ -741,21 +741,23 @@ export const Empty = ({ icon: Icon = Shield, title, text, action }) => (
   </div>
 );
 
-export function NativeDialog({ open, onClose, labelledBy, ariaLabel, className = '', persistent = false, children }) {
+export function NativeDialog({ open, onClose, labelledBy, ariaLabel, className = '', persistent = false, backdropTarget = false, children }) {
   const dialogRef = useRef(null);
   const openRef = useRef(open);
   const onCloseRef = useRef(onClose);
   const persistentRef = useRef(persistent);
+  const backdropTargetRef = useRef(backdropTarget);
   const closingFromPropRef = useRef(false);
   openRef.current = open;
   onCloseRef.current = onClose;
   persistentRef.current = persistent;
+  backdropTargetRef.current = backdropTarget;
 
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return;
-    dialog.setAttribute('closedby', persistent ? 'none' : 'any');
-  }, [persistent]);
+    dialog.setAttribute('closedby', persistent ? 'none' : backdropTarget ? 'closerequest' : 'any');
+  }, [persistent, backdropTarget]);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -778,32 +780,27 @@ export function NativeDialog({ open, onClose, labelledBy, ariaLabel, className =
     dialog.addEventListener('cancel', handleCancel);
     dialog.addEventListener('close', handleClose);
 
-    let cleanupFallback = null;
-    if (!('closedBy' in HTMLDialogElement.prototype)) {
-      const outside = (e) => {
-        const r = dialog.getBoundingClientRect();
-        return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
-      };
-      let pressedOutside = false;
-      const onPointerDown = (e) => {
-        if (dialog.open && !persistentRef.current) pressedOutside = e.target === dialog && outside(e);
-      };
-      const onPointerUp = (e) => {
-        if (dialog.open && !persistentRef.current && pressedOutside && e.target === dialog && outside(e)) dialog.close();
-        pressedOutside = false;
-      };
-      dialog.addEventListener('pointerdown', onPointerDown);
-      dialog.addEventListener('pointerup', onPointerUp);
-      cleanupFallback = () => {
-        dialog.removeEventListener('pointerdown', onPointerDown);
-        dialog.removeEventListener('pointerup', onPointerUp);
-      };
-    }
+    const outside = (e) => {
+      if (backdropTargetRef.current) return e.target === dialog;
+      const r = dialog.getBoundingClientRect();
+      return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+    };
+    let pressedOutside = false;
+    const onPointerDown = (e) => {
+      if (dialog.open && !persistentRef.current) pressedOutside = e.target === dialog && outside(e);
+    };
+    const onPointerUp = (e) => {
+      if (dialog.open && !persistentRef.current && pressedOutside && e.target === dialog && outside(e)) dialog.close();
+      pressedOutside = false;
+    };
+    dialog.addEventListener('pointerdown', onPointerDown);
+    dialog.addEventListener('pointerup', onPointerUp);
 
     return () => {
       dialog.removeEventListener('cancel', handleCancel);
       dialog.removeEventListener('close', handleClose);
-      cleanupFallback?.();
+      dialog.removeEventListener('pointerdown', onPointerDown);
+      dialog.removeEventListener('pointerup', onPointerUp);
     };
   }, []);
 
@@ -833,9 +830,9 @@ export function NativeDialog({ open, onClose, labelledBy, ariaLabel, className =
 export function Modal({ open, onClose, title, children, wide, medium, compact, sheetMobile, flush, overflowVisible, centerHeader, persistent = false }) {
   const titleId = useId();
   const widthClass = wide ? 'sm:max-w-2xl' : medium ? 'sm:max-w-xl' : compact ? 'max-w-sm' : 'sm:max-w-md';
-  const mobileSheetClass = sheetMobile
-    ? 'modal-sheet max-sm:mb-0 max-sm:mt-auto max-sm:w-full max-sm:max-w-full max-sm:rounded-b-none max-sm:rounded-t-3xl max-sm:border-x-0 max-sm:border-b-0 max-sm:max-h-[92dvh] sm:m-auto sm:w-[calc(100%-2rem)] sm:max-h-[88dvh] sm:rounded-2xl'
-    : 'fixed inset-0 m-auto w-[calc(100%-1.5rem)] max-h-[88dvh] rounded-2xl';
+  const cardCornerClass = sheetMobile
+    ? 'max-sm:mt-auto max-sm:mb-0 max-sm:rounded-t-3xl max-sm:rounded-b-none max-sm:border-x-0 max-sm:border-b-0 max-sm:max-h-[92dvh] sm:my-auto sm:rounded-2xl sm:max-h-[88dvh]'
+    : 'my-auto rounded-2xl max-h-[88dvh]';
   const paddingClass = flush
     ? (overflowVisible ? 'p-0 overflow-visible flex flex-col' : 'p-0 overflow-hidden flex flex-col')
     : overflowVisible
@@ -847,27 +844,34 @@ export function Modal({ open, onClose, title, children, wide, medium, compact, s
       open={open}
       onClose={onClose}
       persistent={persistent}
+      backdropTarget
       labelledBy={title ? titleId : undefined}
       ariaLabel={title ? undefined : 'Dialog'}
-      className={`${mobileSheetClass} ${paddingClass} border border-slate-200/80 bg-white shadow-2xl anim-modal-slide-in ${widthClass}`}
+      className={`modal-shell fixed inset-0 m-0 h-dvh w-screen max-h-none max-w-none overflow-y-auto bg-transparent border-0 open:flex justify-center ${
+        sheetMobile ? 'items-end sm:items-center p-0 sm:p-4' : 'items-center p-3 sm:p-4'
+      }`}
     >
-      {!flush && (
-        <div className={`mb-3.5 flex items-start gap-3 ${centerHeader ? 'relative justify-center text-center' : 'justify-between'}`}>
-          <h1 id={titleId} className="text-base sm:text-lg font-bold text-slate-900">{title}</h1>
-          {!persistent && (
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Close"
-              className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-600 transition ${centerHeader ? 'absolute right-0 top-0' : ''}`}
-            >
-              <X className="h-5 w-5" />
-            </button>
-          )}
-        </div>
-      )}
-      {flush && title ? <h1 id={titleId} className="sr-only">{title}</h1> : null}
-      {children}
+      <div
+        className={`w-full ${widthClass} ${cardCornerClass} ${paddingClass} border border-slate-200/80 bg-white shadow-2xl anim-modal-slide-in`}
+      >
+        {!flush && (
+          <div className={`mb-3.5 flex items-start gap-3 ${centerHeader ? 'relative justify-center text-center' : 'justify-between'}`}>
+            <h1 id={titleId} className="text-base sm:text-lg font-bold text-slate-900">{title}</h1>
+            {!persistent && (
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Close"
+                className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-600 transition ${centerHeader ? 'absolute right-0 top-0' : ''}`}
+              >
+                <X className="h-5 w-5" />
+              </button>
+            )}
+          </div>
+        )}
+        {flush && title ? <h1 id={titleId} className="sr-only">{title}</h1> : null}
+        {children}
+      </div>
     </NativeDialog>
   );
 }
