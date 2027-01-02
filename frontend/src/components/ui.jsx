@@ -737,13 +737,13 @@ export function NativeDialog({ open, onClose, labelledBy, ariaLabel, className =
   );
 }
 
-export function Modal({ open, onClose, title, children, wide, medium, sheetMobile, flush }) {
+export function Modal({ open, onClose, title, children, wide, medium, sheetMobile, flush, overflowVisible }) {
   const titleId = useId();
   const widthClass = wide ? 'sm:max-w-2xl' : medium ? 'sm:max-w-xl' : 'sm:max-w-md';
   const mobileSheetClass = sheetMobile
     ? 'max-sm:mb-0 max-sm:mt-auto max-sm:w-full max-sm:max-w-full max-sm:rounded-b-none max-sm:rounded-t-3xl max-sm:border-x-0 max-sm:border-b-0 max-sm:max-h-[92dvh] sm:m-auto sm:w-[calc(100%-2rem)] sm:max-h-[88dvh] sm:rounded-2xl'
     : 'm-auto w-[calc(100%-1.25rem)] max-h-[88dvh] rounded-2xl';
-  const paddingClass = flush ? 'p-0 overflow-hidden flex flex-col' : 'p-4 sm:p-5 overflow-y-auto';
+  const paddingClass = flush ? 'p-0 overflow-hidden flex flex-col' : overflowVisible ? 'p-4 sm:p-5 overflow-visible' : 'p-4 sm:p-5 overflow-y-auto';
 
   return (
     <NativeDialog
