@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { AlertCircle, ChevronLeft, ChevronRight, ChevronDown, Check, Loader2, Shield, ImagePlus, X } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Info, ChevronLeft, ChevronRight, ChevronDown, Check, Loader2, Shield, ImagePlus, X } from 'lucide-react';
 
 export const CricketBallIcon = ({ className = "w-10 h-10" }) => (
   <svg
@@ -655,6 +655,83 @@ export const ErrorBox = ({ message, onRetry }) =>
     </div>
   ) : null;
 
+// ─── Global Floating Toast Notifications ───
+const toastListeners = new Set();
+let toastCounter = 0;
+
+function emitToast({ type = 'info', message, duration = 4500 }) {
+  const clean = String(message || '').trim();
+  if (!clean) return;
+  const item = { id: ++toastCounter, type, message: clean, duration };
+  toastListeners.forEach((fn) => fn(item));
+}
+
+export const notify = {
+  error: (message, duration = 5500) => emitToast({ type: 'error', message, duration }),
+  success: (message, duration = 3500) => emitToast({ type: 'success', message, duration }),
+  info: (message, duration = 4000) => emitToast({ type: 'info', message, duration }),
+};
+
+export function ToastViewport() {
+  const [toasts, setToasts] = useState([]);
+
+  useEffect(() => {
+    const handler = (item) => {
+      setToasts((prev) => {
+        const filtered = prev.filter((t) => t.message !== item.message || t.type !== item.type);
+        return [...filtered.slice(-2), item];
+      });
+      if (item.duration > 0) {
+        setTimeout(() => {
+          setToasts((prev) => prev.filter((t) => t.id !== item.id));
+        }, item.duration);
+      }
+    };
+    toastListeners.add(handler);
+    return () => {
+      toastListeners.delete(handler);
+    };
+  }, []);
+
+  if (toasts.length === 0) return null;
+
+  return (
+    <div
+      className="pointer-events-none fixed inset-x-3 top-3 sm:left-1/2 sm:right-auto sm:-translate-x-1/2 sm:w-full sm:max-w-md z-[100] flex flex-col gap-2"
+      aria-live="assertive"
+      aria-atomic="true"
+    >
+      {toasts.map((t) => {
+        const tone =
+          t.type === 'error'
+            ? 'border-red-500/40 bg-red-600 text-white'
+            : t.type === 'success'
+            ? 'border-emerald-500/40 bg-emerald-600 text-white'
+            : 'border-slate-700 bg-navy-900 text-white';
+        const Icon = t.type === 'error' ? AlertCircle : t.type === 'success' ? CheckCircle2 : Info;
+        return (
+          <div
+            key={t.id}
+            role="alert"
+            className={`pointer-events-auto flex items-start gap-2.5 rounded-2xl border px-3.5 py-3 shadow-2xl anim-modal-slide-in ${tone}`}
+          >
+            <Icon className="h-4 w-4 shrink-0 mt-0.5" aria-hidden="true" />
+            <p className="flex-1 text-xs sm:text-sm font-bold leading-snug break-words">{t.message}</p>
+            <button
+              type="button"
+              onClick={() => setToasts((prev) => prev.filter((x) => x.id !== t.id))}
+              aria-label="Dismiss notification"
+              className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-white/15 hover:bg-white/25 transition cursor-pointer"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 export const Empty = ({ icon: Icon = Shield, title, text, action }) => (
   <div className="flex flex-col items-center rounded-2xl border-2 border-dashed border-slate-200 bg-white/80 px-6 py-12 text-center shadow-xs">
     <Icon className="mb-3 h-10 w-10 text-slate-300" aria-hidden />
@@ -664,26 +741,41 @@ export const Empty = ({ icon: Icon = Shield, title, text, action }) => (
   </div>
 );
 
-export function NativeDialog({ open, onClose, labelledBy, ariaLabel, className = '', children }) {
+export function NativeDialog({ open, onClose, labelledBy, ariaLabel, className = '', persistent = false, children }) {
   const dialogRef = useRef(null);
   const openRef = useRef(open);
   const onCloseRef = useRef(onClose);
+  const persistentRef = useRef(persistent);
   const closingFromPropRef = useRef(false);
   openRef.current = open;
   onCloseRef.current = onClose;
+  persistentRef.current = persistent;
 
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return;
-    dialog.setAttribute('closedby', 'any');
+    dialog.setAttribute('closedby', persistent ? 'none' : 'any');
+  }, [persistent]);
 
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+
+    const handleCancel = (e) => {
+      if (persistentRef.current) e.preventDefault();
+    };
     const handleClose = () => {
       if (closingFromPropRef.current) {
         closingFromPropRef.current = false;
         return;
       }
+      if (persistentRef.current && openRef.current) {
+        if (!dialog.open) dialog.showModal();
+        return;
+      }
       if (openRef.current) onCloseRef.current?.();
     };
+    dialog.addEventListener('cancel', handleCancel);
     dialog.addEventListener('close', handleClose);
 
     let cleanupFallback = null;
@@ -694,10 +786,10 @@ export function NativeDialog({ open, onClose, labelledBy, ariaLabel, className =
       };
       let pressedOutside = false;
       const onPointerDown = (e) => {
-        if (dialog.open) pressedOutside = e.target === dialog && outside(e);
+        if (dialog.open && !persistentRef.current) pressedOutside = e.target === dialog && outside(e);
       };
       const onPointerUp = (e) => {
-        if (dialog.open && pressedOutside && e.target === dialog && outside(e)) dialog.close();
+        if (dialog.open && !persistentRef.current && pressedOutside && e.target === dialog && outside(e)) dialog.close();
         pressedOutside = false;
       };
       dialog.addEventListener('pointerdown', onPointerDown);
@@ -709,6 +801,7 @@ export function NativeDialog({ open, onClose, labelledBy, ariaLabel, className =
     }
 
     return () => {
+      dialog.removeEventListener('cancel', handleCancel);
       dialog.removeEventListener('close', handleClose);
       cleanupFallback?.();
     };
@@ -737,26 +830,40 @@ export function NativeDialog({ open, onClose, labelledBy, ariaLabel, className =
   );
 }
 
-export function Modal({ open, onClose, title, children, wide, medium, sheetMobile, flush, overflowVisible }) {
+export function Modal({ open, onClose, title, children, wide, medium, compact, sheetMobile, flush, overflowVisible, centerHeader, persistent = false }) {
   const titleId = useId();
-  const widthClass = wide ? 'sm:max-w-2xl' : medium ? 'sm:max-w-xl' : 'sm:max-w-md';
+  const widthClass = wide ? 'sm:max-w-2xl' : medium ? 'sm:max-w-xl' : compact ? 'max-w-sm' : 'sm:max-w-md';
   const mobileSheetClass = sheetMobile
-    ? 'max-sm:mb-0 max-sm:mt-auto max-sm:w-full max-sm:max-w-full max-sm:rounded-b-none max-sm:rounded-t-3xl max-sm:border-x-0 max-sm:border-b-0 max-sm:max-h-[92dvh] sm:m-auto sm:w-[calc(100%-2rem)] sm:max-h-[88dvh] sm:rounded-2xl'
-    : 'm-auto w-[calc(100%-1.25rem)] max-h-[88dvh] rounded-2xl';
-  const paddingClass = flush ? 'p-0 overflow-hidden flex flex-col' : overflowVisible ? 'p-4 sm:p-5 overflow-visible' : 'p-4 sm:p-5 overflow-y-auto';
+    ? 'modal-sheet max-sm:mb-0 max-sm:mt-auto max-sm:w-full max-sm:max-w-full max-sm:rounded-b-none max-sm:rounded-t-3xl max-sm:border-x-0 max-sm:border-b-0 max-sm:max-h-[92dvh] sm:m-auto sm:w-[calc(100%-2rem)] sm:max-h-[88dvh] sm:rounded-2xl'
+    : 'fixed inset-0 m-auto w-[calc(100%-1.5rem)] max-h-[88dvh] rounded-2xl';
+  const paddingClass = flush
+    ? (overflowVisible ? 'p-0 overflow-visible flex flex-col' : 'p-0 overflow-hidden flex flex-col')
+    : overflowVisible
+    ? 'p-4 sm:p-5 overflow-visible'
+    : 'p-4 sm:p-5 overflow-y-auto';
 
   return (
     <NativeDialog
       open={open}
       onClose={onClose}
+      persistent={persistent}
       labelledBy={title ? titleId : undefined}
       ariaLabel={title ? undefined : 'Dialog'}
       className={`${mobileSheetClass} ${paddingClass} border border-slate-200/80 bg-white shadow-2xl anim-modal-slide-in ${widthClass}`}
     >
       {!flush && (
-        <div className="mb-4 flex items-start justify-between gap-4">
-          <h1 id={titleId} className="text-lg font-bold text-slate-900">{title}</h1>
-          <button type="button" onClick={onClose} aria-label="Close" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-600 transition"><X className="h-5 w-5" /></button>
+        <div className={`mb-3.5 flex items-start gap-3 ${centerHeader ? 'relative justify-center text-center' : 'justify-between'}`}>
+          <h1 id={titleId} className="text-base sm:text-lg font-bold text-slate-900">{title}</h1>
+          {!persistent && (
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close"
+              className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-600 transition ${centerHeader ? 'absolute right-0 top-0' : ''}`}
+            >
+              <X className="h-5 w-5" />
+            </button>
+          )}
         </div>
       )}
       {flush && title ? <h1 id={titleId} className="sr-only">{title}</h1> : null}
@@ -766,15 +873,23 @@ export function Modal({ open, onClose, title, children, wide, medium, sheetMobil
 }
 
 export function ConfirmDialog({ open, title, message, confirmLabel = 'Confirm', danger, busy, onConfirm, onCancel, children }) {
+  const isCenteredSimple = !children;
   return (
-    <Modal open={open} onClose={onCancel} title={title}>
-      <p className="text-sm text-slate-600">{message}</p>
-      {children}
-      <div className="mt-5 flex justify-end gap-2">
-        <button className="btn btn-outline" onClick={onCancel} disabled={busy}>Cancel</button>
-        <button className={`btn ${danger ? 'btn-danger' : 'btn-primary'}`} onClick={onConfirm} disabled={busy}>
-          {busy && <Loader2 className="h-4 w-4 animate-spin" />} {confirmLabel}
-        </button>
+    <Modal open={open} onClose={onCancel} title={title} compact={isCenteredSimple} centerHeader={isCenteredSimple}>
+      <div className={isCenteredSimple ? 'text-center space-y-4' : ''}>
+        {isCenteredSimple && (
+          <div className={`mx-auto flex h-11 w-11 items-center justify-center rounded-2xl ${danger ? 'bg-red-100 text-red-600' : 'bg-amber-100 text-amber-600'}`}>
+            <AlertCircle className="h-5 w-5" />
+          </div>
+        )}
+        <p className="text-sm text-slate-600 leading-relaxed">{message}</p>
+        {children}
+        <div className={isCenteredSimple ? 'pt-1 grid grid-cols-2 gap-2.5' : 'mt-5 flex justify-end gap-2'}>
+          <button className="btn btn-outline w-full justify-center" onClick={onCancel} disabled={busy}>Cancel</button>
+          <button className={`btn ${danger ? 'btn-danger' : 'btn-primary'} w-full justify-center`} onClick={onConfirm} disabled={busy}>
+            {busy && <Loader2 className="h-4 w-4 animate-spin" />} {confirmLabel}
+          </button>
+        </div>
       </div>
     </Modal>
   );

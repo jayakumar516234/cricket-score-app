@@ -28,6 +28,7 @@ import {
   Empty,
   ErrorBox,
   Pagination,
+  notify,
   SkeletonMatchCard,
   SkeletonMatchesPage,
   StatusBadge,
@@ -173,10 +174,12 @@ export default function Matches() {
       }
       await api(`/matches/${del.id}`, { method: 'DELETE' });
       setDel(null);
+      notify.success('Match deleted');
       reload();
     } catch (e) {
       setDel(null);
       setActionError(e.message);
+      notify.error(e.message);
     } finally {
       setBusy(false);
     }
@@ -187,9 +190,12 @@ export default function Matches() {
     setActionError('');
     try {
       await api(`/matches/${matchId}/respond`, { method: 'POST', body: { status: nextStatus } });
+      notify.info(nextStatus === 'declined' ? 'Match request declined' : 'Match request updated');
       reload();
     } catch (e) {
-      setActionError(e.message || 'Failed to respond to match request');
+      const msg = e.message || 'Failed to respond to match request';
+      setActionError(msg);
+      notify.error(msg);
     } finally {
       setRespondBusyId(null);
     }

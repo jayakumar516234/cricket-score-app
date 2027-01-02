@@ -6,6 +6,7 @@ import { Tournament } from '../models/Tournament.js';
 import { Team, generateTeamCode } from '../models/Team.js';
 import { TeamConnection } from '../models/TeamConnection.js';
 import { Player, PLAYER_ROLES } from '../models/Player.js';
+import { User } from '../models/User.js';
 import { Innings } from '../models/Innings.js';
 import { Delivery } from '../models/Delivery.js';
 import { Scorecard } from '../models/Scorecard.js';
@@ -1312,6 +1313,113 @@ router.post('/:id/players', wrap(async (req, res) => {
   match.xi[body.side].push(playerEntry);
   await match.save();
   res.status(201).json(await buildView(match, req.user));
+}));
+
+const updatePlayingXiSchema = z.object({
+  side: z.enum(['home', 'away']),
+  playerIds: z.array(oid).optional().default([]),
+  keepGuestIds: z.array(oid).optional().default([]),
+  guests: z.array(guestSchema).optional().default([]),
+});
+
+// Update Playing 11 / match squad mid-match (swap unused Player 11 with Player 12 from team squad)
+router.put('/:id/playing-xi', wrap(async (req, res) => {
+  const match = await getMatch(req.params.id);
+  await requireManage(req.user, match);
+  if (match.status === 'completed' || match.status === 'abandoned') {
+    throw new HttpError(409, 'Playing 11 cannot be changed after the match has finished');
+  }
+  const body = parse(updatePlayingXiSchema, req.body || {});
+  const teamId = body.side === 'home' ? match.homeTeam : match.awayTeam;
+  const teamDoc = await Team.findById(teamId);
+  if (!teamDoc) throw new HttpError(404, 'Team not found');
+
+  const oldSideEntries = match.xi?.[body.side] || [];
+  const oldSideById = new Map(oldSideEntries.map((e) => [sid(e.player), e]));
+
+  // Find players on this side who have already batted or bowled so they stay locked in the XI
+  const deliveries = await Delivery.find({ match: match._id }).select('striker nonStriker bowler').lean();
+  const usedInDeliveries = new Set();
+  for (const d of deliveries) {
+    if (d.striker) usedInDeliveries.add(String(d.striker));
+    if (d.nonStriker) usedInDeliveries.add(String(d.nonStriker));
+    if (d.bowler) usedInDeliveries.add(String(d.bowler));
+  }
+
+  const keepGuestSet = new Set(body.keepGuestIds);
+  const keptGuestEntries = [];
+  for (const gid of keepGuestSet) {
+    const existingGuest = oldSideById.get(gid);
+    if (!existingGuest || !existingGuest.guest) {
+      throw new HttpError(400, `${teamDoc.name}: one of the selected match guests no longer exists`);
+    }
+    keptGuestEntries.push({
+      player: existingGuest.player,
+      name: existingGuest.name,
+      role: existingGuest.role,
+      jerseyNumber: existingGuest.jerseyNumber,
+      guest: true,
+    });
+  }
+
+  const fixedXI = match.fixedXI !== false;
+  const uniquePlayerIds = [...new Set(body.playerIds)];
+  if (uniquePlayerIds.length !== body.playerIds.length) {
+    throw new HttpError(400, `${teamDoc.name}: a player is selected twice`);
+  }
+
+  const totalSelected = uniquePlayerIds.length + keptGuestEntries.length + body.guests.length;
+  if (fixedXI) {
+    if (totalSelected !== XI_SIZE) {
+      throw new HttpError(400, `${teamDoc.name}: select exactly ${XI_SIZE} players for Playing 11 (currently ${totalSelected} selected)`);
+    }
+  } else {
+    if (totalSelected < 2) throw new HttpError(400, `${teamDoc.name}: select at least 2 players for the match`);
+    if (totalSelected > 30) throw new HttpError(400, `${teamDoc.name}: cannot exceed 30 players for a match`);
+  }
+
+  const nextSelectedIdSet = new Set([...uniquePlayerIds, ...keepGuestSet]);
+  for (const [pid, entry] of oldSideById.entries()) {
+    if (usedInDeliveries.has(pid) && !nextSelectedIdSet.has(pid)) {
+      throw new HttpError(400, `${entry.name || 'This player'} has already batted or bowled in this match and cannot be removed from Playing 11`);
+    }
+  }
+
+  const docs = await Player.find({ _id: { $in: uniquePlayerIds }, team: teamDoc._id });
+  if (docs.length !== uniquePlayerIds.length) {
+    throw new HttpError(400, `${teamDoc.name}: one of the selected players does not belong to this team`);
+  }
+  const byId = new Map(docs.map((d) => [String(d._id), d]));
+  const nextEntries = uniquePlayerIds.map((pid) => {
+    const p = byId.get(pid);
+    return { player: p._id, name: p.name, role: p.role, jerseyNumber: p.jerseyNumber ?? undefined };
+  });
+  keptGuestEntries.forEach((g) => nextEntries.push(g));
+  body.guests.forEach((g) => nextEntries.push({
+    player: new mongoose.Types.ObjectId(),
+    name: g.name,
+    role: g.role,
+    guest: true,
+  }));
+
+  const seenNames = new Set();
+  for (const e of nextEntries) {
+    const key = String(e.name || '').trim().toLowerCase();
+    if (seenNames.has(key)) {
+      throw new HttpError(400, `${teamDoc.name}: two players are named "${e.name}". Use different names`);
+    }
+    seenNames.add(key);
+  }
+
+  match.xi[body.side] = nextEntries;
+  match.markModified('xi');
+  await match.save();
+  await audit(req.user, 'match.xi.update', 'Match', match._id, {
+    side: body.side,
+    team: teamDoc.name,
+    count: nextEntries.length,
+  });
+  res.json(await buildView(match, req.user));
 }));
 
 const updateMatchPlayerSchema = z.object({

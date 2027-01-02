@@ -13,7 +13,7 @@ body { @apply bg-slate-100 text-slate-800 antialiased; }
   .btn-danger { @apply bg-gradient-to-r from-red-600 to-rose-600 text-white shadow-xs hover:from-red-700 hover:to-rose-700 focus-visible:ring-red-500; }
   .btn-ghost { @apply text-slate-600 hover:bg-slate-100 hover:text-slate-900 focus-visible:ring-slate-400; }
   .input { @apply w-full rounded-xl border border-slate-200 bg-white px-3 py-2 sm:px-3.5 sm:py-2.5 text-xs sm:text-sm text-slate-900 placeholder-slate-400 shadow-2xs transition focus:border-pitch-500 focus:outline-none focus:ring-2 focus:ring-pitch-500/25 disabled:bg-slate-100; }
-  .input-error { @apply border-red-400 focus:border-red-500 focus:ring-red-500/30; }
+  .input-error { @apply border-red-500 bg-red-50/70 ring-2 ring-red-500/25 focus:border-red-600 focus:ring-red-500/35; }
   .label { @apply mb-1 block text-[11px] sm:text-xs font-bold uppercase tracking-wider text-slate-600; }
   .card { @apply rounded-xl sm:rounded-2xl bg-white shadow-xs border border-slate-200/80 transition-shadow duration-200; }
   .badge { @apply inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] sm:text-xs font-semibold; }
@@ -258,6 +258,12 @@ body { @apply bg-slate-100 text-slate-800 antialiased; }
 
 dialog:modal {
   overscroll-behavior: contain;
+}
+
+dialog:modal:not(.modal-sheet) {
+  position: fixed;
+  inset: 0;
+  margin: auto;
 }
 
 dialog::backdrop {

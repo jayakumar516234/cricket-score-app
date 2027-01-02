@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Check, Loader2, Users } from 'lucide-react';
 import { api } from '../api.js';
 import { useFetch } from '../useFetch.js';
-import { ErrorBox, Modal, SkeletonList } from './ui.jsx';
+import { ErrorBox, Modal, SkeletonList, notify } from './ui.jsx';
 
 const XI_COUNT = 11;
 
@@ -51,10 +51,13 @@ export function AcceptMatchXiModal({ open, match, onClose, onAccepted }) {
         method: 'POST',
         body: { status: 'accepted', awayPlayerIds: selectedIds },
       });
+      notify.success('Playing 11 confirmed! Match accepted.');
       onAccepted?.(res);
       onClose?.();
     } catch (e2) {
-      setErr(e2.message || 'Could not accept match request');
+      const msg = e2.message || 'Could not accept match request';
+      setErr(msg);
+      notify.error(msg);
     } finally {
       setBusy(false);
     }

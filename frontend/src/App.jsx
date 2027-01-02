@@ -3,6 +3,7 @@ import { Navigate, Route, Routes, useLocation, useNavigate, useParams } from 're
 import { api, pingServer } from './api.js';
 import { useAuth } from './context/AuthContext.jsx';
 import Layout from './components/Layout.jsx';
+import { ToastViewport } from './components/ui.jsx';
 import CricketAppLoader from './components/CricketAppLoader.jsx';
 import Login from './pages/Login.jsx';
 import Register from './pages/Register.jsx';
@@ -145,8 +146,10 @@ export default function App() {
 
   if (loading && !isAuthRoute) return <CricketAppLoader text="Loading Cricket Arena..." />;
   return (
-    <Suspense fallback={<CricketAppLoader text="Loading Page..." />}>
-      <Routes>
+    <>
+      <ToastViewport />
+      <Suspense fallback={<CricketAppLoader text="Loading Page..." />}>
+        <Routes>
         <Route path="/view/:code" element={<ViewTeamRedirect />} />
         <Route path="/view-team/:code" element={<ViewTeamRedirect />} />
         <Route path="/login" element={user ? <Navigate to="/" replace /> : <Login />} />
@@ -181,7 +184,8 @@ export default function App() {
           <Route path="matches/:id/scorecard" element={<Scorecard />} />
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />
-      </Routes>
-    </Suspense>
+        </Routes>
+      </Suspense>
+    </>
   );
 }

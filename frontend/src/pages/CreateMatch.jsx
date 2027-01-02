@@ -21,7 +21,7 @@ import { api } from '../api.js';
 import { useFetch, seedCache, invalidateCache } from '../useFetch.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useMenuConfig } from '../context/MenuConfigContext.jsx';
-import { ErrorBox, SkeletonForm, TeamLogo, DropdownSelect, Modal } from '../components/ui.jsx';
+import { ErrorBox, SkeletonForm, TeamLogo, DropdownSelect, Modal, notify } from '../components/ui.jsx';
 import { SubscriptionPlanCard } from '../components/SubscriptionPlanCard.jsx';
 import { playCoinFlipSound, playCoinWinSound } from '../utils/audio.js';
 import { createOfflineMatch, getOfflineTeams } from '../utils/offlineStorage.js';
@@ -400,24 +400,45 @@ export default function CreateMatch() {
       }
     }
 
-    if (requiresOpponentApproval && homePlayerIds.length !== 11) {
-      er.homePlayerIds = `Select 11 players for ${home?.name || 'your team'} before sending the match request (${homePlayerIds.length}/11 selected)`;
+    if (requiresOpponentApproval) {
+      if (homeTeamLoading && homePlayers.length === 0) {
+        er.homePlayerIds = `Loading ${home?.name || 'your team'}'s squad... Please wait a moment and try again`;
+      } else if (homePlayers.length < 11) {
+        er.homePlayerIds = `${home?.name || 'Your team'} needs at least 11 players in Squad before sending a match request`;
+      } else if (homePlayerIds.length !== 11) {
+        er.homePlayerIds = `Select 11 players for ${home?.name || 'your team'} before sending the match request (${homePlayerIds.length}/11 selected)`;
+      }
     }
 
     setErrors(er);
-    setFormError(er.guestTeam || er.homePlayerIds || '');
-    if (Object.keys(er).length) return;
+    const firstErr =
+      er.homeTeam ||
+      er.awayTeam ||
+      er.overs ||
+      er.tossWinner ||
+      er.guestTeam ||
+      er.homePlayerIds ||
+      '';
+    setFormError(firstErr);
+    if (Object.keys(er).length) {
+      if (firstErr) notify.error(firstErr);
+      return;
+    }
     setBusy(true);
 
     try {
       if (liveMatchBlocked) {
-        setFormError(`You currently have a live match in progress ("${activeLiveMatch.name}"). Please complete or finish that match before creating a new one.`);
+        const msg = `You currently have a live match in progress ("${activeLiveMatch.name}"). Complete or end that match before starting a new one.`;
+        setFormError(msg);
+        notify.error(msg);
         setBusy(false);
         return;
       }
       if (f.mode !== 'offline' && monthlyMatchBlocked) {
         setUpgradeOpen(true);
-        setFormError(`5 monthly free matches finished. Buy 1 match for ₹${subInfo?.perMatchPrice ?? 5}, 22 matches for ₹100, or subscribe to Monthly Unlimited!`);
+        const msg = `Monthly free matches finished. Buy 1 match for ₹${subInfo?.perMatchPrice ?? 5}, 22 matches for ₹100, or subscribe to Monthly Unlimited.`;
+        setFormError(msg);
+        notify.error(msg);
         setBusy(false);
         return;
       }
@@ -510,9 +531,14 @@ export default function CreateMatch() {
         seedCache(`/matches/${initialView.match.id}`, initialView);
       }
       invalidateCache('/matches');
+      if (res?.match?.status === 'pending') {
+        notify.success(`Match request sent to ${effectiveAway?.name || 'opponent'}!`);
+      }
       nav(`/matches/${res.match.id}`);
     } catch (err) {
-      setFormError(err.message || 'Failed to create match');
+      const msg = err.message || 'Unable to start the match. Please check your details and try again.';
+      setFormError(msg);
+      notify.error(msg);
       setBusy(false);
     }
   };
