@@ -42,6 +42,38 @@ const EXTRA_BUTTONS = [['wide', 'Wide'], ['noball', 'No Ball'], ['bye', 'Bye'], 
 const RUN_BUTTONS = [0, 1, 2, 3, 4, 6];
 const EXTRA_LABEL = { wide: 'Wide', noball: 'No Ball', bye: 'Bye', legbye: 'Leg Bye' };
 
+function WicketStumpsIcon({ className = 'h-4 w-4 sm:h-[18px] sm:w-[18px] shrink-0' }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" className={className} aria-hidden="true">
+      {/* Flying bails popping above stumps */}
+      <path d="M4.5 7.5L10.5 4.2" stroke="#fde047" strokeWidth="2.1" strokeLinecap="round" />
+      <path d="M13.5 4.2L19.5 7.5" stroke="#fde047" strokeWidth="2.1" strokeLinecap="round" />
+      <path d="M12 2.8V1.2M8.5 3.6L7.3 2.2M15.5 3.6L16.7 2.2" stroke="#fef08a" strokeWidth="1.4" strokeLinecap="round" />
+      {/* Three stumps */}
+      <path d="M7 10V21.5M12 9.5V21.5M17 10V21.5" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+function RunOutIcon({ className = 'h-4 w-5 sm:h-[18px] sm:w-[22px] shrink-0' }) {
+  return (
+    <svg viewBox="0 0 28 24" fill="none" className={className} aria-hidden="true">
+      {/* Running batter sprinting toward crease */}
+      <circle cx="7.5" cy="4.5" r="2" fill="currentColor" />
+      <path d="M7.5 6.8L10 12.2" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+      <path d="M10 12.2L6.2 19M10 12.2L14 15.8L12.5 19.5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+      {/* Arm stretching bat toward crease */}
+      <path d="M8.8 8.6L14.2 10.6L17 8.2" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
+      {/* Crease */}
+      <path d="M16.5 21H26.5" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" opacity="0.55" />
+      {/* Ball hitting stumps + flying bail */}
+      <circle cx="19.2" cy="13.5" r="1.7" fill="#dc2626" />
+      <path d="M21.5 10L22.5 21M24.5 9.5L26 21" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+      <path d="M20.5 6.8L25.5 4.2" stroke="#f59e0b" strokeWidth="1.9" strokeLinecap="round" />
+    </svg>
+  );
+}
+
 // Minimal Match Share Dock: WhatsApp icon + Spectator QR icon only
 function MatchLiveShareBar({ view, id, onOpenQr }) {
   const handleWhatsApp = () => {
@@ -1329,8 +1361,14 @@ function LiveView({ view, act, busy, id, queueProps }) {
             )}
 
             <div className="grid grid-cols-3 gap-1.5 sm:gap-2">
-              <button type="button" disabled={!ready} onClick={() => { setWicketType(null); setWicketOpen(true); }} className="btn transition-none touch-manipulation select-none btn-danger !py-2 text-xs sm:text-sm font-bold">Wicket</button>
-              <button type="button" disabled={!ready} onClick={() => { setWicketType('runout'); setWicketOpen(true); }} className="btn transition-none touch-manipulation select-none border border-red-300 bg-red-50 text-red-700 hover:bg-red-100 !py-2 text-xs sm:text-sm font-bold">Run Out</button>
+              <button type="button" disabled={!ready} onClick={() => { setWicketType(null); setWicketOpen(true); }} className="btn transition-none touch-manipulation select-none btn-danger !py-2 text-xs sm:text-sm font-bold">
+                <WicketStumpsIcon />
+                <span>Wicket</span>
+              </button>
+              <button type="button" disabled={!ready} onClick={() => { setWicketType('runout'); setWicketOpen(true); }} className="btn transition-none touch-manipulation select-none border border-red-300 bg-red-50 text-red-700 hover:bg-red-100 !py-2 text-xs sm:text-sm font-bold">
+                <RunOutIcon />
+                <span>Run Out</span>
+              </button>
               <button type="button" disabled={busy || (!hasBalls && queue.length === 0)} onClick={() => setUndoOpen(true)} className="btn transition-none touch-manipulation select-none btn-outline !py-2 text-xs sm:text-sm font-bold relative">
                 <Undo2 className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
                 <span>Undo</span>
