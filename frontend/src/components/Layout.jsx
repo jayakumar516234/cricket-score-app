@@ -24,6 +24,7 @@ import { flushAllLocalMatchFlows } from '../useBallQueue.js';
 import { useMenuConfig } from '../context/MenuConfigContext.jsx';
 import { CricketBallIcon } from './ui.jsx';
 import { AdBanner } from './AdBanner.jsx';
+import { LanguageSwitcher } from './LanguageSwitcher.jsx';
 import { APP_VERSION } from '../version.js';
 
 export default function Layout() {
@@ -77,9 +78,9 @@ export default function Layout() {
     { to: '/matches', label: t('nav.matches'), icon: Trophy, key: 'matches' },
     { to: '/tournaments', label: t('nav.tournaments'), icon: Medal, key: 'tournaments' },
     { to: '/users', label: t('nav.users'), icon: Users, key: 'users' },
-    { to: '/support', label: 'Support & Feedback', icon: MessageSquare, key: 'support' },
+    { to: '/support', label: t('nav.support'), icon: MessageSquare, key: 'support' },
     ...(isSuper ? [
-      { to: '/superadmin/subscriptions', label: 'Subscriptions', icon: Crown, key: 'subscriptions' },
+      { to: '/superadmin/subscriptions', label: t('nav.subscriptions'), icon: Crown, key: 'subscriptions' },
       { to: '/audit', label: t('nav.auditLog'), icon: ScrollText, key: 'audit' },
     ] : []),
     { to: '/settings', label: t('nav.settings'), icon: SettingsIcon, key: 'settings' },
@@ -90,7 +91,7 @@ export default function Layout() {
     { to: '/teams', label: t('nav.team'), icon: Shield, key: 'teams' },
     { to: '/matches', label: t('nav.matches'), icon: Trophy, key: 'matches' },
     { to: '/tournaments', label: t('nav.tournaments'), icon: Medal, key: 'tournaments' },
-    { to: '/support', label: 'Help & Feedback', icon: MessageSquare, key: 'support' },
+    { to: '/support', label: t('nav.helpFeedback'), icon: MessageSquare, key: 'support' },
     { to: '/settings', label: t('nav.settings'), icon: SettingsIcon, key: 'settings' },
   ];
 
@@ -201,7 +202,7 @@ export default function Layout() {
           className="group flex items-center gap-3 rounded-xl px-3 py-2 text-xs sm:text-sm font-semibold text-rose-300 hover:bg-rose-500/15 hover:text-rose-200 transition-all duration-150"
         >
           <LogOut className="h-4 w-4 shrink-0 text-rose-400 group-hover:text-rose-300 group-hover:scale-105 transition-transform" aria-hidden />
-          <span>{isImpersonating ? 'Back to Super Admin' : t('nav.signOut')}</span>
+          <span>{isImpersonating ? t('nav.backToSuperAdmin') : t('nav.signOut')}</span>
         </button>
         <div className="flex items-center justify-between px-3 py-1 text-[11px] font-medium text-slate-500">
           <span>Cricket Score</span>
@@ -286,6 +287,7 @@ export default function Layout() {
           </div>
 
           <div className="ml-auto flex items-center gap-2">
+            <LanguageSwitcher className="text-slate-200 border-navy-700/60 bg-navy-900/80 hover:bg-navy-800" />
             {!isViewer && (
               <Link
                 to={
@@ -417,7 +419,7 @@ export default function Layout() {
             <div className="flex h-8 w-14 items-center justify-center rounded-xl text-slate-400 group-hover:bg-navy-900/60 transition-all duration-200">
               <Menu className="h-4.5 w-4.5 shrink-0" aria-hidden />
             </div>
-            <span className="mt-1 tracking-tight text-[10.5px] font-semibold text-slate-400 truncate">More</span>
+            <span className="mt-1 tracking-tight text-[10.5px] font-semibold text-slate-400 truncate">{t('nav.more')}</span>
           </button>
         </nav>
       </div>

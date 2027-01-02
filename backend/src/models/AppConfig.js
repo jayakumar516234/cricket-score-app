@@ -409,10 +409,11 @@ export const DEFAULT_FEATURE_FLAGS = {
   allowUserDeleteTournaments: false, // Super Admin permission: allow organizers to delete tournaments
   allowAllUsersOnline: true,    // When offline mode is disabled, allow all users to score online
   offlineModeEnabled: false,    // Master switch: when false, offline mode is completely hidden from users
-  languageSelectionEnabled: false, // Master switch: when false, language selection is hidden and defaults to English
+  languageSelectionEnabled: true,  // Master switch: when true (default), users can choose English or Tamil; default on every login is English
   openSquadEnabled: true,       // Legacy flag kept for backwards compatibility
   allowUserPlayingXiSetting: true, // Master switch: when true, regular users see & change Playing XI Mode in Settings
   helpGuideEnabled: true,       // Master switch: when true, new users & Settings toggle get the Dashboard highlight guide
+  homePageTemplate: 'template2', // 'template1' (Classic Super-Admin Style) | 'template2' (Modern Compact 2x2 Hub)
   defaultPlayingXiMode: 'fixed', // 'fixed' = Fixed 11 Players (choose 11) | 'any' = Any Players (Open Squad)
   subscriptionEnabled: false,   // Master switch: when false, ALL features are free for everyone
   subscriptionFreeTournamentLimit: 1, // When subscriptionEnabled is true: 0 = paid only, 1 = 1 free trial tournament per user
@@ -446,6 +447,10 @@ export function normalizeBallSyncInterval(val) {
   const n = Math.round(Number(val));
   if (!Number.isFinite(n) || n < 1) return 1;
   return Math.min(6, n);
+}
+
+export function normalizeHomePageTemplate(val) {
+  return val === 'template1' ? 'template1' : 'template2';
 }
 
 export function normalizeTournamentFormatsConfig(raw) {
@@ -521,6 +526,7 @@ export async function getFeatureFlags() {
   merged.helpGuideEnabled = typeof doc?.value?.helpGuideEnabled === 'boolean'
     ? doc.value.helpGuideEnabled
     : DEFAULT_FEATURE_FLAGS.helpGuideEnabled;
+  merged.homePageTemplate = normalizeHomePageTemplate(doc?.value?.homePageTemplate);
   const rawWa = String(doc?.value?.supportWhatsApp || DEFAULT_FEATURE_FLAGS.supportWhatsApp).replace(/\D/g, '');
   merged.supportWhatsApp = rawWa.length >= 10 ? rawWa.slice(-10) : DEFAULT_FEATURE_FLAGS.supportWhatsApp;
   merged.subscriptionOfferBannerEnabled = typeof doc?.value?.subscriptionOfferBannerEnabled === 'boolean'

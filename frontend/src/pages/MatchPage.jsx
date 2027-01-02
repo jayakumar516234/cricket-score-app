@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, Crosshair, Loader2, Play, Trophy, Undo2, Crown, UserPlus, X, Volume2, VolumeX, Download, Image as ImageIcon, QrCode, FileText, Check, Clock, ChevronDown, ChevronUp, Users } from 'lucide-react';
+import { ArrowLeft, Crosshair, Loader2, Play, Trophy, Undo2, Crown, UserPlus, X, Volume2, VolumeX, Image as ImageIcon, QrCode, FileText, Eye, Check, Clock, ChevronDown, ChevronUp, Users } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 import { api } from '../api.js';
 import { useFetch, invalidateCache, seedCache } from '../useFetch.js';
 import { useAuth } from '../context/AuthContext.jsx';
@@ -13,6 +14,7 @@ import { playBallSound, playUndoSound, isSoundEnabled, setSoundEnabled } from '.
 import { WhatsAppShareButton, generateWhatsAppMessage } from '../components/WhatsAppShare.jsx';
 import { downloadScorecardImage } from '../utils/scorecardImage.js';
 import { downloadScorecardPDF } from '../utils/scorecardPDF.js';
+import { PdfPreviewModal } from '../components/PdfPreviewModal.jsx';
 import { downloadMatchPoster } from '../utils/matchPoster.js';
 import { QRCodeModal } from '../components/QRCodeModal.jsx';
 import { LiveMatchChat } from '../components/LiveMatchChat.jsx';
@@ -867,6 +869,7 @@ function LiveView({ view, act, busy, id, queueProps }) {
   const batting = teamOf(view, inn.battingTeam);
   const bowling = teamOf(view, inn.bowlingTeam);
   const manage = view.canManage;
+  const { t } = useTranslation();
   const { queue, syncStatus, sendBall, undoBall } = queueProps || { queue: [], syncStatus: 'synced', sendBall: () => {}, undoBall: () => {} };
 
   const [extra, setExtra] = useState(null);
@@ -895,10 +898,15 @@ function LiveView({ view, act, busy, id, queueProps }) {
   const [dismissedPromptKey, setDismissedPromptKey] = useState('');
   const [manualPickerOpen, setManualPickerOpen] = useState(false);
   const [xiModalSide, setXiModalSide] = useState(null); // null | 'home' | 'away'
+  const [undoSavedSel, setUndoSavedSel] = useState(null);
   const canAddSquadPlayer = Boolean(manage && !st.completed);
   const canChangePlayingXI = Boolean(manage && !st.completed && !view.isOffline);
   const battingSide = inn.battingTeam === match.homeTeam.id ? 'home' : 'away';
   const bowlingSide = battingSide === 'home' ? 'away' : 'home';
+
+  useEffect(() => {
+    setUndoSavedSel(null);
+  }, [match.currentInnings]);
 
   useEffect(() => {
     setStrikeSwapped(false);
@@ -1048,13 +1056,22 @@ function LiveView({ view, act, busy, id, queueProps }) {
     setStrikerOverride('');
     setNonStrikerOverride('');
     setSel({ striker: '', nonStriker: '', bowler: '' });
+    setUndoSavedSel(null);
     return true;
   };
 
   const handleUndo = async () => {
     setUndoOpen(false);
+    const prevBall = st.balls?.[st.balls.length - 1];
+    const saved = {
+      striker: striker || prevBall?.striker || '',
+      nonStriker: nonStriker || prevBall?.nonStriker || '',
+      bowler: bowler || prevBall?.bowler || '',
+    };
+    setUndoSavedSel(saved);
     playUndoSound();
-    await undoBall();
+    const res = await undoBall();
+    if (res === false || res?.ok === false) setUndoSavedSel(null);
   };
 
   const batterOptions = (exclude) => st.availableBatters.filter((p) => p.id !== exclude);
@@ -1369,7 +1386,7 @@ function LiveView({ view, act, busy, id, queueProps }) {
                     {RUN_BUTTONS.map((r) => (
                       <button key={r} type="button" onClick={() => send(r)}
                         className={`btn transition-none touch-manipulation select-none !px-0 !py-2.5 sm:!py-3 text-lg font-black rounded-xl ${r === 4 ? 'bg-blue-600 text-white hover:bg-blue-700' : r === 6 ? 'bg-pitch-600 text-white hover:bg-pitch-700' : 'bg-navy-800 text-white hover:bg-navy-700'}`}>
-                        {r === 0 ? 'Dot' : r}
+                        {r}
                       </button>
                     ))}
                   </div>
@@ -1378,15 +1395,15 @@ function LiveView({ view, act, busy, id, queueProps }) {
                 <div className="grid grid-cols-3 gap-1.5 sm:gap-2">
                   <button type="button" onClick={() => { setWicketType(null); setWicketOpen(true); }} className="btn transition-none touch-manipulation select-none btn-danger !py-2 text-xs sm:text-sm font-bold">
                     <WicketStumpsIcon />
-                    <span>Wicket</span>
+                    <span>{t('scoring.wicket')}</span>
                   </button>
                   <button type="button" onClick={() => { setWicketType('runout'); setWicketOpen(true); }} className="btn transition-none touch-manipulation select-none border border-red-300 bg-red-50 text-red-700 hover:bg-red-100 !py-2 text-xs sm:text-sm font-bold">
                     <RunOutIcon />
-                    <span>Run Out</span>
+                    <span>{t('scoring.runOut')}</span>
                   </button>
                   <button type="button" disabled={busy || (!hasBalls && queue.length === 0)} onClick={() => setUndoOpen(true)} className="btn transition-none touch-manipulation select-none btn-outline !py-2 text-xs sm:text-sm font-bold relative">
                     <Undo2 className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
-                    <span>Undo</span>
+                    <span>{t('scoring.undo')}</span>
                     {queue.length > 0 && (
                       <span className="ml-1 rounded-full bg-amber-500/20 px-1.5 py-0.2 text-[10px] font-bold text-amber-700 animate-pulse">
                         {queue.length}
@@ -1568,6 +1585,9 @@ function LiveView({ view, act, busy, id, queueProps }) {
         currentStriker={striker}
         currentNonStriker={nonStriker}
         currentBowler={bowler}
+        suggestedStriker={undoSavedSel?.striker || ''}
+        suggestedNonStriker={undoSavedSel?.nonStriker || ''}
+        suggestedBowler={undoSavedSel?.bowler || ''}
         changingBowler={changingBowler}
         changingBatter={changingBatter}
         onChangeBatterEnd={setChangingBatter}
@@ -1582,6 +1602,7 @@ function LiveView({ view, act, busy, id, queueProps }) {
             nonStriker: !st.nonStriker ? (nextNS || prev.nonStriker) : prev.nonStriker,
             bowler: !st.bowler ? (nextB || prev.bowler) : prev.bowler,
           }));
+          setUndoSavedSel(null);
           setManualPickerOpen(false);
         }}
         onConfirmReplaceBatter={({ endKey, playerId }) => {
@@ -1596,6 +1617,7 @@ function LiveView({ view, act, busy, id, queueProps }) {
           } else {
             setStrikerOverride(playerId);
           }
+          setUndoSavedSel(null);
           setChangingBatter(null);
           setManualPickerOpen(false);
         }}
@@ -1605,6 +1627,7 @@ function LiveView({ view, act, busy, id, queueProps }) {
           } else {
             setBowlerOverride(bowlerId);
           }
+          setUndoSavedSel(null);
           setChangingBowler(false);
           setManualPickerOpen(false);
         }}
@@ -1714,6 +1737,9 @@ function PlayerSelectModal({
   currentStriker,
   currentNonStriker,
   currentBowler,
+  suggestedStriker = '',
+  suggestedNonStriker = '',
+  suggestedBowler = '',
   changingBowler,
   changingBatter,
   onChangeBatterEnd,
@@ -1740,17 +1766,36 @@ function PlayerSelectModal({
   const [replaceId, setReplaceId] = useState('');
   const [submitted, setSubmitted] = useState(false);
 
+  const eligibleBowlerList = changingBowler
+    ? (bowling?.players || []).filter((p) => p.id !== (state.bowler || ''))
+    : (state.eligibleBowlers?.length ? state.eligibleBowlers : (bowling?.players || []));
+
   useEffect(() => {
     if (!open) {
       setSubmitted(false);
       return;
     }
     setSubmitted(false);
-    setDraftStriker(!state.striker ? (currentStriker || '') : state.striker);
-    setDraftNonStriker(!state.nonStriker ? (currentNonStriker || '') : state.nonStriker);
-    setDraftBowler(changingBowler ? '' : (!state.bowler ? (currentBowler || '') : state.bowler));
+    const eligibleIds = new Set(eligibleBowlerList.map((p) => p.id));
+    const availIds = new Set((state.availableBatters || []).map((p) => p.id));
+    const nextB = changingBowler
+      ? ''
+      : state.bowler ||
+        currentBowler ||
+        (suggestedBowler && eligibleIds.has(suggestedBowler) ? suggestedBowler : '');
+    const nextS =
+      state.striker ||
+      currentStriker ||
+      (suggestedStriker && availIds.has(suggestedStriker) ? suggestedStriker : '');
+    const nextNS =
+      state.nonStriker ||
+      currentNonStriker ||
+      (suggestedNonStriker && availIds.has(suggestedNonStriker) && suggestedNonStriker !== nextS ? suggestedNonStriker : '');
+    setDraftStriker(nextS);
+    setDraftNonStriker(nextNS);
+    setDraftBowler(nextB);
     setReplaceId('');
-  }, [open, state.striker, state.nonStriker, state.bowler, currentStriker, currentNonStriker, currentBowler, changingBowler, changingBatter]);
+  }, [open, state.striker, state.nonStriker, state.bowler, currentStriker, currentNonStriker, currentBowler, suggestedStriker, suggestedNonStriker, suggestedBowler, changingBowler, changingBatter]);
 
   const availBatters = state.availableBatters || [];
   const bowlingStatsById = useMemo(() => {
@@ -1769,10 +1814,6 @@ function PlayerSelectModal({
     return m;
   }, [batting?.players]);
 
-  const eligibleBowlerList = changingBowler
-    ? (bowling?.players || []).filter((p) => p.id !== (state.bowler || ''))
-    : (state.eligibleBowlers?.length ? state.eligibleBowlers : (bowling?.players || []));
-
   const lastOverBowlerName =
     state.lastOverBowler
       ? (bowlingMetaById.get(state.lastOverBowler)?.name || bowlingStatsById.get(state.lastOverBowler)?.name || '')
@@ -1790,17 +1831,18 @@ function PlayerSelectModal({
     (p) => p.id !== currentStriker && p.id !== currentNonStriker
   );
 
+  const { t } = useTranslation();
   const title = changingBatter
-    ? 'Change Batter'
+    ? t('scoring.changeBatter')
     : changingBowler
-    ? 'Change Bowler'
+    ? t('scoring.changeBowler')
     : isOpening
-    ? 'Choose Players'
+    ? t('scoring.choosePlayers')
     : isBowlerOnly
-    ? 'Select Next Bowler'
+    ? t('scoring.selectNextBowler')
     : needBowler && needAnyBatter
-    ? 'Batter & Next Bowler'
-    : 'Select Next Batter';
+    ? t('scoring.batterAndNextBowler')
+    : t('scoring.selectNextBatter');
 
   const strikerErr = submitted && needStriker && !draftStriker
     ? (hasBalls ? 'Please choose new striker' : 'Please choose striker')
@@ -1856,14 +1898,14 @@ function PlayerSelectModal({
   };
 
   const confirmLabel = changingBatter
-    ? 'Confirm Replace'
+    ? t('scoring.confirm')
     : changingBowler
-    ? 'Confirm Bowler'
+    ? t('scoring.confirm')
     : isOpening
-    ? 'Confirm & Start'
+    ? t('scoring.confirmStart')
     : isBowlerOnly
-    ? `Start Over ${state.currentOver + 1}`
-    : 'Confirm';
+    ? t('scoring.startOver', { over: state.currentOver + 1 })
+    : t('scoring.confirm');
 
   const bowlerDropdownOptions = eligibleBowlerList.map((p) => {
     const stats = bowlingStatsById.get(p.id);
@@ -2028,14 +2070,14 @@ function PlayerSelectModal({
         {needBowler && (
           <div>
             <label className="label text-[11px] font-bold text-slate-700" htmlFor="modal-sel-bowler">
-              {changingBowler ? 'Replacement Bowler' : hasBalls ? `Next Bowler (Over ${state.currentOver + 1})` : 'Opening Bowler'} <span className="text-red-500">*</span>
+              {changingBowler ? t('scoring.replacementBowler') : hasBalls ? t('scoring.nextBowler', { over: state.currentOver + 1 }) : t('scoring.openingBowler')} <span className="text-red-500">*</span>
             </label>
             <DropdownSelect
               id="modal-sel-bowler"
               value={draftBowler}
               onChange={setDraftBowler}
               options={bowlerDropdownOptions}
-              placeholder="Select bowler"
+              placeholder={t('scoring.selectBowler')}
               menuClassName="max-h-48"
               error={Boolean(bowlerErr)}
             />
@@ -2043,14 +2085,14 @@ function PlayerSelectModal({
           </div>
         )}
 
-        {/* Last 10 Balls shown below when balls have been bowled */}
-        {hasBalls && <LastTenBallsStrip state={state} title="Last 10 Balls" />}
+        {/* Recent Balls shown below in a compact single-row scroller when balls have been bowled */}
+        {hasBalls && <LastTenBallsStrip state={state} />}
 
         {/* Footer Action Bar */}
         <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
           {!isMandatory && (
             <button type="button" onClick={onClose} className="btn btn-outline !py-2 !px-3 text-xs font-bold">
-              Cancel
+              {t('scoring.cancel')}
             </button>
           )}
           {isMandatory && hasBalls && onOpenUndo && (
@@ -2058,10 +2100,10 @@ function PlayerSelectModal({
               type="button"
               onClick={onOpenUndo}
               className="btn btn-outline !py-2 !px-2.5 text-xs font-bold shrink-0"
-              title="Undo previous ball"
+              title={t('scoring.undoLastBall')}
             >
               <Undo2 className="h-3.5 w-3.5" />
-              <span>Undo</span>
+              <span>{t('scoring.undo')}</span>
             </button>
           )}
           <button
@@ -2178,10 +2220,12 @@ function WicketModal({ open, onClose, initialExtra, initialRuns = 0, initialType
 
 // ---------------------------------------------------------------- result
 function ResultView({ view }) {
+  const { t } = useTranslation();
   const { match } = view;
   const isAbandoned = match.status === 'abandoned';
   const [downloading, setDownloading] = useState(false);
   const [pdfLoading, setPdfLoading] = useState(false);
+  const [pdfPreviewOpen, setPdfPreviewOpen] = useState(false);
   const [posterLoading, setPosterLoading] = useState(false);
   const r = match.result || {};
   const home = match.homeTeam;
@@ -2189,13 +2233,14 @@ function ResultView({ view }) {
   const scoreOf = (team) => view.innings.find((i) => i.battingTeam === team.id)?.state;
   const won = r.winner === home.id;
   const lost = r.winner === away.id;
+  const winnerTeam = !isAbandoned && r.winner ? (won ? home : away) : null;
   const headline = isAbandoned
-    ? '⚠️ Match Abandoned'
+    ? t('result.matchAbandoned')
     : r.byTieBreak
-    ? (won ? '🎉 Won the Super Over!' : `${r.winner === away.id ? away.name : 'Opponent'} Won the Super Over!`)
+    ? t('result.wonSuperOver', { team: winnerTeam ? winnerTeam.name : t('result.winner') })
     : r.winner
-    ? (won ? 'Congratulations! You Won the Match!' : 'Better Luck Next Time!')
-    : '🤝 Match Tied / Drawn!';
+    ? t('result.wonMatch', { team: won ? home.name : away.name })
+    : t('result.tiedDrawn');
   const pom = match.playerOfMatch;
 
   const handleDownload = () => {
@@ -2228,88 +2273,151 @@ function ResultView({ view }) {
   };
 
   return (
-    <div className="mx-auto max-w-xl space-y-4 sm:space-y-5">
-      {/* 1. Official Result & Scores Banner */}
-      <section className={`relative overflow-hidden rounded-2xl p-5 sm:p-6 text-center text-white shadow-md ${
-        isAbandoned
-          ? 'bg-gradient-to-b from-slate-900 via-slate-800 to-slate-900 border border-slate-700'
-          : 'bg-gradient-to-b from-navy-950 via-slate-900 to-navy-900 border border-slate-700/60'
-      }`}>
-        {/* Subtle background glow */}
+    <div className="w-full max-w-xl mx-auto space-y-3.5 sm:space-y-4">
+      {/* 1. Full Responsive Winning Post Card */}
+      <section
+        className={`relative overflow-hidden rounded-2xl sm:rounded-3xl p-4 sm:p-6 text-center text-white shadow-lg ${
+          isAbandoned
+            ? 'bg-gradient-to-b from-slate-900 via-slate-800 to-slate-900 border border-slate-700'
+            : 'bg-gradient-to-br from-navy-950 via-slate-900 to-emerald-950 border border-amber-400/25'
+        }`}
+      >
+        {/* Subtle stadium glow */}
         {!isAbandoned && (
-          <div className="pointer-events-none absolute -top-20 left-1/2 -translate-x-1/2 h-44 w-72 rounded-full bg-amber-500/15 blur-3xl" />
+          <>
+            <div className="pointer-events-none absolute -top-20 left-1/2 -translate-x-1/2 h-44 w-72 rounded-full bg-amber-500/15 blur-3xl" />
+            <div className="pointer-events-none absolute -bottom-16 right-0 h-36 w-56 rounded-full bg-emerald-500/15 blur-3xl" />
+          </>
         )}
 
+        {/* Responsive Match Metadata Pill Strip */}
+        <div className="relative flex flex-wrap items-center justify-center gap-1.5 text-[10px] sm:text-xs font-bold text-slate-300 mb-3">
+          <span
+            className={`rounded-full px-2.5 py-0.5 uppercase tracking-wider font-black border ${
+              isAbandoned
+                ? 'bg-amber-500/15 text-amber-300 border-amber-400/30'
+                : 'bg-emerald-500/20 text-emerald-300 border-emerald-400/35'
+            }`}
+          >
+            {isAbandoned ? t('result.matchAbandoned') : r.byTieBreak ? t('result.superOverResult') : t('result.officialResult')}
+          </span>
+          {match.format && (
+            <span className="rounded-full bg-white/10 px-2.5 py-0.5 border border-white/10">
+              {match.format} · {match.overs} Ov
+            </span>
+          )}
+          {match.venue && (
+            <span className="rounded-full bg-white/10 px-2.5 py-0.5 border border-white/10 truncate max-w-[200px]">
+              {match.venue}
+            </span>
+          )}
+        </div>
+
+        {/* Trophy / Status Icon */}
         {isAbandoned ? (
-          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-slate-800 text-amber-400 border border-amber-400/30 text-3xl mb-2">
+          <div className="mx-auto flex h-12 w-12 sm:h-14 sm:w-14 items-center justify-center rounded-2xl bg-slate-800 text-amber-400 border border-amber-400/30 text-2xl sm:text-3xl mb-2">
             ⚠️
           </div>
         ) : (
-          <div className="relative inline-block mb-1">
-            <Trophy className={`mx-auto h-16 w-16 anim-trophy-float ${!r.winner ? 'text-amber-400' : lost ? 'text-slate-400' : 'text-amber-400 filter drop-shadow-[0_0_12px_rgba(251,191,36,0.5)]'}`} aria-hidden />
+          <div className="relative inline-block mb-1.5">
+            <Trophy
+              className={`mx-auto h-12 w-12 sm:h-16 sm:w-16 anim-trophy-float ${
+                !r.winner
+                  ? 'text-amber-400'
+                  : lost
+                  ? 'text-amber-300 drop-shadow-[0_0_10px_rgba(251,191,36,0.35)]'
+                  : 'text-amber-400 drop-shadow-[0_0_14px_rgba(251,191,36,0.55)]'
+              }`}
+              aria-hidden
+            />
             {r.winner && (
-              <span className="absolute -top-1 -right-2 flex h-4 w-4">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-400 opacity-75"></span>
-                <span className="relative inline-flex rounded-full h-4 w-4 bg-amber-500"></span>
+              <span className="absolute -top-0.5 -right-1.5 flex h-3.5 w-3.5 sm:h-4 sm:w-4">
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-400 opacity-75" />
+                <span className="relative inline-flex rounded-full h-3.5 w-3.5 sm:h-4 sm:w-4 bg-amber-500" />
               </span>
             )}
           </div>
         )}
 
-        <h2 className="mt-1 text-2xl sm:text-3xl font-black tracking-tight">{headline}</h2>
-        <p className="mt-1 text-slate-300 font-medium text-sm sm:text-base">
-          {r.summary || (isAbandoned ? 'Match was called off. Official scores are saved.' : '')}
-        </p>
+        <h2 className="relative mt-1 text-xl sm:text-2xl md:text-3xl font-black tracking-tight leading-tight break-words px-1">
+          {headline}
+        </h2>
+
+        {(r.summary || isAbandoned) && (
+          <div className="relative mt-2 inline-flex items-center justify-center rounded-full bg-white/10 border border-white/15 px-3.5 py-1 text-xs sm:text-sm font-bold text-emerald-200 max-w-full">
+            <span className="break-words">
+              {r.summary || t('result.abandonedNote')}
+            </span>
+          </div>
+        )}
 
         {!isAbandoned && !r.winner && (
-          <p className="mt-1 text-xs text-amber-200/90 font-medium">Both teams finished with equal scores. The match ended in an official Draw.</p>
+          <p className="mt-1.5 text-[11px] sm:text-xs text-amber-200/90 font-medium">
+            {t('result.equalScoresDraw')}
+          </p>
         )}
         {!isAbandoned && r.byTieBreak && (
-          <p className="mt-1 text-xs text-amber-200/90 font-medium">Scores were level after regular overs. Decided via Super Over.</p>
+          <p className="mt-1.5 text-[11px] sm:text-xs text-amber-200/90 font-medium">
+            {t('result.superOverDecided')}
+          </p>
         )}
 
-        <div className="mt-5 grid grid-cols-2 gap-3">
-          {[home, away].map((t) => {
-            const s = scoreOf(t);
-            const isWin = !isAbandoned && r.winner === t.id;
+        {/* Responsive Team Score Cards (1-col mobile horizontal -> 2-col sm+ side-by-side) */}
+        <div className="relative mt-4 grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:gap-3 text-left">
+          {[home, away].map((tTeam) => {
+            const s = scoreOf(tTeam);
+            const isWin = !isAbandoned && r.winner === tTeam.id;
             return (
               <div
-                key={t.id}
-                className={`rounded-xl border p-3 sm:p-3.5 transition-all ${
+                key={tTeam.id}
+                className={`rounded-xl sm:rounded-2xl border p-3 sm:p-3.5 transition-all flex items-center justify-between gap-2.5 sm:flex-col sm:items-stretch sm:text-center ${
                   isWin
-                    ? 'border-emerald-400 bg-emerald-950/40 shadow-xs ring-1 ring-emerald-400/30'
+                    ? 'border-emerald-400/90 bg-emerald-950/50 shadow-sm ring-1 ring-emerald-400/30'
                     : 'border-white/15 bg-white/5'
                 }`}
               >
-                <div className="flex items-center justify-between gap-1 mb-1">
-                  <p className="text-xs sm:text-sm font-bold truncate">{t.name}</p>
-                  {isWin && (
-                    <span className="badge bg-emerald-500 text-slate-950 text-[9px] font-black uppercase px-1.5 py-0.2 shrink-0">
-                      Winner
-                    </span>
-                  )}
+                <div className="flex items-center gap-2.5 sm:justify-center min-w-0 flex-1 sm:flex-initial">
+                  <TeamLogo team={tTeam} size={36} className="rounded-lg border border-white/20 shrink-0" />
+                  <div className="min-w-0 flex-1 sm:flex-initial text-left sm:text-center">
+                    <p className="text-xs sm:text-sm font-black text-white truncate">{tTeam.name}</p>
+                    {isWin && (
+                      <span className="mt-0.5 inline-flex items-center gap-1 rounded-full bg-emerald-400 text-slate-950 text-[9.5px] font-black uppercase px-2 py-0.2">
+                        🏆 {t('result.winner')}
+                      </span>
+                    )}
+                  </div>
                 </div>
-                <p className="text-xl sm:text-2xl font-black tracking-tight">{s ? `${s.runs}/${s.wickets}` : '-'}</p>
-                <p className="text-xs text-slate-300 mt-0.5">{s ? `(${s.overs} ov)` : 'Yet to bat'}</p>
+
+                <div className="shrink-0 text-right sm:text-center sm:pt-1 sm:border-t sm:border-white/10">
+                  <p className="text-xl sm:text-2xl md:text-3xl font-black tracking-tight tabular-nums leading-none">
+                    {s ? `${s.runs}/${s.wickets}` : '-'}
+                  </p>
+                  <p className="text-[11px] sm:text-xs text-slate-300 mt-1 font-medium">
+                    {s ? `(${s.overs} ov · RR ${s.runRate ?? 0})` : t('result.yetToBat')}
+                  </p>
+                </div>
               </div>
             );
           })}
         </div>
 
+        {/* Responsive Player of the Match Card */}
         {pom && (
-          <div className="mt-4 rounded-xl border border-amber-400/30 bg-amber-500/10 p-3 sm:p-3.5 flex items-center justify-between gap-3 text-left">
-            <div className="flex items-center gap-2.5">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-500/20 text-amber-300 border border-amber-400/40">
-                <Crown className="h-5 w-5 animate-pulse" aria-hidden />
+          <div className="relative mt-3.5 rounded-xl sm:rounded-2xl border border-amber-400/35 bg-amber-500/10 p-3 sm:p-3.5 flex flex-col xs:flex-row sm:flex-row sm:items-center justify-between gap-2 text-left">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="flex h-9 w-9 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-xl bg-amber-500/20 text-amber-300 border border-amber-400/40">
+                <Crown className="h-4.5 w-4.5 sm:h-5 sm:w-5 animate-pulse" aria-hidden />
               </div>
-              <div>
-                <p className="text-[11px] font-bold uppercase tracking-wider text-amber-300">Player of the Match</p>
-                <p className="text-base font-black text-white">{pom.name}</p>
-                {pom.summary && <p className="text-xs text-slate-300">{pom.summary}</p>}
+              <div className="min-w-0">
+                <p className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-amber-300">
+                  {t('result.playerOfMatch')}
+                </p>
+                <p className="text-sm sm:text-base font-black text-white truncate">{pom.name}</p>
+                {pom.summary && <p className="text-[11px] sm:text-xs text-slate-300 break-words">{pom.summary}</p>}
               </div>
             </div>
             {pom.points && (
-              <div className="shrink-0 text-right">
+              <div className="shrink-0 self-start sm:self-center">
                 <span className="badge bg-amber-400/20 text-amber-300 border border-amber-400/30 font-bold text-xs">
                   {pom.points} pts
                 </span>
@@ -2319,9 +2427,18 @@ function ResultView({ view }) {
         )}
       </section>
 
-      {/* 2. Compact Downloads & Share Card (1-screen fit, clean labels) */}
-      <div className="rounded-2xl bg-white p-3.5 sm:p-4 border border-slate-200 shadow-xs space-y-2.5">
-        <div className={`grid gap-2 ${isAbandoned ? 'grid-cols-2' : 'grid-cols-3'}`}>
+      {/* 2. Responsive Export, PDF Preview & Share Card */}
+      <div className="rounded-2xl bg-white p-3.5 sm:p-4 border border-slate-200 shadow-xs space-y-3">
+        <div className={`grid gap-2 ${isAbandoned ? 'grid-cols-2 sm:grid-cols-3' : 'grid-cols-2 sm:grid-cols-4'}`}>
+          <button
+            type="button"
+            onClick={() => setPdfPreviewOpen(true)}
+            className="flex flex-col items-center justify-center gap-1 rounded-xl border border-indigo-200 bg-indigo-50/70 hover:bg-indigo-100/70 px-2 py-2.5 text-center transition active:scale-[0.98] cursor-pointer"
+          >
+            <Eye className="h-4 w-4 text-indigo-600" />
+            <span className="text-[11px] sm:text-xs font-bold text-slate-900 leading-tight">{t('result.viewPdf')}</span>
+          </button>
+
           <button
             type="button"
             onClick={handleDownloadPDF}
@@ -2329,7 +2446,7 @@ function ResultView({ view }) {
             className="flex flex-col items-center justify-center gap-1 rounded-xl border border-rose-200 bg-rose-50/70 hover:bg-rose-100/70 px-2 py-2.5 text-center transition active:scale-[0.98] disabled:opacity-50 cursor-pointer"
           >
             {pdfLoading ? <Loader2 className="h-4 w-4 animate-spin text-rose-600" /> : <FileText className="h-4 w-4 text-rose-600" />}
-            <span className="text-[11px] sm:text-xs font-bold text-slate-900 leading-tight">Download PDF</span>
+            <span className="text-[11px] sm:text-xs font-bold text-slate-900 leading-tight">{t('result.downloadPdf')}</span>
           </button>
 
           <button
@@ -2339,7 +2456,7 @@ function ResultView({ view }) {
             className="flex flex-col items-center justify-center gap-1 rounded-xl border border-emerald-200 bg-emerald-50/70 hover:bg-emerald-100/70 px-2 py-2.5 text-center transition active:scale-[0.98] disabled:opacity-50 cursor-pointer"
           >
             {downloading ? <Loader2 className="h-4 w-4 animate-spin text-emerald-600" /> : <ImageIcon className="h-4 w-4 text-emerald-600" />}
-            <span className="text-[11px] sm:text-xs font-bold text-slate-900 leading-tight">Scorecard Image</span>
+            <span className="text-[11px] sm:text-xs font-bold text-slate-900 leading-tight">{t('result.scorecardImage')}</span>
           </button>
 
           {!isAbandoned && (
@@ -2350,23 +2467,29 @@ function ResultView({ view }) {
               className="flex flex-col items-center justify-center gap-1 rounded-xl border border-amber-200 bg-amber-50/70 hover:bg-amber-100/70 px-2 py-2.5 text-center transition active:scale-[0.98] disabled:opacity-50 cursor-pointer"
             >
               {posterLoading ? <Loader2 className="h-4 w-4 animate-spin text-amber-600" /> : <Trophy className="h-4 w-4 text-amber-600" />}
-              <span className="text-[11px] sm:text-xs font-bold text-slate-900 leading-tight">Winner Poster</span>
+              <span className="text-[11px] sm:text-xs font-bold text-slate-900 leading-tight">{t('result.winnerPoster')}</span>
             </button>
           )}
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-slate-100">
-          <WhatsAppShareButton view={view} label="WhatsApp Share" />
-          <div className="flex items-center gap-2 ml-auto">
-            <Link to={`/matches/${match.id}/scorecard`} className="btn btn-green !py-2 !px-3 text-xs font-bold shadow-xs">
-              Full Scorecard
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2 pt-2 border-t border-slate-100">
+          <WhatsAppShareButton view={view} label={t('result.whatsappShare')} className="w-full sm:w-auto justify-center" />
+          <div className="grid grid-cols-2 sm:flex items-center gap-2 sm:ml-auto">
+            <Link to={`/matches/${match.id}/scorecard`} className="btn btn-green !py-2 !px-3 text-xs font-bold shadow-xs text-center">
+              {t('result.fullScorecard')}
             </Link>
-            <Link to="/" className="btn btn-outline !py-2 !px-3 text-xs">
-              Home
+            <Link to="/" className="btn btn-outline !py-2 !px-3 text-xs text-center">
+              {t('result.home')}
             </Link>
           </div>
         </div>
       </div>
+
+      <PdfPreviewModal
+        open={pdfPreviewOpen}
+        onClose={() => setPdfPreviewOpen(false)}
+        view={view}
+      />
     </div>
   );
 }

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Link, useParams, useNavigate } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
 import {
   ArrowLeft,
   Eye,
@@ -27,6 +28,7 @@ const slug = (name) => name.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^
 export default function TeamDetail() {
   const { id } = useParams();
   const nav = useNavigate();
+  const { t } = useTranslation();
   const { user, isSuper } = useAuth();
   const { features } = useMenuConfig() || {};
   const showOfflineFeature = Boolean(features?.offlineModeEnabled);
@@ -270,7 +272,7 @@ export default function TeamDetail() {
                     onClick={() => setSquadScope('all')}
                     className={`rounded-md px-2.5 py-1 transition ${squadScope === 'all' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-600 hover:text-slate-900'}`}
                   >
-                    All ({players.length})
+                    {t('teams.allPlayers')} ({players.length})
                   </button>
                 )}
               </div>
@@ -285,7 +287,7 @@ export default function TeamDetail() {
                 }`}
               >
                 <BarChart3 className="h-3.5 w-3.5" />
-                <span>Stats</span>
+                <span>{t('teams.stats')}</span>
               </button>
             </div>
 
@@ -302,7 +304,7 @@ export default function TeamDetail() {
                         statType === v ? 'bg-blue-600 text-white' : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'
                       }`}
                     >
-                      {v}
+                      {t(`teams.${v}`)}
                     </button>
                   ))}
                 </div>

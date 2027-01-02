@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
-import { Shield, Eye, EyeOff, Save, RotateCcw, Loader2, CheckCircle2, Info, Radio, MessageSquare, Zap, Trophy, Globe, Wifi, Users, Crown, ImagePlus, Trash2, ChevronRight, HelpCircle, Download } from 'lucide-react';
+import { Shield, Eye, EyeOff, Save, RotateCcw, Loader2, CheckCircle2, Info, Radio, MessageSquare, Zap, Trophy, Globe, Wifi, Users, Crown, ImagePlus, Trash2, ChevronRight, HelpCircle, Download, LayoutGrid } from 'lucide-react';
 import { api } from '../api.js';
 import { invalidateCache } from '../useFetch.js';
 import { useAuth } from '../context/AuthContext.jsx';
@@ -83,11 +83,12 @@ export default function SuperAdminConfig() {
     allowUserDeleteTeams: false,
     allowUserDeleteMatches: false,
     allowUserDeleteTournaments: false,
-    languageSelectionEnabled: false,
+    languageSelectionEnabled: true,
     allowUserPlayingXiSetting: true,
     helpGuideEnabled: true,
     supportWhatsApp: '9363639612',
     defaultPlayingXiMode: 'fixed',
+    homePageTemplate: 'template2',
     subscriptionEnabled: false,
     subscriptionTitle: 'Pro & Tournament Plan',
     subscriptionPrice: '₹99 / month',
@@ -115,9 +116,10 @@ export default function SuperAdminConfig() {
           liveBallSyncInterval: 1,
           liveChatEnabled: true,
           tournamentsEnabled: true,
-          languageSelectionEnabled: false,
+          languageSelectionEnabled: true,
           allowUserPlayingXiSetting: true,
           defaultPlayingXiMode: 'fixed',
+          homePageTemplate: 'template2',
         },
       })),
     ])
@@ -169,7 +171,7 @@ export default function SuperAdminConfig() {
         api('/config/menu-visibility', { method: 'PUT', body: { visibility } }),
         api('/config/features', { method: 'PUT', body: features }),
       ]);
-      invalidateCache(['/config/features/public']);
+      invalidateCache(['/config/features/public', '/subscriptions/me', '/matches', '/tournaments', '/stats']);
       if (reloadMenuConfig) await reloadMenuConfig();
       if (user && !user.fixedXICustom) {
         updateUser({ fixedXI: (features.defaultPlayingXiMode || 'any') === 'fixed' });
@@ -575,8 +577,8 @@ export default function SuperAdminConfig() {
               </div>
               <p className="text-[10px] text-slate-300 mt-0.5">
                 {features.languageSelectionEnabled
-                  ? 'ON: Team and regular users can select language (English / தமிழ்).'
-                  : 'OFF (Default): Language selector is hidden from regular users. App defaults to English.'}
+                  ? 'ON (Default): Team and regular users can switch between English & தமிழ் (always defaults to English on login).'
+                  : 'OFF: Language selector is hidden from regular users. App stays in English.'}
               </p>
             </div>
             <button
@@ -790,61 +792,6 @@ export default function SuperAdminConfig() {
             </div>
           </div>
 
-          {/* Dashboard Help Guide Master Switch */}
-          <div className="rounded-xl bg-white/5 border border-white/10 p-3 flex items-center justify-between gap-3 sm:col-span-2">
-            <div>
-              <div className="flex items-center gap-2">
-                <HelpCircle className="h-4 w-4 text-sky-400" />
-                <span className="text-xs sm:text-sm font-bold text-white">User Help Guide (Dashboard Highlights)</span>
-              </div>
-              <p className="text-[10px] text-slate-300 mt-0.5">
-                {features.helpGuideEnabled !== false
-                  ? 'ON (Default): New users see a 1-time 4–5 module tour on Home; users can also re-enable it in Settings.'
-                  : 'OFF: Dashboard Help Guide and its Settings toggle are hidden for all users.'}
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => {
-                setFeatures((prev) => ({ ...prev, helpGuideEnabled: !(prev.helpGuideEnabled !== false) }));
-                setSaved(false);
-              }}
-              className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
-                features.helpGuideEnabled !== false ? 'bg-sky-500' : 'bg-slate-700'
-              }`}
-            >
-              <span
-                className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-sm ring-0 transition duration-200 ease-in-out ${
-                  features.helpGuideEnabled !== false ? 'translate-x-5' : 'translate-x-0'
-                }`}
-              />
-            </button>
-          </div>
-
-          {/* Support WhatsApp Number for Forgot Password */}
-          <div className="rounded-xl bg-white/5 border border-white/10 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:col-span-2">
-            <div>
-              <div className="flex items-center gap-2">
-                <MessageSquare className="h-4 w-4 text-emerald-400" />
-                <span className="text-xs sm:text-sm font-bold text-white">Support WhatsApp (Forgot Password)</span>
-              </div>
-              <p className="text-[10px] text-slate-300 mt-0.5">
-                Users tap &ldquo;Forgot password?&rdquo; on Login to request a WhatsApp reset link from this number.
-              </p>
-            </div>
-            <input
-              type="tel"
-              maxLength={14}
-              value={features.supportWhatsApp || ''}
-              onChange={(e) => {
-                setFeatures((prev) => ({ ...prev, supportWhatsApp: e.target.value }));
-                setSaved(false);
-              }}
-              placeholder="9363639612"
-              className="w-full sm:w-44 rounded-lg border border-white/15 bg-white/10 px-3 py-1.5 text-xs font-mono font-bold text-white placeholder-slate-400 focus:border-emerald-400 focus:outline-none"
-            />
-          </div>
-
           {/* Module Delete Permissions (Super Admin Control for Team Users) */}
           <div className="rounded-xl bg-white/5 border border-white/10 p-3 flex flex-col gap-3 sm:col-span-3">
             <div>
@@ -894,61 +841,6 @@ export default function SuperAdminConfig() {
                 );
               })}
             </div>
-          </div>
-
-          {/* Dashboard Help Guide Master Switch */}
-          <div className="rounded-xl bg-white/5 border border-white/10 p-3 flex items-center justify-between gap-3 sm:col-span-2">
-            <div>
-              <div className="flex items-center gap-2">
-                <HelpCircle className="h-4 w-4 text-sky-400" />
-                <span className="text-xs sm:text-sm font-bold text-white">User Help Guide (Dashboard Highlights)</span>
-              </div>
-              <p className="text-[10px] text-slate-300 mt-0.5">
-                {features.helpGuideEnabled !== false
-                  ? 'ON (Default): New users see a 1-time 4–5 module tour on Home; users can also re-enable it in Settings.'
-                  : 'OFF: Dashboard Help Guide and its Settings toggle are hidden for all users.'}
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => {
-                setFeatures((prev) => ({ ...prev, helpGuideEnabled: !(prev.helpGuideEnabled !== false) }));
-                setSaved(false);
-              }}
-              className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
-                features.helpGuideEnabled !== false ? 'bg-sky-500' : 'bg-slate-700'
-              }`}
-            >
-              <span
-                className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-sm ring-0 transition duration-200 ease-in-out ${
-                  features.helpGuideEnabled !== false ? 'translate-x-5' : 'translate-x-0'
-                }`}
-              />
-            </button>
-          </div>
-
-          {/* Support WhatsApp Number for Forgot Password */}
-          <div className="rounded-xl bg-white/5 border border-white/10 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:col-span-2">
-            <div>
-              <div className="flex items-center gap-2">
-                <MessageSquare className="h-4 w-4 text-emerald-400" />
-                <span className="text-xs sm:text-sm font-bold text-white">Support WhatsApp (Forgot Password)</span>
-              </div>
-              <p className="text-[10px] text-slate-300 mt-0.5">
-                Users tap &ldquo;Forgot password?&rdquo; on Login to request a WhatsApp reset link from this number.
-              </p>
-            </div>
-            <input
-              type="tel"
-              maxLength={14}
-              value={features.supportWhatsApp || ''}
-              onChange={(e) => {
-                setFeatures((prev) => ({ ...prev, supportWhatsApp: e.target.value }));
-                setSaved(false);
-              }}
-              placeholder="9363639612"
-              className="w-full sm:w-44 rounded-lg border border-white/15 bg-white/10 px-3 py-1.5 text-xs font-mono font-bold text-white placeholder-slate-400 focus:border-emerald-400 focus:outline-none"
-            />
           </div>
 
           {/* Subscription Plan Feature ON/OFF (Super Admin Only) */}
@@ -1046,6 +938,69 @@ export default function SuperAdminConfig() {
               placeholder="9363639612"
               className="w-full sm:w-44 rounded-lg border border-white/15 bg-white/10 px-3 py-1.5 text-xs font-mono font-bold text-white placeholder-slate-400 focus:border-emerald-400 focus:outline-none"
             />
+          </div>
+
+          {/* Home Page Design Template Selector (Template 1 vs Template 2) */}
+          <div className="rounded-xl bg-white/5 border border-white/10 p-3 flex flex-col gap-2.5 sm:col-span-3">
+            <div>
+              <div className="flex items-center gap-2">
+                <LayoutGrid className="h-4 w-4 text-emerald-400" />
+                <span className="text-xs sm:text-sm font-bold text-white">User Home Page Design Template</span>
+              </div>
+              <p className="text-[10px] text-slate-300 mt-0.5">
+                Choose which Home layout team users see on Dashboard (Template 1 classic Super Admin style or Template 2 compact Home). Remember to click &ldquo;Save All Changes&rdquo;.
+              </p>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              {[
+                {
+                  key: 'template1',
+                  badge: 'Template 1',
+                  title: 'Super Admin Style · Classic',
+                  desc: 'Navy welcome/team hero banner, 4 crisp Stat counter cards, and 2-column Recent Matches + Quick Team Hub.',
+                },
+                {
+                  key: 'template2',
+                  badge: 'Template 2',
+                  title: 'Modern Compact · Default',
+                  desc: 'Compact Stadium Team Hero with inline 4-stat bar, Latest Matches, and 2×2 Quick Hub cards.',
+                },
+              ].map((tpl) => {
+                const active = (features.homePageTemplate === 'template1' ? 'template1' : 'template2') === tpl.key;
+                return (
+                  <button
+                    key={tpl.key}
+                    type="button"
+                    onClick={() => {
+                      setFeatures((prev) => ({ ...prev, homePageTemplate: tpl.key }));
+                      setSaved(false);
+                    }}
+                    className={`text-left rounded-xl border p-3 transition cursor-pointer ${
+                      active
+                        ? 'bg-emerald-500/20 border-emerald-400 shadow-sm'
+                        : 'bg-white/5 border-white/10 hover:bg-white/10'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <span className={`rounded-md px-2 py-0.5 text-[10px] font-black uppercase ${
+                          active ? 'bg-emerald-500 text-white' : 'bg-white/10 text-slate-300'
+                        }`}>
+                          {tpl.badge}
+                        </span>
+                        <span className="text-xs font-black text-white">{tpl.title}</span>
+                      </div>
+                      <span className={`h-4 w-4 rounded-full border-2 flex items-center justify-center ${
+                        active ? 'border-emerald-400 bg-emerald-400' : 'border-slate-500'
+                      }`}>
+                        {active && <span className="h-1.5 w-1.5 rounded-full bg-slate-950" />}
+                      </span>
+                    </div>
+                    <p className="text-[10.5px] text-slate-300 mt-1.5 leading-snug">{tpl.desc}</p>
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
           {/* Ad Banner Image & Master Switch (Super Admin Only) */}

@@ -21,6 +21,73 @@ body { @apply bg-slate-100 text-slate-800 antialiased; }
   .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
 }
 
+@property --fade-start {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@property --fade-end {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+/* Smooth horizontal scroller for recent ball chips with edge fade affordance & thin scrollbar */
+.recent-balls-scroller {
+  --sb-thumb: rgb(148 163 184 / 0.55);
+  --sb-track: rgb(226 232 240 / 0.45);
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  touch-action: pan-x;
+  scrollbar-width: thin;
+  scrollbar-color: var(--sb-thumb) var(--sb-track);
+}
+
+@supports (animation-timeline: scroll(self inline)) {
+  .recent-balls-scroller {
+    --fade-size: 1.5rem;
+    scroll-padding-inline: var(--fade-size);
+    mask:
+      linear-gradient(black, black) no-clip subtract,
+      linear-gradient(to right, black, transparent) 0 0 / var(--fade-start) 100% no-repeat no-clip,
+      linear-gradient(to right, transparent, black) 100% 0 / var(--fade-end) 100% no-repeat no-clip;
+    animation: rb-fade-start linear both, rb-fade-end linear both;
+    animation-timeline: scroll(self inline);
+    animation-range: 0 var(--fade-size), calc(100% - var(--fade-size)) 100%;
+  }
+}
+
+.recent-balls-scroller-dark {
+  --sb-thumb: rgb(148 163 184 / 0.5);
+  --sb-track: rgb(30 41 59 / 0.5);
+}
+
+@keyframes rb-fade-start {
+  to { --fade-start: var(--fade-size); }
+}
+
+@keyframes rb-fade-end {
+  from { --fade-end: var(--fade-size); }
+}
+
+@supports not (scrollbar-color: auto) {
+  .recent-balls-scroller {
+    scrollbar-width: auto;
+  }
+  .recent-balls-scroller::-webkit-scrollbar {
+    height: 6px;
+  }
+  .recent-balls-scroller::-webkit-scrollbar-thumb {
+    background: var(--sb-thumb);
+    border-radius: 9999px;
+  }
+  .recent-balls-scroller::-webkit-scrollbar-track {
+    background: var(--sb-track);
+    border-radius: 9999px;
+  }
+}
+
 
 /* Cricket Shot & Batsman Animation */
 @keyframes ballDeliveryAndHit {

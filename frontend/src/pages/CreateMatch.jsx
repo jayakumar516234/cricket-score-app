@@ -1197,17 +1197,19 @@ export default function CreateMatch() {
         }}
       />
 
-      <SubscriptionPlanCard
-        features={features}
-        user={user}
-        externalOpen={upgradeOpen}
-        onExternalClose={() => setUpgradeOpen(false)}
-        onSubscribed={() => {
-          reloadSub();
-          setFormError('');
-          setUpgradeOpen(false);
-        }}
-      />
+      {Boolean(features?.subscriptionEnabled) && (
+        <SubscriptionPlanCard
+          features={features}
+          user={user}
+          externalOpen={upgradeOpen}
+          onExternalClose={() => setUpgradeOpen(false)}
+          onSubscribed={() => {
+            reloadSub();
+            setFormError('');
+            setUpgradeOpen(false);
+          }}
+        />
+      )}
     </div>
   );
 }

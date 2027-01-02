@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useState, useRef, useEffect } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Pencil } from 'lucide-react';
 
 export const teamOf = (view, id) => (view.match.homeTeam.id === id ? view.match.homeTeam : view.match.awayTeam);
@@ -155,58 +156,81 @@ export function BallChips({ labels, dark }) {
 }
 
 /**
- * Shows the last 10 deliveries bowled in the innings with over.ball tags
- * and a quick run/wicket tally for the last-10-balls window.
+ * Shows the latest deliveries bowled in a clean, single-row horizontally scrollable strip
+ * with subtle over separators (no per-ball over.ball clutter or mobile row wrapping).
  */
-export function LastTenBallsStrip({ state, dark = false, title = 'Last 10 Balls' }) {
+export function LastTenBallsStrip({ state, dark = false, title }) {
+  const { t } = useTranslation();
+  const scrollerRef = useRef(null);
   const allBalls = state?.balls || [];
+  const recentBalls = allBalls.slice(-12);
+  const latestSeq = recentBalls[recentBalls.length - 1]?.seq ?? recentBalls.length;
+  const heading = title || t('scoring.recentBalls');
+
+  useEffect(() => {
+    const el = scrollerRef.current;
+    if (!el) return;
+    el.scrollTo({ left: el.scrollWidth, behavior: 'smooth' });
+  }, [latestSeq, recentBalls.length]);
+
   if (!allBalls.length) return null;
-  const recentBalls = allBalls.slice(-10);
   const runsSum = recentBalls.reduce((s, b) => s + Number(b.teamRuns ?? b.runs ?? 0), 0);
   const wktSum = recentBalls.reduce((s, b) => s + (b.wicket ? 1 : 0), 0);
 
   return (
     <div
-      className={`rounded-xl border p-2.5 sm:p-3 space-y-2 ${
+      className={`rounded-xl border px-3 py-2 space-y-1.5 ${
         dark
           ? 'bg-slate-900/95 border-white/15 text-white'
-          : 'bg-white border-slate-200/90 text-slate-900 shadow-2xs'
+          : 'bg-slate-50/80 border-slate-200/90 text-slate-900 shadow-2xs'
       }`}
-      aria-label={title}
+      aria-label={heading}
     >
       <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5 min-w-0">
-          <span className={`text-xs font-extrabold tracking-tight ${dark ? 'text-white' : 'text-slate-800'}`}>
-            {recentBalls.length < 10 ? `Last ${recentBalls.length} Ball${recentBalls.length > 1 ? 's' : ''}` : title}
-          </span>
-        </div>
-        <span className={`text-[11px] font-bold shrink-0 ${dark ? 'text-slate-300' : 'text-slate-500'}`}>
-          {runsSum} run{runsSum === 1 ? '' : 's'}{wktSum > 0 ? ` · ${wktSum} wkt` : ''}
+        <span className={`text-[11px] font-extrabold uppercase tracking-wide ${dark ? 'text-slate-200' : 'text-slate-600'}`}>
+          {heading}
+        </span>
+        <span className={`rounded-full px-2 py-0.5 text-[10.5px] font-bold shrink-0 ${
+          dark ? 'bg-white/10 text-slate-200' : 'bg-white border border-slate-200/80 text-slate-600'
+        }`}>
+          {runsSum} {runsSum === 1 ? t('scoring.runsWord') : t('scoring.runsPlural')}{wktSum > 0 ? ` · ${wktSum} ${t('scoring.wktShort')}` : ''}
         </span>
       </div>
 
-      <ul className="flex flex-wrap items-center gap-1.5">
-        {recentBalls.map((b, i) => {
-          const isLatest = i === recentBalls.length - 1;
-          return (
-            <li key={b.seq ?? i} className="flex flex-col items-center gap-0.5">
-              <span
-                className={`flex h-7 min-w-7 items-center justify-center rounded-full px-1.5 text-xs font-black shadow-2xs ${chipTone(b.label, dark)} ${
-                  isLatest ? (dark ? 'ring-2 ring-pitch-400' : 'ring-2 ring-navy-700 ring-offset-1') : ''
-                }`}
-                title={b.overLabel ? `Over ${b.overLabel}: ${b.label}` : b.label}
-              >
-                {b.label}
-              </span>
-              {b.overLabel && (
-                <span className={`text-[9.5px] font-mono leading-none ${dark ? 'text-slate-400' : 'text-slate-400'}`}>
-                  {b.overLabel}
+      <div
+        ref={scrollerRef}
+        className={`recent-balls-scroller pb-1 ${dark ? 'recent-balls-scroller-dark' : ''}`}
+      >
+        <ul className="inline-flex flex-nowrap items-center gap-1.5 py-0.5 pr-1">
+          {recentBalls.map((b, i) => {
+            const prev = i > 0 ? recentBalls[i - 1] : null;
+            const isOverBreak = Boolean(prev && prev.over !== b.over);
+            const isLatest = i === recentBalls.length - 1;
+            return (
+              <li key={b.seq ?? i} className="inline-flex items-center gap-1.5 shrink-0">
+                {isOverBreak && (
+                  <span
+                    aria-hidden
+                    className={`h-4 w-px shrink-0 ${dark ? 'bg-white/20' : 'bg-slate-300'}`}
+                  />
+                )}
+                <span
+                  className={`flex h-7 min-w-7 items-center justify-center rounded-full px-2 text-xs font-black shadow-2xs shrink-0 ${chipTone(b.label, dark)} ${
+                    isLatest
+                      ? dark
+                        ? 'ring-2 ring-pitch-400'
+                        : 'ring-2 ring-emerald-500 ring-offset-1 ring-offset-slate-50'
+                      : ''
+                  }`}
+                  title={b.overLabel ? `Over ${b.overLabel}: ${b.label}` : b.label}
+                >
+                  {b.label}
                 </span>
-              )}
-            </li>
-          );
-        })}
-      </ul>
+              </li>
+            );
+          })}
+        </ul>
+      </div>
     </div>
   );
 }

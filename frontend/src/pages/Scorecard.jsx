@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft, Crown, Printer, Download, Image as ImageIcon, Loader2, QrCode, FileText, Trophy } from 'lucide-react';
+import { ArrowLeft, Crown, Printer, Download, Image as ImageIcon, Loader2, QrCode, FileText, Trophy, Eye } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 import { useFetch } from '../useFetch.js';
-import { ErrorBox, SkeletonScorecard, StatusBadge } from '../components/ui.jsx';
+import { ErrorBox, SkeletonScorecard, StatusBadge, TeamLogo } from '../components/ui.jsx';
 import { ScorecardTabs } from '../components/ScoreParts.jsx';
 import { WhatsAppShareButton } from '../components/WhatsAppShare.jsx';
 import { OverBarChart } from '../components/OverBarChart.jsx';
@@ -11,12 +12,15 @@ import { downloadScorecardImage } from '../utils/scorecardImage.js';
 import { downloadScorecardPDF } from '../utils/scorecardPDF.js';
 import { downloadMatchPoster } from '../utils/matchPoster.js';
 import { QRCodeModal } from '../components/QRCodeModal.jsx';
+import { PdfPreviewModal } from '../components/PdfPreviewModal.jsx';
 
 export default function Scorecard() {
   const { id } = useParams();
+  const { t } = useTranslation();
   const { data: view, error, loading, reload } = useFetch(`/matches/${id}`);
   const [downloading, setDownloading] = useState(false);
   const [pdfLoading, setPdfLoading] = useState(false);
+  const [pdfPreviewOpen, setPdfPreviewOpen] = useState(false);
   const [posterLoading, setPosterLoading] = useState(false);
   const [qrOpen, setQrOpen] = useState(false);
 
@@ -69,31 +73,44 @@ export default function Scorecard() {
           <StatusBadge status={match.status} />
         </div>
 
-        <section className="card grid grid-cols-2 gap-3 p-4 text-center">
+        <section className="card grid grid-cols-1 sm:grid-cols-2 gap-3 p-3.5 sm:p-4 text-center">
           {[match.homeTeam, match.awayTeam].map((t) => {
             const inn = view.innings.find((i) => i.battingTeam === t.id);
+            const isWin = match.status === 'completed' && match.result?.winner === t.id;
             return (
-              <div key={t.id}>
-                <p className="text-sm font-semibold text-slate-700">{t.name}</p>
-                <p className="text-2xl font-extrabold text-slate-900">
-                  {inn ? `${inn.state.runs}/${inn.state.wickets}` : '-'}
-                </p>
-                <p className="text-xs text-slate-500">{inn ? `(${inn.state.overs} ov)` : 'Yet to bat'}</p>
+              <div
+                key={t.id}
+                className={`rounded-xl border p-3 flex items-center justify-between gap-2.5 sm:flex-col sm:items-center ${
+                  isWin ? 'border-emerald-300 bg-emerald-50/60' : 'border-slate-200/80 bg-slate-50/60'
+                }`}
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  <TeamLogo team={t} size={32} className="shrink-0 rounded-lg" />
+                  <p className="text-xs sm:text-sm font-bold text-slate-800 truncate">{t.name}</p>
+                </div>
+                <div className="text-right sm:text-center shrink-0">
+                  <p className="text-xl sm:text-2xl font-black text-slate-900 tabular-nums leading-none">
+                    {inn ? `${inn.state.runs}/${inn.state.wickets}` : '-'}
+                  </p>
+                  <p className="text-[11px] sm:text-xs text-slate-500 mt-0.5">{inn ? `(${inn.state.overs} ov)` : t('result.yetToBat')}</p>
+                </div>
               </div>
             );
           })}
           {match.result && (
-            <p className="col-span-2 text-sm font-semibold text-pitch-700">{match.result.summary}</p>
+            <p className="sm:col-span-2 text-xs sm:text-sm font-bold text-pitch-700 bg-emerald-50 border border-emerald-200/70 rounded-xl py-1.5 px-3">
+              {match.result.summary}
+            </p>
           )}
           {match.status === 'abandoned' && !match.result?.summary && (
-            <p className="col-span-2 text-xs sm:text-sm font-bold text-slate-700 bg-slate-100 py-2 px-3 rounded-xl border border-slate-200">
-              ⚠️ Match Abandoned · Official scores saved
+            <p className="sm:col-span-2 text-xs sm:text-sm font-bold text-slate-700 bg-slate-100 py-2 px-3 rounded-xl border border-slate-200">
+              ⚠️ {t('result.matchAbandoned')}
             </p>
           )}
           {match.playerOfMatch && (
-            <p className="col-span-2 flex items-center justify-center gap-1.5 text-sm text-slate-600">
-              <Crown className="h-4 w-4 text-amber-500" aria-hidden /> Player of the Match:{' '}
-              <span className="font-semibold">{match.playerOfMatch.name}</span>
+            <p className="sm:col-span-2 flex flex-wrap items-center justify-center gap-1.5 text-xs sm:text-sm text-slate-700">
+              <Crown className="h-4 w-4 text-amber-500 shrink-0" aria-hidden /> {t('result.playerOfMatch')}:{' '}
+              <span className="font-bold text-slate-900">{match.playerOfMatch.name}</span>
               {match.playerOfMatch.summary ? ` (${match.playerOfMatch.summary})` : ''}
             </p>
           )}
@@ -101,8 +118,19 @@ export default function Scorecard() {
 
         {/* Action Buttons: Only show Scorecard & PDF Downloads when match is Completed or Abandoned */}
         {match.status === 'completed' || match.status === 'abandoned' ? (
-          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
-            {/* 1. Official PDF */}
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 sm:gap-2.5">
+            {/* 1. Preview PDF before download */}
+            <button
+              type="button"
+              onClick={() => setPdfPreviewOpen(true)}
+              className="btn btn-outline flex items-center justify-center gap-1.5 border-indigo-300 bg-gradient-to-r from-indigo-50 to-indigo-100/50 text-indigo-900 hover:from-indigo-100 hover:to-indigo-200/50 shadow-2xs font-extrabold text-xs !py-2.5 rounded-xl transition-all"
+              title="Preview Official A4 PDF before downloading"
+            >
+              <Eye className="h-4 w-4 text-indigo-600" />
+              <span>{t('result.viewPdf')}</span>
+            </button>
+
+            {/* 2. Direct PDF Download */}
             <button
               type="button"
               onClick={handleDownloadPDF}
@@ -111,11 +139,11 @@ export default function Scorecard() {
               title="Download Official A4 PDF Scoresheet"
             >
               {pdfLoading ? <Loader2 className="h-4 w-4 animate-spin text-rose-600" /> : <FileText className="h-4 w-4 text-rose-600" />}
-              <span>Official PDF</span>
+              <span>{t('result.savePdf')}</span>
             </button>
 
             {/* 2. WhatsApp Share */}
-            <WhatsAppShareButton view={view} label="Share Score" />
+            <WhatsAppShareButton view={view} label={t('result.shareScore')} />
 
             {/* 3. Scorecard Image */}
             <button
@@ -126,7 +154,7 @@ export default function Scorecard() {
               title="Download High-Resolution PNG Scoreboard"
             >
               {downloading ? <Loader2 className="h-4 w-4 animate-spin text-emerald-600" /> : <ImageIcon className="h-4 w-4 text-emerald-600" />}
-              <span>Score Image</span>
+              <span>{t('result.scoreImage')}</span>
             </button>
 
             {/* 4. Winner Poster (if completed) or Fan QR (if not) */}
@@ -139,7 +167,7 @@ export default function Scorecard() {
                 title="Download HD Match Winner Poster for WhatsApp Status"
               >
                 {posterLoading ? <Loader2 className="h-4 w-4 animate-spin text-amber-600" /> : <Trophy className="h-4 w-4 text-amber-600 anim-trophy-float" />}
-                <span>Winner Poster</span>
+                <span>{t('result.winnerPoster')}</span>
               </button>
             ) : (
               <button
@@ -148,7 +176,7 @@ export default function Scorecard() {
                 className="btn btn-outline flex items-center justify-center gap-1.5 border-slate-300 bg-slate-50 text-slate-700 hover:bg-slate-100 shadow-2xs font-bold text-xs !py-2.5 rounded-xl"
               >
                 <QrCode className="h-4 w-4 text-slate-600" />
-                <span>Fan QR Code</span>
+                <span>{t('result.fanQr')}</span>
               </button>
             )}
 
@@ -159,7 +187,7 @@ export default function Scorecard() {
               className="btn btn-outline flex items-center justify-center gap-1.5 border-slate-300 text-slate-800 hover:bg-slate-50 shadow-2xs font-bold text-xs !py-2.5 rounded-xl"
             >
               <Printer className="h-4 w-4 text-slate-600" />
-              <span>Print Sheet</span>
+              <span>{t('result.printSheet')}</span>
             </button>
           </div>
         ) : (
@@ -194,8 +222,9 @@ export default function Scorecard() {
           </div>
         )}
 
-        {/* QR Code Modal */}
+        {/* QR Code Modal & PDF Preview Modal */}
         <QRCodeModal open={qrOpen} onClose={() => setQrOpen(false)} match={match} matchId={id} />
+        <PdfPreviewModal open={pdfPreviewOpen} onClose={() => setPdfPreviewOpen(false)} view={view} />
 
         {/* Over-by-Over Bar Chart & Worm Chart */}
         <OverBarChart view={view} />

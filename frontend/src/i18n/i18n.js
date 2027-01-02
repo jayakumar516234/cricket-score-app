@@ -4,6 +4,7 @@ import en from './locales/en.json';
 import ta from './locales/ta.json';
 
 const STORAGE_KEY = 'cricket_lang';
+const hasSession = Boolean(localStorage.getItem('cricket_token'));
 
 i18n
   .use(initReactI18next)
@@ -12,7 +13,7 @@ i18n
       en: { translation: en },
       ta: { translation: ta },
     },
-    lng: localStorage.getItem(STORAGE_KEY) || 'en', // default English
+    lng: hasSession ? (localStorage.getItem(STORAGE_KEY) || 'en') : 'en', // always default to English when logged out
     fallbackLng: 'en',
     interpolation: {
       escapeValue: false, // React already escapes

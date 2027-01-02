@@ -162,8 +162,8 @@ router.get('/', optionalAuth, wrap(async (req, res) => {
   let myTeamIds = [];
   let myTournamentCount = 0;
   let myMonthlyTournamentCount = 0;
-  let maxTournaments = 2;
-  let unlimitedTournaments = false;
+  let maxTournaments = null;
+  let unlimitedTournaments = true;
   let requiresTournamentPlan = false;
   let tournamentQuota = null;
   let subscriptionEnabled = false;
@@ -274,9 +274,8 @@ router.get('/', optionalAuth, wrap(async (req, res) => {
       req.user &&
       req.user.role !== 'viewer' &&
       (isSuperOrAdmin ||
-        (subscriptionEnabled
-          ? !requiresTournamentPlan
-          : myTournamentCount < maxTournaments))
+        !subscriptionEnabled ||
+        !requiresTournamentPlan)
     ),
     allowedTournamentFormats: resolveUserTournamentFormats(req.user, features).allowed,
   });
@@ -301,11 +300,6 @@ router.post('/', requireAuth, wrap(async (req, res) => {
         );
       }
       shouldConsumeTournamentCredit = quota.consumesCredit;
-    } else {
-      const existingCount = await Tournament.countDocuments({ organizer: req.user._id });
-      if (existingCount >= 2) {
-        throw new HttpError(403, 'Maximum 2 tournaments allowed per account');
-      }
     }
   }
   const d = parse(createTournamentSchema, req.body);

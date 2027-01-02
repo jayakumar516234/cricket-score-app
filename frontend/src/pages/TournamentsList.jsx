@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
 import { Medal, Plus, Search, Trophy, KeyRound, MapPin, Check, Copy, ChevronRight, X, Loader2 } from 'lucide-react';
 import { useFetch } from '../useFetch.js';
 import { useAuth } from '../context/AuthContext.jsx';
@@ -13,6 +14,7 @@ import { formatTournamentLabel } from '../utils/tournamentRounds.js';
 
 export default function TournamentsList() {
   const nav = useNavigate();
+  const { t } = useTranslation();
   const { user, isSuper, isAdmin } = useAuth();
   const { features } = useMenuConfig() ?? {};
   const [search, setSearch] = useState('');
@@ -31,12 +33,13 @@ export default function TournamentsList() {
 
   const tournaments = data?.tournaments || [];
   const myInvitations = data?.myInvitations || [];
-  const maxTournaments = data?.maxTournaments ?? 2;
+  const subscriptionActive = Boolean(features?.subscriptionEnabled && data?.subscriptionEnabled);
+  const maxTournaments = data?.maxTournaments ?? null;
   const myTournamentCount = data?.myTournamentCount ?? tournaments.filter((t) => t.isOrganizer).length;
   const tournamentCredits = Number(data?.tournamentCredits ?? 0);
-  const requiresTournamentPlan = Boolean(data?.requiresTournamentPlan && features?.subscriptionEnabled);
+  const requiresTournamentPlan = Boolean(subscriptionActive && data?.requiresTournamentPlan);
   const hasReachedLimit = Boolean(
-    !data?.subscriptionEnabled &&
+    subscriptionActive &&
     user &&
     user.role !== 'viewer' &&
     !isSuper &&
@@ -114,10 +117,10 @@ export default function TournamentsList() {
               <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-gradient-to-br from-amber-400 to-orange-500 text-slate-950 shadow-sm shrink-0">
                 <Trophy className="h-4.5 w-4.5" />
               </div>
-              <h1 className="text-lg sm:text-xl font-black tracking-tight text-white">Cricket Tournaments</h1>
+              <h1 className="text-lg sm:text-xl font-black tracking-tight text-white">{t('tournaments.title')}</h1>
             </div>
             <p className="text-[11px] sm:text-xs text-slate-300">
-              Knockout cups · IPL-style Points Table · Multi-ground live scoring
+              {t('tournaments.subtitle')}
             </p>
             <div className="mt-2 flex flex-wrap items-center gap-1.5">
               {statusCounts.live > 0 && (
@@ -126,7 +129,7 @@ export default function TournamentsList() {
                   {statusCounts.live} LIVE NOW
                 </div>
               )}
-              {data?.subscriptionEnabled && user && user.role !== 'viewer' && !isSuper && !isAdmin && (
+              {subscriptionActive && user && user.role !== 'viewer' && !isSuper && !isAdmin && (
                 <div className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-2.5 py-0.5 text-[10px] font-bold text-amber-200 border border-white/15">
                   {data?.unlimitedTournaments
                     ? 'Tournaments: Unlimited (Monthly Plan)'
@@ -149,10 +152,10 @@ export default function TournamentsList() {
               title="Log in to score a match"
             >
               <KeyRound className="h-4 w-4 text-amber-300" />
-              <span>Scorer PIN</span>
+              <span>{t('tournaments.scorerPin')}</span>
             </button>
 
-            {data?.subscriptionEnabled && user && user.role !== 'viewer' && !isSuper && !isAdmin && (
+            {subscriptionActive && user && user.role !== 'viewer' && !isSuper && !isAdmin && (
               <button
                 type="button"
                 onClick={() => setUpgradeOpen(true)}
@@ -160,7 +163,7 @@ export default function TournamentsList() {
                 title="View Tournament Passes & Unlimited Plans"
               >
                 <Trophy className="h-3.5 w-3.5 text-amber-300" />
-                <span>Tournament Packs</span>
+                <span>{t('tournaments.tournamentPacks')}</span>
               </button>
             )}
 
@@ -354,7 +357,7 @@ export default function TournamentsList() {
                   ? `No tournaments match "${search}". Try another keyword.`
                   : 'Get started by creating your first tournament.'}
               </p>
-              {data?.subscriptionEnabled && user && user.role !== 'viewer' && !isSuper && !isAdmin && (
+              {subscriptionActive && user && user.role !== 'viewer' && !isSuper && !isAdmin && (
               <button
                 type="button"
                 onClick={() => setUpgradeOpen(true)}
@@ -526,17 +529,19 @@ export default function TournamentsList() {
         open={scorerOpen}
         onClose={() => setScorerOpen(false)}
       />
-      <SubscriptionPlanCard
-        features={features}
-        user={user}
-        defaultTab="tournaments"
-        externalOpen={upgradeOpen}
-        onExternalClose={() => setUpgradeOpen(false)}
-        onSubscribed={() => {
-          reload();
-          setUpgradeOpen(false);
-        }}
-      />
+      {subscriptionActive && (
+        <SubscriptionPlanCard
+          features={features}
+          user={user}
+          defaultTab="tournaments"
+          externalOpen={upgradeOpen}
+          onExternalClose={() => setUpgradeOpen(false)}
+          onSubscribed={() => {
+            reload();
+            setUpgradeOpen(false);
+          }}
+        />
+      )}
     </div>
   );
 }

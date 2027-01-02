@@ -443,7 +443,7 @@ export default function Settings() {
                 <Zap className={`h-4 w-4 ${liveUpdatesEnabled ? 'text-emerald-600' : 'text-slate-400'}`} />
                 <div>
                   <span className="text-xs sm:text-sm font-bold text-slate-800 block leading-tight">
-                    Live Match Score Updates
+                    {t('settings.liveMatchUpdates')}
                   </span>
                   <span className="text-[10px] text-slate-400">
                     {liveUpdatesEnabled
@@ -478,9 +478,9 @@ export default function Settings() {
               <MessageSquare className={`h-4 w-4 ${liveChatEnabled ? 'text-pitch-600' : 'text-slate-400'}`} />
               <div>
                 <span className="text-xs sm:text-sm font-bold text-slate-800 block leading-tight">
-                  Live Fan Chat & Cheers
+                  {t('settings.liveFanChat')}
                 </span>
-                <span className="text-[10px] text-slate-400">Show fan chat and quick cheers on match pages</span>
+                <span className="text-[10px] text-slate-400">{t('settings.liveFanChatDesc')}</span>
               </div>
             </div>
             <button
@@ -506,9 +506,9 @@ export default function Settings() {
               <Coins className={`h-4 w-4 ${coinFlipEnabled ? 'text-amber-500' : 'text-slate-400'}`} />
               <div>
                 <span className="text-xs sm:text-sm font-bold text-slate-800 block leading-tight">
-                  Virtual Coin Toss (Flip Coin)
+                  {t('settings.virtualCoinToss')}
                 </span>
-                <span className="text-[10px] text-slate-400">3D coin toss in match creation · Default: Off</span>
+                <span className="text-[10px] text-slate-400">{t('settings.virtualCoinTossDesc')}</span>
               </div>
             </div>
             <button
@@ -536,12 +536,12 @@ export default function Settings() {
                   <Users className={`h-4 w-4 shrink-0 ${fixedXI ? 'text-emerald-600' : 'text-slate-400'}`} />
                   <div>
                     <span className="text-xs sm:text-sm font-bold text-slate-800 block leading-tight">
-                      Choose Playing 11 Before Match
+                      {t('settings.playingXiMode')}
                     </span>
                     <span className="text-[10px] text-slate-400 block">
                       {fixedXI
-                        ? 'ON: Pick 11 players before match · Only selected 11 count in stats'
-                        : 'OFF: Any squad player can play · All squad players count in stats'}
+                        ? t('settings.playingXiOnDesc')
+                        : t('settings.playingXiOffDesc')}
                     </span>
                   </div>
                 </div>
@@ -574,16 +574,16 @@ export default function Settings() {
                 <HelpCircle className={`h-4 w-4 shrink-0 ${helpGuideOn ? 'text-sky-600' : 'text-slate-400'}`} />
                 <div className="min-w-0">
                   <span className="text-xs sm:text-sm font-bold text-slate-800 block leading-tight">
-                    App Help Guide (Home Highlights)
+                    {t('settings.helpGuide')}
                   </span>
                   <span className="text-[10px] text-slate-400 block">
                     {helpGuideOn
-                      ? 'ON: Open Home to view highlighted walkthrough (auto-turns OFF after).'
-                      : 'OFF: Turn ON to see a 1-time highlight tour of Start Match, Team, Matches & more.'}
+                      ? t('settings.helpGuideOnDesc')
+                      : t('settings.helpGuideOffDesc')}
                   </span>
                   {helpGuideOn && (
                     <Link to="/" className="inline-block mt-0.5 text-[10.5px] font-bold text-sky-600 hover:underline">
-                      Open Home to view guide →
+                      {t('settings.openHomeGuide')}
                     </Link>
                   )}
                 </div>
@@ -613,7 +613,7 @@ export default function Settings() {
             <div className="pt-2.5 flex items-center justify-between gap-3">
               <div>
                 <span className="text-xs sm:text-sm font-bold text-slate-800 block leading-tight">
-                  Offline Mode
+                  {t('settings.offlineMode')}
                 </span>
                 <span className="text-[10px] text-slate-400">
                   {offlineScoringMode ? 'Offline' : 'Live'}

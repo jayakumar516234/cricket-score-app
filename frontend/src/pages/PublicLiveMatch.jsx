@@ -206,29 +206,41 @@ export default function PublicLiveMatch() {
           </section>
         )}
 
-        {/* If match is completed or abandoned, show Result Banner */}
+        {/* If match is completed or abandoned, show Responsive Result Banner */}
         {isFinished && (
-          <section className="card p-5 text-center bg-gradient-to-b from-navy-950 to-navy-900 text-white rounded-2xl shadow-md border border-navy-700">
-            <Trophy className="mx-auto h-12 w-12 text-amber-400" />
-            <h2 className="text-xl sm:text-2xl font-black mt-2 text-white">
+          <section className="card p-4 sm:p-5 text-center bg-gradient-to-br from-navy-950 via-slate-900 to-emerald-950 text-white rounded-2xl shadow-md border border-amber-400/25">
+            <Trophy className="mx-auto h-10 w-10 sm:h-12 sm:w-12 text-amber-400" />
+            <h2 className="text-lg sm:text-2xl font-black mt-2 text-white leading-tight break-words">
               {match.result?.summary || (match.status === 'abandoned' ? 'Match Abandoned' : 'Match Completed')}
             </h2>
             {match.playerOfMatch && (
-              <p className="mt-2 text-sm text-amber-300 font-bold flex items-center justify-center gap-1.5">
-                <Crown className="h-4 w-4" /> Player of the Match: {match.playerOfMatch.name}
-                {match.playerOfMatch.summary ? ` (${match.playerOfMatch.summary})` : ''}
+              <p className="mt-2 text-xs sm:text-sm text-amber-300 font-bold flex flex-wrap items-center justify-center gap-1.5">
+                <Crown className="h-4 w-4 shrink-0" />
+                <span>Player of the Match: {match.playerOfMatch.name}</span>
+                {match.playerOfMatch.summary ? <span className="text-slate-300 font-medium">({match.playerOfMatch.summary})</span> : null}
               </p>
             )}
-            <div className="grid grid-cols-2 gap-3 mt-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:gap-3 mt-4 text-left">
               {[match.homeTeam, match.awayTeam].map((t) => {
                 const teamInn = view.innings.find((i) => i.battingTeam === t.id);
+                const isWin = match.status !== 'abandoned' && match.result?.winner === t.id;
                 return (
-                  <div key={t.id} className="rounded-xl border border-white/10 bg-white/5 p-3">
-                    <p className="text-xs text-slate-300 font-semibold">{t.name}</p>
-                    <p className="text-xl font-bold mt-0.5">
-                      {teamInn ? `${teamInn.state.runs}/${teamInn.state.wickets}` : '-'}
-                    </p>
-                    <p className="text-xs text-slate-400">{teamInn ? `(${teamInn.state.overs} ov)` : ''}</p>
+                  <div
+                    key={t.id}
+                    className={`rounded-xl border p-3 flex items-center justify-between gap-2.5 sm:flex-col sm:items-stretch sm:text-center ${
+                      isWin ? 'border-emerald-400/80 bg-emerald-950/40' : 'border-white/10 bg-white/5'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2 sm:justify-center min-w-0">
+                      <TeamLogo team={t} size={30} className="rounded-lg shrink-0" />
+                      <p className="text-xs sm:text-sm text-slate-100 font-bold truncate">{t.name}</p>
+                    </div>
+                    <div className="shrink-0 text-right sm:text-center">
+                      <p className="text-lg sm:text-xl font-black tabular-nums">
+                        {teamInn ? `${teamInn.state.runs}/${teamInn.state.wickets}` : '-'}
+                      </p>
+                      <p className="text-[11px] text-slate-300">{teamInn ? `(${teamInn.state.overs} ov)` : 'Yet to bat'}</p>
+                    </div>
                   </div>
                 );
               })}

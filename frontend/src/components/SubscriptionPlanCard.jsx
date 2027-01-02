@@ -93,6 +93,13 @@ export function SubscriptionPlanCard({
   };
 
   useEffect(() => {
+    if (!enabled) {
+      setInternalOpen(false);
+      setConfirmCancelOpen(false);
+      setUseCoinsOnPay(false);
+      setShowHistoryView(false);
+      return;
+    }
     if (open && enabled && user) {
       setShowHistoryView(defaultTab === 'history');
       setActiveTab(resolveBestDefaultTab(defaultTab));

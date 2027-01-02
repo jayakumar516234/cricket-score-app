@@ -1,5 +1,6 @@
 import { useEffect, useState, useMemo } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
 import {
   Plus,
   Search,
@@ -41,6 +42,7 @@ export { MatchScoreLine };
 export default function Matches() {
   const nav = useNavigate();
   const { user, isSuper } = useAuth();
+  const { t } = useTranslation();
   const { features } = useMenuConfig() || {};
   const showOfflineFeature = Boolean(features?.offlineModeEnabled);
   const [search, setSearch] = useState('');
@@ -232,17 +234,18 @@ export default function Matches() {
   if (loading && !data) return <SkeletonMatchesPage />;
 
   const statusChips = [
-    { value: '', label: 'All' },
-    { value: 'live', label: 'Live', isLive: true },
-    ...(showOfflineMatchesList ? [{ value: 'offline', label: `Offline (${offlineMatches.length})` }] : []),
-    { value: 'tournament', label: 'Tournament', isTournament: true },
-    { value: 'scheduled', label: 'Scheduled' },
-    { value: 'completed', label: 'Completed' },
+    { value: '', label: t('matches.all') },
+    { value: 'live', label: t('matches.live'), isLive: true },
+    ...(showOfflineMatchesList ? [{ value: 'offline', label: `${t('matches.offline')} (${offlineMatches.length})` }] : []),
+    { value: 'tournament', label: t('matches.tournament'), isTournament: true },
+    { value: 'scheduled', label: t('matches.scheduled') },
+    { value: 'completed', label: t('matches.completed') },
   ];
 
   const currentLiveMatch = data?.activeLiveMatch || (data?.items || []).find((m) => m.status === 'live');
-  const matchLimitInfo = data?.matchLimitInfo;
-  const matchLimitReached = Boolean(matchLimitInfo?.enabled && matchLimitInfo?.reached);
+  const subscriptionActive = Boolean(features?.subscriptionEnabled);
+  const matchLimitInfo = subscriptionActive ? data?.matchLimitInfo : null;
+  const matchLimitReached = Boolean(subscriptionActive && matchLimitInfo?.enabled && matchLimitInfo?.reached);
 
   return (
     <div className="space-y-2.5 sm:space-y-3">
@@ -251,9 +254,9 @@ export default function Matches() {
         <div className="flex items-center gap-2 flex-wrap">
           <h1 className="text-base sm:text-lg font-black text-slate-900 leading-tight tracking-tight flex items-center gap-1.5">
             <Trophy className="h-4.5 w-4.5 text-emerald-600" />
-            <span>Matches</span>
+            <span>{t('matches.title')}</span>
           </h1>
-          {matchLimitInfo?.enabled && (
+          {subscriptionActive && matchLimitInfo?.enabled && (
             <button
               type="button"
               onClick={() => setUpgradeOpen(true)}
@@ -283,7 +286,7 @@ export default function Matches() {
               className="btn bg-gradient-to-r from-amber-500 via-orange-500 to-amber-600 hover:from-amber-600 hover:to-orange-600 text-white font-black shadow-xs text-xs !py-1.5 !px-3 inline-flex items-center gap-1 rounded-xl"
             >
               <Radio className="h-3.5 w-3.5 animate-pulse text-amber-100" />
-              <span>Update Match</span>
+              <span>{t('matches.updateMatch')}</span>
             </Link>
           )}
           {data?.canCreate && (!currentLiveMatch || isSuper) && (
@@ -302,7 +305,7 @@ export default function Matches() {
                 className="btn btn-green bg-emerald-600 hover:bg-emerald-700 text-white font-bold shadow-xs text-xs !py-1.5 !px-3 inline-flex items-center gap-1 rounded-xl"
               >
                 <Plus className="h-3.5 w-3.5" />
-                <span>{currentLiveMatch ? 'New Match' : 'Start Match'}</span>
+                <span>{currentLiveMatch ? t('matches.newMatch') : t('matches.startMatch')}</span>
               </Link>
             )
           )}
@@ -621,17 +624,19 @@ export default function Matches() {
         message={`This permanently deletes "${del?.name}" including every ball scored.`}
       />
 
-      <SubscriptionPlanCard
-        features={features}
-        user={user}
-        defaultTab="matches"
-        externalOpen={upgradeOpen}
-        onExternalClose={() => setUpgradeOpen(false)}
-        onSubscribed={() => {
-          reload();
-          setUpgradeOpen(false);
-        }}
-      />
+      {subscriptionActive && (
+        <SubscriptionPlanCard
+          features={features}
+          user={user}
+          defaultTab="matches"
+          externalOpen={upgradeOpen}
+          onExternalClose={() => setUpgradeOpen(false)}
+          onSubscribed={() => {
+            reload();
+            setUpgradeOpen(false);
+          }}
+        />
+      )}
 
       <AcceptMatchXiModal
         open={Boolean(acceptMatchModal)}

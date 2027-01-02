@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { api, getToken, setToken, setUnauthorizedHandler } from '../api.js';
 import { clearMemoryCache } from '../useFetch.js';
+import i18n from '../i18n/i18n.js';
 
 const AuthContext = createContext(null);
 export const useAuth = () => useContext(AuthContext);
@@ -39,6 +40,7 @@ export function AuthProvider({ children }) {
       }
     } catch {}
     clearMemoryCache();
+    i18n.changeLanguage('en');
   }, []);
 
   useEffect(() => {
@@ -127,6 +129,7 @@ export function AuthProvider({ children }) {
     const d = await api('/auth/login', { method: 'POST', body: { identifier, password } });
     setToken(d.token);
     setUser(d.user);
+    i18n.changeLanguage('en');
     try {
       localStorage.setItem('cricket_user', JSON.stringify(d.user));
       sessionStorage.removeItem('auth_notice');
@@ -144,6 +147,7 @@ export function AuthProvider({ children }) {
     const d = await api('/auth/register', { method: 'POST', body });
     setToken(d.token);
     setUser(d.user);
+    i18n.changeLanguage('en');
     try {
       localStorage.setItem('cricket_user', JSON.stringify(d.user));
       sessionStorage.removeItem('auth_notice');
@@ -155,6 +159,7 @@ export function AuthProvider({ children }) {
     clearMemoryCache();
     setToken(newToken);
     setUser(newUser);
+    i18n.changeLanguage('en');
     try {
       localStorage.setItem('cricket_user', JSON.stringify(newUser));
       sessionStorage.removeItem('auth_notice');
@@ -173,6 +178,7 @@ export function AuthProvider({ children }) {
     };
     setToken('offline_token');
     setUser(offlineUser);
+    i18n.changeLanguage('en');
     try {
       localStorage.setItem('cricket_user', JSON.stringify(offlineUser));
       localStorage.setItem('cricket_scoring_mode', 'offline');

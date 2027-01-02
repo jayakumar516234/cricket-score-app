@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { requireAuth, requireRole } from '../middleware/auth.js';
 import { wrap } from '../utils/http.js';
-import { AppConfig, DEFAULT_MENU_VISIBILITY, ALL_MENU_KEYS, getFeatureFlags, normalizeSubscriptionPlans, normalizeMatchCreditPacks, normalizeTournamentCreditPacks, normalizeBallSyncInterval, normalizeTournamentFormatsConfig } from '../models/AppConfig.js';
+import { AppConfig, DEFAULT_MENU_VISIBILITY, ALL_MENU_KEYS, getFeatureFlags, normalizeSubscriptionPlans, normalizeMatchCreditPacks, normalizeTournamentCreditPacks, normalizeBallSyncInterval, normalizeTournamentFormatsConfig, normalizeHomePageTemplate } from '../models/AppConfig.js';
 import { audit } from '../utils/audit.js';
 import { buildDatabaseSnapshot } from '../utils/backup.js';
 import { isRazorpayReady, getRazorpayKeyMode, resolveSubscriptionMode } from '../utils/razorpay.js';
@@ -105,6 +105,7 @@ router.put('/features', requireAuth, requireRole('superadmin'), wrap(async (req,
     openSquadEnabled,
     allowUserPlayingXiSetting,
     helpGuideEnabled,
+    homePageTemplate,
     defaultPlayingXiMode,
     subscriptionEnabled,
     subscriptionFreeTournamentLimit,
@@ -230,6 +231,9 @@ router.put('/features', requireAuth, requireRole('superadmin'), wrap(async (req,
     openSquadEnabled: typeof openSquadEnabled === 'boolean' ? openSquadEnabled : (current.openSquadEnabled ?? true),
     allowUserPlayingXiSetting: typeof allowUserPlayingXiSetting === 'boolean' ? allowUserPlayingXiSetting : (current.allowUserPlayingXiSetting ?? true),
     helpGuideEnabled: typeof helpGuideEnabled === 'boolean' ? helpGuideEnabled : (current.helpGuideEnabled ?? true),
+    homePageTemplate: homePageTemplate !== undefined
+      ? normalizeHomePageTemplate(homePageTemplate)
+      : normalizeHomePageTemplate(current.homePageTemplate),
     defaultPlayingXiMode: nextDefaultMode,
     subscriptionEnabled: typeof subscriptionEnabled === 'boolean' ? subscriptionEnabled : (current.subscriptionEnabled ?? false),
     subscriptionFreeTournamentLimit: nextFreeLimit,

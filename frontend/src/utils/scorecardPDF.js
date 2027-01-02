@@ -35,8 +35,11 @@ const C = {
   greenBg:     '#dcfce7',
 };
 
-export async function downloadScorecardPDF(view) {
-  if (!view || !view.match) return;
+/**
+ * Generates the official A4 scorecard PDF Blob + per-page JPEG Data URLs for inline preview.
+ */
+export async function generateScorecardPDFData(view) {
+  if (!view || !view.match) return null;
   const { match, innings = [] } = view;
   const homeName = match.homeTeam?.name || 'Team 1';
   const awayName = match.awayTeam?.name || 'Team 2';
@@ -459,6 +462,7 @@ export async function downloadScorecardPDF(view) {
   const pageHeightOnCanvas = Math.round(canvas.width * a4Ratio);
   const numPages = Math.max(1, Math.ceil(canvas.height / pageHeightOnCanvas));
   const pageImages = [];
+  const pageDataUrls = [];
 
   for (let pageIdx = 0; pageIdx < numPages; pageIdx++) {
     const pageCanvas = document.createElement('canvas');
@@ -480,23 +484,40 @@ export async function downloadScorecardPDF(view) {
     const pageStrW = pageCtx.measureText(pageStr).width;
     pageCtx.fillText(pageStr, pageCanvas.width - 60 - pageStrW, pageCanvas.height - 30);
 
+    const dataUrl     = pageCanvas.toDataURL('image/jpeg', 0.92);
     const jpegBlob    = await new Promise((resolve) => pageCanvas.toBlob(resolve, 'image/jpeg', 0.95));
     const arrayBuffer = await jpegBlob.arrayBuffer();
+    pageDataUrls.push(dataUrl);
     pageImages.push({ width: pageCanvas.width, height: pageCanvas.height, bytes: new Uint8Array(arrayBuffer) });
   }
 
   // Build PDF
   const pdfBytes = buildPDFDocument(pageImages);
   const blob = new Blob([pdfBytes], { type: 'application/pdf' });
-  const url  = URL.createObjectURL(blob);
-  const a    = document.createElement('a');
-  a.href = url;
   const safeName = `${homeName}_vs_${awayName}`.replace(/[^a-zA-Z0-9_-]/g, '_');
-  a.download = `${safeName}_Official_Scorecard.pdf`;
+  const filename = `${safeName}_Official_Scorecard.pdf`;
+  return { blob, filename, pageDataUrls };
+}
+
+/** Triggers a browser file download for a generated PDF Blob. */
+export function triggerPDFBlobDownload(blob, filename = 'Official_Scorecard.pdf') {
+  if (!blob) return;
+  const url = URL.createObjectURL(blob);
+  const a   = document.createElement('a');
+  a.href = url;
+  a.download = filename;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
   setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+
+/** Generates and immediately downloads the official A4 scorecard PDF. */
+export async function downloadScorecardPDF(view) {
+  const data = await generateScorecardPDFData(view);
+  if (!data) return null;
+  triggerPDFBlobDownload(data.blob, data.filename);
+  return data;
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────

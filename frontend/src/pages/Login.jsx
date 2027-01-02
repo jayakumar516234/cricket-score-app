@@ -155,7 +155,7 @@ export default function Login({ defaultSignUpOpen = false }) {
               onClick={openForgotModal}
               className="text-xs font-bold text-pitch-700 hover:text-pitch-800 hover:underline"
             >
-              Forgot password?
+              {t('login.forgotPassword')}
             </button>
           </div>
           <div className="relative">
@@ -190,7 +190,7 @@ export default function Login({ defaultSignUpOpen = false }) {
           {busy ? (
             <>
               <Loader2 className="h-4 w-4 animate-spin" />
-              <span>Logging in...</span>
+              <span>{t('login.loggingIn')}</span>
             </>
           ) : (
             <>
@@ -203,13 +203,13 @@ export default function Login({ defaultSignUpOpen = false }) {
         {/* Sign Up Link */}
         <div className="pt-2 text-center border-t border-slate-100">
           <p className="text-xs sm:text-sm text-slate-600">
-            Don't have an account?{' '}
+            {t('login.noAccount')}{' '}
             <button
               type="button"
               onClick={() => setSignUpOpen(true)}
               className="font-extrabold text-pitch-700 hover:text-pitch-800 hover:underline"
             >
-              Create Account (Sign Up)
+              {t('login.createAccount')}
             </button>
           </p>
         </div>
@@ -220,7 +220,7 @@ export default function Login({ defaultSignUpOpen = false }) {
 
       <SignUpModal open={signUpOpen} onClose={closeSignUp} onSwitchToLogin={closeSignUp} />
 
-      <Modal open={forgotOpen} onClose={() => setForgotOpen(false)} title="Forgot Password (WhatsApp)">
+      <Modal open={forgotOpen} onClose={() => setForgotOpen(false)} title={t('login.forgotTitle')}>
         {forgotRes ? (
           <div className="space-y-4 text-xs sm:text-sm">
             <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3.5 text-emerald-900 space-y-1">
@@ -241,7 +241,7 @@ export default function Login({ defaultSignUpOpen = false }) {
                 className="btn btn-green w-full justify-center py-2.5 text-sm font-black shadow-md"
               >
                 <MessageCircle className="h-4 w-4" />
-                <span>Get Reset Link on WhatsApp</span>
+                <span>{t('login.getResetWhatsapp')}</span>
               </a>
             )}
 
@@ -250,13 +250,13 @@ export default function Login({ defaultSignUpOpen = false }) {
               onClick={() => setForgotOpen(false)}
               className="btn btn-outline w-full justify-center text-xs font-bold"
             >
-              Back to Login
+              {t('login.backToLogin')}
             </button>
           </div>
         ) : (
           <form onSubmit={submitForgot} className="space-y-3.5 text-xs sm:text-sm">
             <p className="text-xs text-slate-600">
-              Enter your team username or mobile number. We&apos;ll open WhatsApp so you can receive a password reset link.
+              {t('login.forgotPrompt')}
             </p>
             <ErrorBox message={forgotErr} />
             <div>

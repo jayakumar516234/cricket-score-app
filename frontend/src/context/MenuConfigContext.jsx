@@ -1,5 +1,6 @@
-import { createContext, useContext, useEffect, useState, useCallback } from 'react';
+import { createContext, useContext, useEffect, useState, useCallback, useRef } from 'react';
 import { api } from '../api.js';
+import { invalidateCache, seedCache } from '../useFetch.js';
 import { useAuth } from './AuthContext.jsx';
 import i18n from '../i18n/i18n.js';
 
@@ -19,6 +20,7 @@ export function MenuConfigProvider({ children }) {
   const userKey = userId ? `${userId}:${userRole}` : null;
 
   const [visibleKeys, setVisibleKeys] = useState(null); // null = not yet loaded
+  const prevSubEnabledRef = useRef(null);
   const [features, setFeatures] = useState(() => {
     const defaults = {
       offlineModeEnabled: false,
@@ -30,7 +32,10 @@ export function MenuConfigProvider({ children }) {
       allowUserDeleteMatches: false,
       allowUserDeleteTournaments: false,
       allowUserPlayingXiSetting: true,
+      languageSelectionEnabled: true,
+      homePageTemplate: 'template2',
       defaultPlayingXiMode: 'fixed',
+      subscriptionEnabled: false,
     };
     try {
       const raw = localStorage.getItem('cricket_c_/config/features/public');
@@ -42,6 +47,17 @@ export function MenuConfigProvider({ children }) {
     return defaults;
   });
 
+  const applyFeatures = useCallback((featRes) => {
+    if (!featRes?.features) return;
+    seedCache('/config/features/public', featRes);
+    const nextSub = Boolean(featRes.features.subscriptionEnabled);
+    if (prevSubEnabledRef.current !== null && prevSubEnabledRef.current !== nextSub) {
+      invalidateCache(['/subscriptions/me', '/matches', '/tournaments', '/stats']);
+    }
+    prevSubEnabledRef.current = nextSub;
+    setFeatures(featRes.features);
+  }, []);
+
   const loadConfig = useCallback(async () => {
     const seq = ++latestConfigSeq;
 
@@ -51,7 +67,7 @@ export function MenuConfigProvider({ children }) {
       try {
         const featRes = await api('/config/features/public').catch(() => null);
         if (seq === latestConfigSeq && featRes?.features) {
-          setFeatures(featRes.features);
+          applyFeatures(featRes);
         }
       } catch {}
       return;
@@ -72,7 +88,7 @@ export function MenuConfigProvider({ children }) {
       if (seq !== latestConfigSeq) return;
 
       if (featRes?.features) {
-        setFeatures(featRes.features);
+        applyFeatures(featRes);
       }
 
       if (userRole === 'superadmin') {
@@ -100,7 +116,7 @@ export function MenuConfigProvider({ children }) {
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       api('/config/features/public')
         .then((featRes) => {
-          if (featRes?.features) setFeatures(featRes.features);
+          if (featRes?.features) applyFeatures(featRes);
         })
         .catch(() => {});
     };
