@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, Crosshair, Loader2, Play, Trophy, Undo2, Crown, UserPlus, X, Volume2, VolumeX, Download, Image as ImageIcon, QrCode, FileText, Check, Clock, ChevronDown, ChevronUp } from 'lucide-react';
+import { ArrowLeft, Crosshair, Loader2, Play, Trophy, Undo2, Crown, UserPlus, X, Volume2, VolumeX, Download, Image as ImageIcon, QrCode, FileText, Check, Clock, ChevronDown, ChevronUp, Users } from 'lucide-react';
 import { api } from '../api.js';
 import { useFetch, invalidateCache, seedCache } from '../useFetch.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useMenuConfig } from '../context/MenuConfigContext.jsx';
 import { ConfirmDialog, ErrorBox, Modal, SkeletonScorecard, SkeletonList, StatusBadge, TeamLogo, DropdownSelect, fmtDate } from '../components/ui.jsx';
-import { BatTable, BowlTable, ExtrasLine, CurrentOverStrip, PreviousOversList, ScorecardTabs, teamOf } from '../components/ScoreParts.jsx';
+import { BatTable, BowlTable, ExtrasLine, CurrentOverStrip, LastTenBallsStrip, PreviousOversList, ScorecardTabs, teamOf } from '../components/ScoreParts.jsx';
 import { isWithinLiveMatchDeleteWindow } from '../engine/scoring.js';
 import { useBallQueue } from '../useBallQueue.js';
 import { playBallSound, playUndoSound, isSoundEnabled, setSoundEnabled } from '../utils/audio.js';
@@ -854,6 +854,8 @@ function LiveView({ view, act, busy, id, queueProps }) {
   const [nonStrikerOverride, setNonStrikerOverride] = useState('');
   const [scoreboardExpanded, setScoreboardExpanded] = useState(true);
   const [oversExpanded, setOversExpanded] = useState(false);
+  const [dismissedPromptKey, setDismissedPromptKey] = useState('');
+  const [manualPickerOpen, setManualPickerOpen] = useState(false);
   const canAddSquadPlayer = Boolean(manage && !st.completed);
   const battingSide = inn.battingTeam === match.homeTeam.id ? 'home' : 'away';
   const bowlingSide = battingSide === 'home' ? 'away' : 'home';
@@ -865,6 +867,7 @@ function LiveView({ view, act, busy, id, queueProps }) {
     setChangingBatter(null);
     setStrikerOverride('');
     setNonStrikerOverride('');
+    setManualPickerOpen(false);
   }, [match.currentInnings, st.balls.length, st.striker, st.nonStriker]);
 
   const toggleSound = () => {
@@ -881,6 +884,29 @@ function LiveView({ view, act, busy, id, queueProps }) {
   const nameOf = (list, pid) => (list || []).find((p) => p.id === pid)?.name;
   const ready = !st.completed && striker && nonStriker && bowler && striker !== nonStriker;
   const hasBalls = st.balls.length > 0;
+  const needsSelectionPrompt = Boolean(manage && !st.completed && !ready);
+  const selectionPromptKey = needsSelectionPrompt
+    ? `${inn.number}:${st.balls.length}:${st.striker || '_'}:${st.nonStriker || '_'}:${st.bowler || '_'}`
+    : '';
+  const anotherModalBlocking = Boolean(
+    wicketOpen || undoOpen || endOpen || editingPlayer || addPlayerSide || qrOpen
+  );
+  const playerModalOpen =
+    Boolean(manage && !st.completed && !anotherModalBlocking) &&
+    (Boolean(changingBowler || changingBatter) ||
+      (needsSelectionPrompt && (manualPickerOpen || dismissedPromptKey !== selectionPromptKey)));
+
+  const promptTitle = changingBatter
+    ? 'Change Batter (Injury / Replace)'
+    : changingBowler
+    ? 'Change Bowler'
+    : !hasBalls
+    ? 'Select Opening Players'
+    : !st.bowler && (!st.striker || !st.nonStriker)
+    ? `Select Next Batter & Bowler (Over ${st.currentOver + 1})`
+    : !st.bowler
+    ? `Select Next Bowler (Over ${st.currentOver + 1})`
+    : 'Select Next Batter';
 
   // Fixed-height Batters at crease: keep "-" placeholder rows before selection so scoreboard never jumps
   const displayBatters = useMemo(() => {
@@ -1141,160 +1167,50 @@ function LiveView({ view, act, busy, id, queueProps }) {
       {manage && !st.completed && (
         <>
           {(!ready || changingBowler || changingBatter) && (
-            <section className="card space-y-2 p-2.5 sm:p-3 border-2 border-amber-300 bg-amber-50/60 shadow-xs" aria-label="Choose players">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5">
-                  <Crosshair className="h-4 w-4 text-amber-600 shrink-0" />
-                  <h3 className="font-bold text-amber-950 text-xs sm:text-sm">
-                    {changingBatter
-                      ? 'Change Batter (Injury / Replace)'
-                      : changingBowler
-                      ? 'Change Bowler'
-                      : !hasBalls
-                      ? 'Select Bowler & Openers'
-                      : !st.bowler
-                      ? 'Select Next Bowler'
-                      : 'Select Next Batter'}
-                  </h3>
+            <section className="card p-3 border-2 border-amber-400 bg-gradient-to-r from-amber-50 via-white to-amber-50/70 shadow-xs space-y-2" aria-label="Choose players">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0 flex-1">
+                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-400 text-slate-950">
+                    <Crosshair className="h-4 w-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <h3 className="font-black text-slate-900 text-xs sm:text-sm truncate">
+                      {promptTitle}
+                    </h3>
+                    <p className="text-[11px] text-slate-600 truncate">
+                      {!hasBalls
+                        ? 'Choose Striker, Non-Striker & Opening Bowler to begin'
+                        : !st.bowler
+                        ? `Over ${st.currentOver} complete${st.lastOverBowler ? ` · Last: ${nameOf(bowling?.players, st.lastOverBowler) || nameOf(st.bowlingCard, st.lastOverBowler) || 'Bowler'}` : ''}`
+                        : 'Choose incoming batter to resume scoring'}
+                    </p>
+                  </div>
                 </div>
-                <div className="flex items-center gap-1.5">
-                  {(changingBowler || changingBatter) && (
-                    <button
-                      type="button"
-                      onClick={() => { setChangingBowler(false); setChangingBatter(null); }}
-                      className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 px-2 py-1 text-[11px] font-bold text-slate-700 transition"
-                    >
-                      <ArrowLeft className="h-3 w-3" /> Back
-                    </button>
-                  )}
+
+                <div className="flex items-center gap-1.5 shrink-0">
                   {canAddSquadPlayer && (
                     <button
                       type="button"
                       onClick={() => setAddPlayerSide(changingBatter ? battingSide : changingBowler ? bowlingSide : (!st.striker || !st.nonStriker ? battingSide : bowlingSide))}
-                      className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-white hover:bg-amber-100/60 px-2 py-1 text-[11px] font-bold text-amber-900 transition"
+                      className="inline-flex items-center gap-1 rounded-xl border border-amber-300 bg-white hover:bg-amber-100/60 px-2.5 py-2 text-[11px] font-bold text-amber-900 transition cursor-pointer"
                     >
-                      <UserPlus className="h-3 w-3" /> Add Player
+                      <UserPlus className="h-3.5 w-3.5" />
+                      <span>+ Player</span>
                     </button>
                   )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDismissedPromptKey('');
+                      setManualPickerOpen(true);
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-navy-900 hover:bg-navy-800 px-3.5 py-2 text-xs font-black text-white shadow-xs transition cursor-pointer"
+                  >
+                    <Users className="h-3.5 w-3.5 text-amber-300" />
+                    <span>{!st.bowler && hasBalls ? 'Select Bowler' : 'Choose Players'}</span>
+                  </button>
                 </div>
               </div>
-
-              {/* Mid-Innings Replacement Batter (Injury / Sub — Does NOT mark batter Out) */}
-              {changingBatter && (
-                <div className="space-y-2 rounded-xl bg-white p-2.5 border border-amber-200">
-                  <div className="flex items-center gap-1.5">
-                    {[
-                      ['striker', `Striker: ${nameOf(st.battingCard, striker) || nameOf(st.availableBatters, striker) || '-'}`],
-                      ['nonStriker', `Non-Striker: ${nameOf(st.battingCard, nonStriker) || nameOf(st.availableBatters, nonStriker) || '-'}`],
-                    ].map(([endKey, endLabel]) => (
-                      <button
-                        key={endKey}
-                        type="button"
-                        onClick={() => setChangingBatter(endKey)}
-                        className={`flex-1 rounded-lg border px-2 py-1.5 text-[11px] font-bold truncate transition ${
-                          changingBatter === endKey
-                            ? 'bg-amber-100 border-amber-400 text-amber-950'
-                            : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100'
-                        }`}
-                      >
-                        {endLabel}
-                      </button>
-                    ))}
-                  </div>
-                  {(() => {
-                    const replacementList = (st.availableBatters || []).filter(
-                      (p) => p.id !== striker && p.id !== nonStriker
-                    );
-                    return replacementList.length > 0 ? (
-                      <DropdownSelect
-                        id="sel-replace-batter"
-                        value=""
-                        onChange={(v) => {
-                          if (!v) return;
-                          const editingStrikerEnd = changingBatter === 'striker';
-                          const updatesBaseNonStriker = strikeSwapped ? editingStrikerEnd : !editingStrikerEnd;
-                          if (!st.striker && !updatesBaseNonStriker) {
-                            setSel((prev) => ({ ...prev, striker: v }));
-                          } else if (!st.nonStriker && updatesBaseNonStriker) {
-                            setSel((prev) => ({ ...prev, nonStriker: v }));
-                          } else if (updatesBaseNonStriker) {
-                            setNonStrikerOverride(v);
-                          } else {
-                            setStrikerOverride(v);
-                          }
-                          setChangingBatter(null);
-                        }}
-                        options={replacementList.map((p) => ({ value: p.id, label: p.name }))}
-                        placeholder="Select incoming batter"
-                      />
-                    ) : (
-                      <p className="text-[11px] text-amber-800 font-medium">
-                        No unused batters remaining in squad. Tap <strong>+ Add Player</strong> above to add a substitute.
-                      </p>
-                    );
-                  })()}
-                </div>
-              )}
-
-              {/* Bowler Selection */}
-              {(!st.bowler || changingBowler) && (
-                <div>
-                  <label className="label text-[11px] font-bold text-slate-700" htmlFor="sel-bowler">
-                    {changingBowler ? 'Replacement Bowler' : hasBalls ? 'Next Bowler' : 'Opening Bowler'}
-                  </label>
-                  <DropdownSelect
-                    id="sel-bowler"
-                    value={changingBowler ? (bowlerOverride || '') : sel.bowler}
-                    onChange={(v) => {
-                      if (changingBowler) {
-                        setBowlerOverride(v);
-                        setChangingBowler(false);
-                      } else {
-                        setSel({ ...sel, bowler: v });
-                      }
-                    }}
-                    options={(changingBowler
-                      ? (bowling?.players || []).filter((p) => p.id !== (st.bowler || ''))
-                      : (st.eligibleBowlers?.length ? st.eligibleBowlers : (bowling?.players || []))
-                    ).map((p) => ({ value: p.id, label: p.name }))}
-                    placeholder="Select bowler"
-                  />
-                </div>
-              )}
-
-              {/* Batsmen Selection (Striker & Non-Striker) */}
-              {(!st.striker || !st.nonStriker) && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  {!st.striker && (
-                    <div>
-                      <label className="label text-[11px] font-bold text-slate-700" htmlFor="sel-striker">
-                        {hasBalls ? 'New Batter' : 'Striker (Facing ball)'}
-                      </label>
-                      <DropdownSelect
-                        id="sel-striker"
-                        value={sel.striker}
-                        onChange={(v) => setSel({ ...sel, striker: v })}
-                        options={batterOptions(sel.nonStriker).map((p) => ({ value: p.id, label: p.name }))}
-                        placeholder="Select striker"
-                      />
-                    </div>
-                  )}
-                  {!st.nonStriker && (
-                    <div>
-                      <label className="label text-[11px] font-bold text-slate-700" htmlFor="sel-non">
-                        {hasBalls && st.striker ? 'New Batter' : 'Non-Striker'}
-                      </label>
-                      <DropdownSelect
-                        id="sel-non"
-                        value={sel.nonStriker}
-                        onChange={(v) => setSel({ ...sel, nonStriker: v })}
-                        options={batterOptions(sel.striker).map((p) => ({ value: p.id, label: p.name }))}
-                        placeholder="Select non-striker"
-                      />
-                    </div>
-                  )}
-                </div>
-              )}
             </section>
           )}
 
@@ -1335,10 +1251,12 @@ function LiveView({ view, act, busy, id, queueProps }) {
                   type="button"
                   onClick={() => {
                     setChangingBatter(null);
+                    setDismissedPromptKey('');
+                    setManualPickerOpen(true);
                     if (!st.bowler) {
                       setSel((prev) => ({ ...prev, bowler: '' }));
                     } else {
-                      setChangingBowler((v) => !v);
+                      setChangingBowler(true);
                     }
                   }}
                   className={`rounded-lg border py-1 px-1 text-[10.5px] font-bold text-center transition active:scale-95 truncate ${
@@ -1424,6 +1342,9 @@ function LiveView({ view, act, busy, id, queueProps }) {
               </button>
             </div>
           </section>
+
+          {/* ─── Last 10 Balls Strip (Always visible below keypad once balls are bowled) ─── */}
+          {hasBalls && <LastTenBallsStrip state={st} />}
 
           {/* ─── Match History & Previous Overs (Collapsible with side arrow) ─── */}
           <section className="card p-2.5 sm:p-3 space-y-1.5">
@@ -1572,6 +1493,62 @@ function LiveView({ view, act, busy, id, queueProps }) {
       {/* Live Fan Chat & Reactions */}
       <LiveMatchChat matchId={id} isLive={match.status === 'live'} defaultCollapsed={true} />
 
+      <PlayerSelectModal
+        open={playerModalOpen}
+        onClose={() => {
+          setChangingBowler(false);
+          setChangingBatter(null);
+          setManualPickerOpen(false);
+          if (selectionPromptKey) setDismissedPromptKey(selectionPromptKey);
+        }}
+        state={st}
+        inn={inn}
+        batting={batting}
+        bowling={bowling}
+        battingSide={battingSide}
+        bowlingSide={bowlingSide}
+        currentStriker={striker}
+        currentNonStriker={nonStriker}
+        currentBowler={bowler}
+        changingBowler={changingBowler}
+        changingBatter={changingBatter}
+        onChangeBatterEnd={setChangingBatter}
+        canAddSquadPlayer={canAddSquadPlayer}
+        onOpenAddPlayer={(side) => setAddPlayerSide(side)}
+        onConfirmSelection={({ striker: nextS, nonStriker: nextNS, bowler: nextB }) => {
+          setSel((prev) => ({
+            striker: !st.striker ? (nextS || prev.striker) : prev.striker,
+            nonStriker: !st.nonStriker ? (nextNS || prev.nonStriker) : prev.nonStriker,
+            bowler: !st.bowler ? (nextB || prev.bowler) : prev.bowler,
+          }));
+          setManualPickerOpen(false);
+        }}
+        onConfirmReplaceBatter={({ endKey, playerId }) => {
+          const editingStrikerEnd = endKey === 'striker';
+          const updatesBaseNonStriker = strikeSwapped ? editingStrikerEnd : !editingStrikerEnd;
+          if (!st.striker && !updatesBaseNonStriker) {
+            setSel((prev) => ({ ...prev, striker: playerId }));
+          } else if (!st.nonStriker && updatesBaseNonStriker) {
+            setSel((prev) => ({ ...prev, nonStriker: playerId }));
+          } else if (updatesBaseNonStriker) {
+            setNonStrikerOverride(playerId);
+          } else {
+            setStrikerOverride(playerId);
+          }
+          setChangingBatter(null);
+          setManualPickerOpen(false);
+        }}
+        onConfirmChangeBowler={(bowlerId) => {
+          if (!st.bowler) {
+            setSel((prev) => ({ ...prev, bowler: bowlerId }));
+          } else {
+            setBowlerOverride(bowlerId);
+          }
+          setChangingBowler(false);
+          setManualPickerOpen(false);
+        }}
+      />
+
       <WicketModal open={wicketOpen} onClose={() => setWicketOpen(false)} initialExtra={extra} initialRuns={extra ? extraRuns : 0} initialType={wicketType} busy={busy}
         names={{ striker: nameOf(st.battingCard, striker) || nameOf(st.availableBatters, striker), nonStriker: nameOf(st.battingCard, nonStriker) || nameOf(st.availableBatters, nonStriker) }}
         onSubmit={(runs, wicket, ex) => { send(runs, wicket, ex); setWicketOpen(false); }} />
@@ -1648,6 +1625,424 @@ function LiveView({ view, act, busy, id, queueProps }) {
         onConfirm={endMatch}
       />
     </div>
+  );
+}
+
+function PlayerSelectModal({
+  open,
+  onClose,
+  state,
+  inn,
+  batting,
+  bowling,
+  battingSide,
+  bowlingSide,
+  currentStriker,
+  currentNonStriker,
+  currentBowler,
+  changingBowler,
+  changingBatter,
+  onChangeBatterEnd,
+  canAddSquadPlayer,
+  onOpenAddPlayer,
+  onConfirmSelection,
+  onConfirmReplaceBatter,
+  onConfirmChangeBowler,
+}) {
+  const hasBalls = (state.balls || []).length > 0;
+  const needStriker = !changingBatter && !changingBowler && !state.striker;
+  const needNonStriker = !changingBatter && !changingBowler && !state.nonStriker;
+  const needBowler = Boolean(changingBowler || (!changingBatter && !state.bowler));
+  const needAnyBatter = Boolean(changingBatter || needStriker || needNonStriker);
+  const isBowlerOnly = needBowler && !needAnyBatter;
+  const isOpening = !hasBalls && needStriker && needNonStriker && needBowler;
+
+  const [draftStriker, setDraftStriker] = useState('');
+  const [draftNonStriker, setDraftNonStriker] = useState('');
+  const [draftBowler, setDraftBowler] = useState('');
+  const [replaceId, setReplaceId] = useState('');
+
+  useEffect(() => {
+    if (!open) return;
+    setDraftStriker(!state.striker ? (currentStriker || '') : state.striker);
+    setDraftNonStriker(!state.nonStriker ? (currentNonStriker || '') : state.nonStriker);
+    setDraftBowler(changingBowler ? '' : (!state.bowler ? (currentBowler || '') : state.bowler));
+    setReplaceId('');
+  }, [open, state.striker, state.nonStriker, state.bowler, currentStriker, currentNonStriker, currentBowler, changingBowler, changingBatter]);
+
+  const availBatters = state.availableBatters || [];
+  const bowlingStatsById = useMemo(() => {
+    const m = new Map();
+    (state.bowlingCard || []).forEach((b) => m.set(b.id, b));
+    return m;
+  }, [state.bowlingCard]);
+  const bowlingMetaById = useMemo(() => {
+    const m = new Map();
+    (bowling?.players || []).forEach((p) => m.set(p.id, p));
+    return m;
+  }, [bowling?.players]);
+  const battingMetaById = useMemo(() => {
+    const m = new Map();
+    (batting?.players || []).forEach((p) => m.set(p.id, p));
+    return m;
+  }, [batting?.players]);
+
+  const eligibleBowlerList = changingBowler
+    ? (bowling?.players || []).filter((p) => p.id !== (state.bowler || ''))
+    : (state.eligibleBowlers?.length ? state.eligibleBowlers : (bowling?.players || []));
+
+  const lastOverBowlerName =
+    state.lastOverBowler
+      ? (bowlingMetaById.get(state.lastOverBowler)?.name || bowlingStatsById.get(state.lastOverBowler)?.name || '')
+      : '';
+
+  const nameLookup = (pid) =>
+    battingMetaById.get(pid)?.name ||
+    bowlingMetaById.get(pid)?.name ||
+    state.battingCard?.find((b) => b.id === pid)?.name ||
+    availBatters.find((p) => p.id === pid)?.name ||
+    bowlingStatsById.get(pid)?.name ||
+    '';
+
+  const replaceBatterOptions = availBatters.filter(
+    (p) => p.id !== currentStriker && p.id !== currentNonStriker
+  );
+
+  const title = changingBatter
+    ? 'Replace Batter (Injury / Sub)'
+    : changingBowler
+    ? 'Change Bowler'
+    : isOpening
+    ? `Opening Players · Innings ${inn.number}`
+    : isBowlerOnly
+    ? `Select Next Bowler (Over ${state.currentOver + 1})`
+    : needBowler && needAnyBatter
+    ? `Select Batter & Next Bowler`
+    : 'Select Next Batter';
+
+  const subtitle = changingBatter
+    ? 'Choose which batter end to replace without marking them out'
+    : changingBowler
+    ? `Currently bowling: ${nameLookup(state.bowler) || '-'}`
+    : isOpening
+    ? `${batting.name} batting · ${bowling.name} bowling`
+    : isBowlerOnly
+    ? `Over ${state.currentOver} complete${lastOverBowlerName ? ` · Last over: ${lastOverBowlerName}` : ''}`
+    : 'Send incoming batter to the crease to continue';
+
+  const canSubmit = changingBatter
+    ? Boolean(replaceId)
+    : changingBowler
+    ? Boolean(draftBowler)
+    : (!needStriker || Boolean(draftStriker)) &&
+      (!needNonStriker || Boolean(draftNonStriker)) &&
+      (!needBowler || Boolean(draftBowler)) &&
+      (!needStriker || !needNonStriker || draftStriker !== draftNonStriker);
+
+  const handleConfirm = () => {
+    if (!canSubmit) return;
+    if (changingBatter) {
+      onConfirmReplaceBatter({ endKey: changingBatter, playerId: replaceId });
+      return;
+    }
+    if (changingBowler) {
+      onConfirmChangeBowler(draftBowler);
+      return;
+    }
+    onConfirmSelection({
+      striker: draftStriker,
+      nonStriker: draftNonStriker,
+      bowler: draftBowler,
+    });
+  };
+
+  const confirmLabel = changingBatter
+    ? `Replace with ${nameLookup(replaceId) || 'Selected Batter'}`
+    : changingBowler
+    ? `Bowl with ${nameLookup(draftBowler) || 'Selected Bowler'}`
+    : isOpening
+    ? 'Start Innings'
+    : isBowlerOnly
+    ? (draftBowler ? `Start Over ${state.currentOver + 1} · ${nameLookup(draftBowler)}` : `Select a Bowler for Over ${state.currentOver + 1}`)
+    : 'Confirm & Continue';
+
+  const renderBowlerCards = () => (
+    <div className="space-y-2">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-xs font-extrabold uppercase tracking-wider text-slate-600">
+          {changingBowler ? 'Replacement Bowler' : hasBalls ? `Next Bowler (Over ${state.currentOver + 1})` : 'Opening Bowler'}
+        </span>
+        {lastOverBowlerName && !changingBowler && hasBalls && (
+          <span className="rounded-full bg-amber-100 border border-amber-200 px-2 py-0.5 text-[10.5px] font-bold text-amber-900">
+            Last over: {lastOverBowlerName}
+          </span>
+        )}
+      </div>
+
+      {eligibleBowlerList.length === 0 ? (
+        <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+          No eligible bowlers available. Tap <strong>+ Player</strong> above to add one to {bowling.name}.
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          {eligibleBowlerList.map((p) => {
+            const selected = draftBowler === p.id;
+            const stats = bowlingStatsById.get(p.id);
+            const meta = bowlingMetaById.get(p.id);
+            return (
+              <button
+                key={p.id}
+                type="button"
+                onClick={() => setDraftBowler(p.id)}
+                className={`text-left rounded-xl border p-2.5 transition cursor-pointer flex items-center justify-between gap-2 ${
+                  selected
+                    ? 'border-2 border-emerald-500 bg-emerald-50 shadow-xs'
+                    : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50'
+                }`}
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-xs sm:text-sm font-black text-slate-900 truncate">{p.name}</span>
+                    {meta?.jerseyNumber != null && meta.jerseyNumber !== '' && (
+                      <span className="text-[10px] font-bold text-slate-400">#{meta.jerseyNumber}</span>
+                    )}
+                  </div>
+                  <div className="text-[11px] text-slate-500 mt-0.5 truncate">
+                    {stats
+                      ? `${stats.overs} ov · ${stats.runs}R · ${stats.wickets}W (Eco ${Number(stats.economy || 0).toFixed(1)})`
+                      : (meta?.role || 'Ready to bowl')}
+                  </div>
+                </div>
+                <span
+                  className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border ${
+                    selected
+                      ? 'bg-emerald-600 border-emerald-600 text-white'
+                      : 'border-slate-300 bg-slate-50 text-transparent'
+                  }`}
+                >
+                  <Check className="h-3.5 w-3.5" />
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+
+  const renderBatterCards = ({ options, selectedId, onPick, label }) => (
+    <div className="space-y-2">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-xs font-extrabold uppercase tracking-wider text-slate-600">{label}</span>
+        <span className="text-[11px] font-semibold text-slate-500">{options.length} available</span>
+      </div>
+      {options.length === 0 ? (
+        <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+          No unused batters remaining in squad. Tap <strong>+ Player</strong> above to add a substitute.
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          {options.map((p) => {
+            const selected = selectedId === p.id;
+            const meta = battingMetaById.get(p.id);
+            return (
+              <button
+                key={p.id}
+                type="button"
+                onClick={() => onPick(p.id)}
+                className={`text-left rounded-xl border p-2.5 transition cursor-pointer flex items-center justify-between gap-2 ${
+                  selected
+                    ? 'border-2 border-blue-600 bg-blue-50 shadow-xs'
+                    : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50'
+                }`}
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-xs sm:text-sm font-black text-slate-900 truncate">{p.name}</span>
+                    {meta?.jerseyNumber != null && meta.jerseyNumber !== '' && (
+                      <span className="text-[10px] font-bold text-slate-400">#{meta.jerseyNumber}</span>
+                    )}
+                  </div>
+                  <div className="text-[11px] text-slate-500 mt-0.5">{meta?.role || 'Batter'}</div>
+                </div>
+                <span
+                  className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border ${
+                    selected
+                      ? 'bg-blue-600 border-blue-600 text-white'
+                      : 'border-slate-300 bg-slate-50 text-transparent'
+                  }`}
+                >
+                  <Check className="h-3.5 w-3.5" />
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+
+  return (
+    <Modal open={open} onClose={onClose} title={title} medium sheetMobile flush>
+      {/* Pinned Navy Header */}
+      <div className="shrink-0 bg-gradient-to-r from-navy-950 via-navy-900 to-slate-900 text-white px-4 pt-2.5 pb-3.5 sm:px-5 sm:pt-4 border-b border-white/10">
+        <div className="mx-auto mb-2.5 h-1 w-10 rounded-full bg-white/25 sm:hidden" aria-hidden="true" />
+        <div className="flex items-start justify-between gap-2.5">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-400 text-slate-950">
+              <Crosshair className="h-4 w-4" />
+            </div>
+            <div className="min-w-0">
+              <h2 className="text-sm sm:text-base font-black text-white truncate">{title}</h2>
+              <p className="text-[11px] text-slate-300 truncate">{subtitle}</p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            {canAddSquadPlayer && (
+              <button
+                type="button"
+                onClick={() => onOpenAddPlayer(changingBatter ? battingSide : changingBowler ? bowlingSide : (needStriker || needNonStriker ? battingSide : bowlingSide))}
+                className="inline-flex items-center gap-1 rounded-xl bg-white/15 hover:bg-white/25 border border-white/20 px-2.5 py-1.5 text-xs font-bold text-white transition cursor-pointer"
+              >
+                <UserPlus className="h-3.5 w-3.5 text-amber-300" />
+                <span>+ Player</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close"
+              className="flex h-8 w-8 items-center justify-center rounded-xl bg-white/10 hover:bg-white/20 text-slate-200 transition cursor-pointer"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+
+        {/* Crease summary chip when selecting Next Bowler */}
+        {isBowlerOnly && currentStriker && currentNonStriker && (
+          <div className="mt-2.5 flex flex-wrap items-center gap-2 rounded-xl bg-white/10 px-3 py-1.5 text-[11px] font-semibold text-slate-200">
+            <span>At crease:</span>
+            <strong className="text-amber-300">{nameLookup(currentStriker)}*</strong>
+            <span className="text-white/40">&amp;</span>
+            <strong className="text-white">{nameLookup(currentNonStriker)}</strong>
+          </div>
+        )}
+      </div>
+
+      {/* Scrollable Body */}
+      <div className="flex-1 overflow-y-auto overscroll-contain bg-slate-50/70 p-3.5 sm:p-5 space-y-4 text-sm">
+        {/* Mid-Innings Replacement Batter */}
+        {changingBatter && (
+          <div className="space-y-3">
+            <div className="grid grid-cols-2 gap-2">
+              {[
+                ['striker', `Striker: ${nameLookup(currentStriker) || '-'}`],
+                ['nonStriker', `Non-Striker: ${nameLookup(currentNonStriker) || '-'}`],
+              ].map(([endKey, endLabel]) => (
+                <button
+                  key={endKey}
+                  type="button"
+                  onClick={() => onChangeBatterEnd(endKey)}
+                  className={`rounded-xl border px-3 py-2 text-xs font-bold truncate transition cursor-pointer ${
+                    changingBatter === endKey
+                      ? 'bg-amber-100 border-amber-400 text-amber-950'
+                      : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-100'
+                  }`}
+                >
+                  {endLabel}
+                </button>
+              ))}
+            </div>
+            {renderBatterCards({
+              options: replaceBatterOptions,
+              selectedId: replaceId,
+              onPick: setReplaceId,
+              label: `Incoming Batter (${batting.name})`,
+            })}
+          </div>
+        )}
+
+        {/* Opening / Wicket Batters Selection */}
+        {!changingBatter && (needStriker || needNonStriker) && (
+          isOpening ? (
+            <div className="space-y-3 rounded-2xl border border-slate-200 bg-white p-3.5">
+              <p className="text-xs font-extrabold uppercase tracking-wider text-slate-600">
+                1. Batting Openers ({batting.name})
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="label text-xs font-bold text-slate-700" htmlFor="modal-sel-striker">
+                    Striker (Facing 1st Ball) *
+                  </label>
+                  <DropdownSelect
+                    id="modal-sel-striker"
+                    value={draftStriker}
+                    onChange={setDraftStriker}
+                    options={availBatters.filter((p) => p.id !== draftNonStriker).map((p) => ({ value: p.id, label: p.name }))}
+                    placeholder="Select striker"
+                  />
+                </div>
+                <div>
+                  <label className="label text-xs font-bold text-slate-700" htmlFor="modal-sel-non">
+                    Non-Striker
+                  </label>
+                  <DropdownSelect
+                    id="modal-sel-non"
+                    value={draftNonStriker}
+                    onChange={setDraftNonStriker}
+                    options={availBatters.filter((p) => p.id !== draftStriker).map((p) => ({ value: p.id, label: p.name }))}
+                    placeholder="Select non-striker"
+                  />
+                </div>
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {needStriker && renderBatterCards({
+                options: availBatters.filter((p) => p.id !== draftNonStriker && p.id !== currentNonStriker),
+                selectedId: draftStriker,
+                onPick: setDraftStriker,
+                label: hasBalls ? `New Batter (${batting.name})` : 'Striker (Facing Ball) *',
+              })}
+              {needNonStriker && renderBatterCards({
+                options: availBatters.filter((p) => p.id !== draftStriker && p.id !== currentStriker),
+                selectedId: draftNonStriker,
+                onPick: setDraftNonStriker,
+                label: hasBalls && !needStriker ? `New Batter (${batting.name})` : 'Non-Striker',
+              })}
+            </div>
+          )
+        )}
+
+        {/* Bowler Selection (Opening, Next Over, or Change Bowler) */}
+        {needBowler && renderBowlerCards()}
+
+        {/* Last 10 Balls shown clearly below Bowler / Player choices */}
+        {hasBalls && <LastTenBallsStrip state={state} title="Last 10 Balls" />}
+      </div>
+
+      {/* Pinned Bottom Action Bar */}
+      <div className="shrink-0 border-t border-slate-200 bg-white px-4 py-3 sm:px-5 flex items-center justify-between gap-2.5">
+        <button
+          type="button"
+          onClick={onClose}
+          className="btn btn-outline !min-h-[42px] px-3.5 text-xs font-bold shrink-0"
+        >
+          Close
+        </button>
+        <button
+          type="button"
+          disabled={!canSubmit}
+          onClick={handleConfirm}
+          className="btn btn-green flex-1 !min-h-[42px] text-xs sm:text-sm font-black rounded-xl"
+        >
+          <Check className="h-4 w-4 shrink-0" />
+          <span className="truncate">{confirmLabel}</span>
+        </button>
+      </div>
+    </Modal>
   );
 }
 

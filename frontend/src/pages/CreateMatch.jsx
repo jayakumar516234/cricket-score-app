@@ -766,9 +766,13 @@ export default function CreateMatch() {
                 <button
                   type="button"
                   onClick={() => setGuestModalOpen(true)}
-                  className="inline-flex items-center gap-1 rounded-lg bg-white hover:bg-amber-100 border border-amber-300 px-2 py-1 text-[11px] font-bold text-amber-900 transition shrink-0"
+                  className="anim-edit-blink inline-flex items-center gap-1.5 rounded-lg bg-white hover:bg-amber-100 border border-amber-300 px-2.5 py-1 text-[11px] font-bold text-amber-900 transition shrink-0 cursor-pointer"
                   title="Edit guest team name & players"
                 >
+                  <span className="relative flex h-2 w-2 shrink-0" aria-hidden="true">
+                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-500 opacity-75" />
+                    <span className="relative inline-flex rounded-full h-2 w-2 bg-amber-600" />
+                  </span>
                   <Edit2 className="h-3 w-3" />
                   <span>Edit Team</span>
                 </button>

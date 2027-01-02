@@ -155,6 +155,63 @@ export function BallChips({ labels, dark }) {
 }
 
 /**
+ * Shows the last 10 deliveries bowled in the innings with over.ball tags
+ * and a quick run/wicket tally for the last-10-balls window.
+ */
+export function LastTenBallsStrip({ state, dark = false, title = 'Last 10 Balls' }) {
+  const allBalls = state?.balls || [];
+  if (!allBalls.length) return null;
+  const recentBalls = allBalls.slice(-10);
+  const runsSum = recentBalls.reduce((s, b) => s + Number(b.teamRuns ?? b.runs ?? 0), 0);
+  const wktSum = recentBalls.reduce((s, b) => s + (b.wicket ? 1 : 0), 0);
+
+  return (
+    <div
+      className={`rounded-xl border p-2.5 sm:p-3 space-y-2 ${
+        dark
+          ? 'bg-slate-900/95 border-white/15 text-white'
+          : 'bg-white border-slate-200/90 text-slate-900 shadow-2xs'
+      }`}
+      aria-label={title}
+    >
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5 min-w-0">
+          <span className={`text-xs font-extrabold tracking-tight ${dark ? 'text-white' : 'text-slate-800'}`}>
+            {recentBalls.length < 10 ? `Last ${recentBalls.length} Ball${recentBalls.length > 1 ? 's' : ''}` : title}
+          </span>
+        </div>
+        <span className={`text-[11px] font-bold shrink-0 ${dark ? 'text-slate-300' : 'text-slate-500'}`}>
+          {runsSum} run{runsSum === 1 ? '' : 's'}{wktSum > 0 ? ` · ${wktSum} wkt` : ''}
+        </span>
+      </div>
+
+      <ul className="flex flex-wrap items-center gap-1.5">
+        {recentBalls.map((b, i) => {
+          const isLatest = i === recentBalls.length - 1;
+          return (
+            <li key={b.seq ?? i} className="flex flex-col items-center gap-0.5">
+              <span
+                className={`flex h-7 min-w-7 items-center justify-center rounded-full px-1.5 text-xs font-black shadow-2xs ${chipTone(b.label, dark)} ${
+                  isLatest ? (dark ? 'ring-2 ring-pitch-400' : 'ring-2 ring-navy-700 ring-offset-1') : ''
+                }`}
+                title={b.overLabel ? `Over ${b.overLabel}: ${b.label}` : b.label}
+              >
+                {b.label}
+              </span>
+              {b.overLabel && (
+                <span className={`text-[9.5px] font-mono leading-none ${dark ? 'text-slate-400' : 'text-slate-400'}`}>
+                  {b.overLabel}
+                </span>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
+/**
  * Compact horizontal strip showing ONLY the current over in progress.
  * If a bowler bowls multiple wides/no balls (5-6 extras), it automatically
  * wraps or scrolls horizontally with touch support so all balls are clearly visible.

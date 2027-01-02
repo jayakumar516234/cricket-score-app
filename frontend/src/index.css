@@ -189,6 +189,31 @@ body { @apply bg-slate-100 text-slate-800 antialiased; }
   animation: goldPulse 2.5s ease-in-out infinite;
 }
 
+@keyframes editTeamBlink {
+  0%, 100% {
+    background-color: #ffffff;
+    border-color: #fcd34d;
+    box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.45);
+  }
+  50% {
+    background-color: #fef3c7;
+    border-color: #f59e0b;
+    box-shadow: 0 0 0 4px rgba(245, 158, 11, 0.16);
+  }
+}
+
+.anim-edit-blink {
+  animation: editTeamBlink 1.8s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .anim-edit-blink,
+  .anim-gold-pulse,
+  .anim-trophy-float {
+    animation: none;
+  }
+}
+
 .anim-shimmer {
   position: relative;
   overflow: hidden;
